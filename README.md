@@ -120,7 +120,9 @@ reverse engineer, and bld can expose your build commands to agents over the
 [Model Context Protocol](https://modelcontextprotocol.io). Out-of-container
 tests exercise the whole request cycle in memory for a fast compile-and-test
 loop, and an [llms.txt](https://rife2.com/llms.txt) at the rife2.com site root
-gives agents an index of the framework's documentation.
+gives agents an index of the framework's documentation. The
+[guide for coding agents](CODING-AGENTS.md) explains how a RIFE2 application is
+put together and lists the pitfalls that are easy to miss.
 
 *RIFE2 is the red pill*, ready to show you how deep the rabbit hole can go, if
 you're up for it!
