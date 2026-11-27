@@ -8,6 +8,7 @@ import com.gargoylesoftware.htmlunit.TextPage;
 import com.gargoylesoftware.htmlunit.WebClient;
 import com.gargoylesoftware.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.Test;
+import rife.test.MockConversation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -48,6 +49,18 @@ public class TestProcessedTemplates {
                 assertEquals("This is a property value 'value1'.\nThis is another property value 'value2'.\n", response.getContentAsString());
             }
         }
+    }
+
+    @Test
+    void testTemplatePropertiesEmptyOrNull() {
+        var m = new MockConversation(new Site() {
+            public void setup() {
+                properties().put("empty", "");
+                properties().put("null_value", (Object) null);
+                get("/template", c -> c.print(c.template("filtered_tags_property_default")));
+            }
+        });
+        assertEquals("Empty '', null '', missing 'default'.\n", m.doRequest("/template").getText());
     }
 
     @Test
@@ -104,6 +117,21 @@ public class TestProcessedTemplates {
                     """, response.getContentAsString());
             }
         }
+    }
+
+    @Test
+    void testTemplateAttributesNull() {
+        var m = new MockConversation(new Site() {
+            public void setup() {
+                get("/template", c -> {
+                    c.setAttribute("context_null", null);
+                    var t = c.template("filtered_tags_attribute_default");
+                    t.setAttribute("template_null", null);
+                    c.print(t);
+                });
+            }
+        });
+        assertEquals("Template '', context '', missing 'default'.\n", m.doRequest("/template").getText());
     }
 
     @Test

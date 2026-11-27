@@ -15,6 +15,7 @@ import rife.template.exceptions.TemplateException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 class EngineTemplateProcessor {
     public static final String ID_WEBAPP_ROOT_URL = "webapp:rootUrl";
@@ -174,9 +175,11 @@ class EngineTemplateProcessor {
                 var prop_value_id = captured_groups[0];
                 if (!template_.isValueSet(prop_value_id)) {
                     var prop_name = captured_groups[1];
-                    if (properties.contains(prop_name)) {
-                        var prop_value = properties.getValueString(prop_name);
-                        template_.setValue(prop_value_id, encoder_.encode(prop_value));
+                    // an empty value is rendered as it's stored, like the other
+                    // filtered tags, unlike getValueString that treats it as unset
+                    var property = properties.get(prop_name);
+                    if (property != null) {
+                        template_.setValue(prop_value_id, encoder_.encode(property.getValueString()));
                         setValues.add(prop_value_id);
                     }
                 }
@@ -210,17 +213,16 @@ class EngineTemplateProcessor {
                 var attr_value_id = captured_groups[0];
                 if (!template_.isValueSet(attr_value_id)) {
                     var attr_name = captured_groups[1];
-                    String attr_value = null;
+                    Object attr_value;
                     if (template_.hasAttribute(attr_name)) {
-                        attr_value = String.valueOf(template_.getAttribute(attr_name));
+                        attr_value = template_.getAttribute(attr_name);
+                    } else if (attribute_names.contains(attr_name)) {
+                        attr_value = context_.attribute(attr_name);
+                    } else {
+                        continue;
                     }
-                    else if (attribute_names.contains(attr_name)) {
-                        attr_value = String.valueOf(context_.attribute(attr_name));
-                    }
-                    if (attr_value != null) {
-                        template_.setValue(attr_value_id, encoder_.encode(attr_value));
-                        setValues.add(attr_value_id);
-                    }
+                    template_.setValue(attr_value_id, encoder_.encode(Objects.toString(attr_value, null)));
+                    setValues.add(attr_value_id);
                 }
             }
         }
