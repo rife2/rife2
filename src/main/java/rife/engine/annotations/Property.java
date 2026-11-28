@@ -8,6 +8,9 @@ import java.lang.annotation.*;
 
 /**
  * Declares a property.
+ * <p>
+ * A property that isn't set, or that has an empty value, leaves the field
+ * as it is, so it keeps its initial value.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @since 1.0

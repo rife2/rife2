@@ -399,6 +399,8 @@ public class Context {
 
     /**
      * Retrieve a property from this context's {@code HierarchicalProperties}.
+     * An empty value is returned as it's stored, use {@link #hasProperty}
+     * to check that it's set.
      *
      * @return the requested property; or {@code null} if it doesn't exist
      * @since 1.0
@@ -412,9 +414,12 @@ public class Context {
     }
 
     /**
-     * Checks for the existence of a property in this context's {@code HierarchicalProperties}.
+     * Checks whether a property in this context's {@code HierarchicalProperties}
+     * has a value. A property with an empty value counts as not set, like it
+     * does for {@link HierarchicalProperties#getValueString(String, String)}.
      *
-     * @return {@code true} if the property exists; or {@code false} otherwise
+     * @return {@code true} if the property has a value; or {@code false} otherwise
+     * @see HierarchicalProperties#hasValue
      * @since 1.0
      */
     public boolean hasProperty(String name) {
@@ -422,7 +427,7 @@ public class Context {
         if (null == properties) {
             return false;
         }
-        return properties.contains(name);
+        return properties.hasValue(name);
     }
 
     /**

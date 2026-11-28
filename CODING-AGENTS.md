@@ -134,8 +134,8 @@ Details: [Datasources](https://github.com/rife2/rife2/wiki/Datasources), [Generi
 
 Properties come in layers: environment variables, the file named by `RIFE2_PROPERTIES_FILE`, JVM system properties, the site and each router. A lookup returns the value of the nearest layer that has the name.
 
-- `properties().getValueString(name, defaultValue)` treats an empty string as not set and returns the default. That's deliberate: an empty environment variable or `-Dname=` usually means "not configured".
-- `properties().getValue(name)`, `c.property(name)` and an `@Property` field return what's stored, so an empty string comes back as an empty string.
+- Reading a string or checking for a value treats an empty value as not set, since an empty environment variable or `-Dname=` usually means "not configured". `properties().getValueString(name, defaultValue)` returns the default, `properties().hasValue(name)` and `c.hasProperty(name)` return `false`, and an `@Property` field keeps its initial value.
+- `properties().getValue(name)`, `c.property(name)` and `properties().contains(name)` see what's stored, so an empty string comes back as an empty string and the name counts as present.
 - An empty value in a nearer layer still hides a value in a farther one. `getValueString` then returns the default, not the farther value.
 - A `property:` template tag shows what's stored, like the other filtered tags, so an empty property renders as nothing. The tag's default content only shows when the property isn't there at all.
 
