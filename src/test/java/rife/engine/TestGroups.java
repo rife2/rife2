@@ -213,7 +213,7 @@ public class TestGroups {
     @Test
     void testExceptionElements()
     throws Exception {
-        try (final var server = new TestServerRunner(new GroupExceptionSite())) {
+        try (var saved = RifeConfig.instance().save(); final var server = new TestServerRunner(new GroupExceptionSite())) {
             try (final var webClient = new WebClient()) {
                 RifeConfig.engine().setLogEngineExceptions(false);
 

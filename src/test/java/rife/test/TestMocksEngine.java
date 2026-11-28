@@ -43,9 +43,8 @@ public class TestMocksEngine {
 
     @Test
     void testPrettyExceptionStatus() {
-        var log = RifeConfig.engine().getLogEngineExceptions();
-        RifeConfig.engine().setLogEngineExceptions(false);
-        try {
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.engine().setLogEngineExceptions(false);
             var conversation = new MockConversation(new Site() {
                 public void setup() {
                     get("/error", c -> {
@@ -58,8 +57,6 @@ public class TestMocksEngine {
             var response = conversation.doRequest("http://localhost/error");
             assertEquals(500, response.getStatus());
             assertTrue(response.getText().contains("route failure"));
-        } finally {
-            RifeConfig.engine().setLogEngineExceptions(log);
         }
     }
 
@@ -98,16 +95,13 @@ public class TestMocksEngine {
 
         assertEquals(404, conversation.doRequest("http://localhost/robots.txt").getStatus());
 
-        var suffixes = RifeConfig.engine().getPassThroughSuffixes();
-        var without_txt = new HashSet<>(suffixes);
+        var without_txt = new HashSet<>(RifeConfig.engine().getPassThroughSuffixes());
         without_txt.remove("txt");
-        RifeConfig.engine().setPassThroughSuffixes(without_txt);
-        try {
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.engine().setPassThroughSuffixes(without_txt);
             var response = conversation.doRequest("http://localhost/robots.txt");
             assertEquals(200, response.getStatus());
             assertEquals("User-agent: *", response.getText());
-        } finally {
-            RifeConfig.engine().setPassThroughSuffixes(suffixes);
         }
     }
 
@@ -136,9 +130,8 @@ public class TestMocksEngine {
 
     @Test
     void testPrettyInitExceptionStatus() {
-        var log = RifeConfig.engine().getLogEngineExceptions();
-        RifeConfig.engine().setLogEngineExceptions(false);
-        try {
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.engine().setLogEngineExceptions(false);
             var conversation = new MockConversation(new Site() {
                 public void setup() {
                     throw new RuntimeException("setup failure");
@@ -148,8 +141,6 @@ public class TestMocksEngine {
             var response = conversation.doRequest("http://localhost/anything");
             assertEquals(500, response.getStatus());
             assertTrue(response.getText().contains("setup failure"));
-        } finally {
-            RifeConfig.engine().setLogEngineExceptions(log);
         }
     }
 

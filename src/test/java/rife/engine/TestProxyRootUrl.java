@@ -5,6 +5,7 @@
 package rife.engine;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import rife.authentication.elements.MemoryAuthenticatedSite;
 import rife.config.RifeConfig;
@@ -18,9 +19,16 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class TestProxyRootUrl {
+    private RifeConfig.Saved savedConfig_;
+
+    @BeforeEach
+    void setup() {
+        savedConfig_ = RifeConfig.instance().save();
+    }
+
     @AfterEach
     void tearDown() {
-        RifeConfig.engine().setProxyRootUrl(null);
+        savedConfig_.close();
     }
 
     static class SchemeSite extends Site {

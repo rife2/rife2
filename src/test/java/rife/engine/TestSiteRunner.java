@@ -90,29 +90,16 @@ public class TestSiteRunner {
         }
     }
 
-    private boolean prettyEngineExceptions_;
-    private boolean logEngineExceptions_;
-    private long fileUploadSizeLimit_;
-    private boolean fileUploadSizeCheck_;
-    private boolean fileUploadSizeException_;
+    private RifeConfig.Saved savedConfig_;
 
     @BeforeEach
     void saveConfig() {
-        prettyEngineExceptions_ = RifeConfig.engine().getPrettyEngineExceptions();
-        logEngineExceptions_ = RifeConfig.engine().getLogEngineExceptions();
-        fileUploadSizeLimit_ = RifeConfig.engine().getFileUploadSizeLimit();
-        fileUploadSizeCheck_ = RifeConfig.engine().getFileUploadSizeCheck();
-        fileUploadSizeException_ = RifeConfig.engine().getFileUploadSizeException();
+        savedConfig_ = RifeConfig.instance().save();
     }
 
     @AfterEach
     void restoreConfig() {
-        RifeConfig.engine()
-            .setPrettyEngineExceptions(prettyEngineExceptions_)
-            .setLogEngineExceptions(logEngineExceptions_)
-            .setFileUploadSizeLimit(fileUploadSizeLimit_)
-            .setFileUploadSizeCheck(fileUploadSizeCheck_)
-            .setFileUploadSizeException(fileUploadSizeException_);
+        savedConfig_.close();
     }
 
     @Test
@@ -1245,8 +1232,7 @@ public class TestSiteRunner {
                 .header("Content-Type", "multipart/form-data").bodyAsBytes(body)).getStatus());
 
             // an upload directory that can't be used is the site's own failure
-            var path = RifeConfig.engine().getFileUploadPath();
-            try {
+            try (var saved = RifeConfig.instance().save()) {
                 var not_a_directory = File.createTempFile("not-a-directory", ".txt");
                 not_a_directory.deleteOnExit();
                 RifeConfig.engine().setFileUploadPath(not_a_directory.getAbsolutePath());
@@ -1256,8 +1242,6 @@ public class TestSiteRunner {
                 assertEquals(List.of("failed"), failing.calls);
             } catch (IOException e) {
                 throw new RuntimeException(e);
-            } finally {
-                RifeConfig.engine().setFileUploadPath(path);
             }
 
             RifeConfig.engine().setFileUploadSizeException(false);
@@ -2160,15 +2144,12 @@ public class TestSiteRunner {
         assertTrue(earlier.setLastModified(System.currentTimeMillis() - 24 * 60 * 60 * 1000));
         assertTrue(other.setLastModified(System.currentTimeMillis() - 24 * 60 * 60 * 1000));
 
-        var path = RifeConfig.engine().getFileUploadPath();
         RifeConfig.engine().setFileUploadPath(directory.toString());
         try (var runner = new SiteRunner().start(new Site())) {
             // what an earlier run of the application left behind is removed
             assertFalse(earlier.exists());
             assertTrue(current.exists());
             assertTrue(other.exists());
-        } finally {
-            RifeConfig.engine().setFileUploadPath(path);
         }
     }
 

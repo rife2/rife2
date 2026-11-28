@@ -264,10 +264,7 @@ public class TestEngine {
                     "Content-Type: text/plain\r\n\r\n" +
                     "x".repeat(100) + "\r\n" +
                     "--" + boundary + "--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        var size_limit = RifeConfig.engine().getFileUploadSizeLimit();
-        var size_check = RifeConfig.engine().getFileUploadSizeCheck();
-        var size_exception = RifeConfig.engine().getFileUploadSizeException();
-        try (final var server = new TestServerRunner(new Site() {
+        try (var saved = RifeConfig.instance().save(); final var server = new TestServerRunner(new Site() {
             public void setup() {
                 post("/upload", c -> c.print(c.file("doc").wasSizeExceeded()));
             }
@@ -279,11 +276,6 @@ public class TestEngine {
 
             RifeConfig.engine().setFileUploadSizeException(false);
             assertEquals(200, postMultipart("multipart/form-data; boundary=" + boundary, body));
-        } finally {
-            RifeConfig.engine()
-                .setFileUploadSizeLimit(size_limit)
-                .setFileUploadSizeCheck(size_check)
-                .setFileUploadSizeException(size_exception);
         }
     }
 
@@ -1016,8 +1008,8 @@ public class TestEngine {
 
     @Test
     void testPreventElementInstanceAnnotations() {
-        RifeConfig.engine().setPrettyEngineExceptions(false);
-        try {
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.engine().setPrettyEngineExceptions(false);
             try (final var server = new TestServerRunner(new Site() {
                 public void setup() {
                     get("/route", new Element() {
@@ -1035,8 +1027,6 @@ public class TestEngine {
             assertTrue(e.getCause() instanceof AnnotatedElementInstanceFieldException);
             assertEquals(((AnnotatedElementInstanceFieldException) e.getCause()).getRoute().path(), "/route");
             assertEquals(((AnnotatedElementInstanceFieldException) e.getCause()).getField(), "parameter");
-        } finally {
-            RifeConfig.engine().setPrettyEngineExceptions(true);
         }
     }
 

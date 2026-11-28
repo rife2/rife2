@@ -524,8 +524,7 @@ class TestNativeApp {
 
     @Test
     void testTemp(@TempDir Path temp) {
-        var previous = RifeConfig.global().getTempPath();
-        try {
+        try (var saved = RifeConfig.instance().save()) {
             var app = new NativeApp(new Site() {
                 public void setup() {
                     get("/temp", c -> c.print(RifeConfig.global().getTempPath()));
@@ -533,8 +532,6 @@ class TestNativeApp {
             }).property(NativeApp.TEMP_PROPERTY, temp.toString());
             assertEquals(temp.toString(), ask(app, "/temp").text());
             app.stop();
-        } finally {
-            RifeConfig.global().setTempPath(previous);
         }
     }
 

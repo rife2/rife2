@@ -17,14 +17,17 @@ import java.util.TimeZone;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class TestFeedProvider {
+    private RifeConfig.Saved savedConfig_;
+
     @BeforeEach
     public void setup() {
+        savedConfig_ = RifeConfig.instance().save();
         RifeConfig.tools().setDefaultTimeZone(TimeZone.getTimeZone("EST"));
     }
 
     @AfterEach
     public void tearDown() {
-        RifeConfig.tools().setDefaultTimeZone(null);
+        savedConfig_.close();
     }
 
     @Test

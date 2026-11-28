@@ -1635,31 +1635,31 @@ public class TestSse {
     @Timeout(120)
     void testTomcatNonAsyncDeploymentDiagnostic()
     throws Exception {
-        var pretty = RifeConfig.engine().getPrettyEngineExceptions();
-        RifeConfig.engine().setPrettyEngineExceptions(false);
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.engine().setPrettyEngineExceptions(false);
 
-        var broadcaster = NonAsyncTomcatSite.BROADCASTER;
-        var tomcat = startNonAsyncTomcat(8384);
-        try {
-            var client = HttpClient.newHttpClient();
+            var broadcaster = NonAsyncTomcatSite.BROADCASTER;
+            var tomcat = startNonAsyncTomcat(8384);
+            try {
+                var client = HttpClient.newHttpClient();
 
-            // element-controlled streaming works without async support
-            var element = client.send(
-                HttpRequest.newBuilder(URI.create("http://localhost:8384/element")).timeout(Duration.ofSeconds(15)).build(),
-                HttpResponse.BodyHandlers.ofString());
-            assertEquals(200, element.statusCode());
-            assertEquals("event: ok\ndata: hi\n\n", element.body());
+                // element-controlled streaming works without async support
+                var element = client.send(
+                    HttpRequest.newBuilder(URI.create("http://localhost:8384/element")).timeout(Duration.ofSeconds(15)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, element.statusCode());
+                assertEquals("event: ok\ndata: hi\n\n", element.body());
 
-            // detached broadcaster mode fails loudly with the diagnostic
-            var broadcast = client.send(
-                HttpRequest.newBuilder(URI.create("http://localhost:8384/broadcast")).timeout(Duration.ofSeconds(15)).build(),
-                HttpResponse.BodyHandlers.ofString());
-            assertEquals(500, broadcast.statusCode());
-            assertEquals(0, broadcaster.connectionCount());
-        } finally {
-            tomcat.stop();
-            tomcat.destroy();
-            RifeConfig.engine().setPrettyEngineExceptions(pretty);
+                // detached broadcaster mode fails loudly with the diagnostic
+                var broadcast = client.send(
+                    HttpRequest.newBuilder(URI.create("http://localhost:8384/broadcast")).timeout(Duration.ofSeconds(15)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+                assertEquals(500, broadcast.statusCode());
+                assertEquals(0, broadcaster.connectionCount());
+            } finally {
+                tomcat.stop();
+                tomcat.destroy();
+            }
         }
     }
 
@@ -1667,40 +1667,40 @@ public class TestSse {
     @Timeout(120)
     void testNonAsyncDeploymentDiagnostic()
     throws Exception {
-        // surface the raw exception as a 500 instead of a pretty error page
-        var pretty = RifeConfig.engine().getPrettyEngineExceptions();
-        RifeConfig.engine().setPrettyEngineExceptions(false);
+        try (var saved = RifeConfig.instance().save()) {
+            // surface the raw exception as a 500 instead of a pretty error page
+            RifeConfig.engine().setPrettyEngineExceptions(false);
 
-        var broadcaster = new SseBroadcaster();
-        var server = startNonAsyncServer(8383, new Site() {
-            public void setup() {
-                // element-controlled streaming doesn't use async support
-                get("/element", c -> c.sse().send(new ServerSentEvent().name("ok").data("hi")));
-                // detached broadcaster mode requires async support, which
-                // the filter of a plain war deployment doesn't declare
-                get("/broadcast", c -> c.sse(broadcaster));
+            var broadcaster = new SseBroadcaster();
+            var server = startNonAsyncServer(8383, new Site() {
+                public void setup() {
+                    // element-controlled streaming doesn't use async support
+                    get("/element", c -> c.sse().send(new ServerSentEvent().name("ok").data("hi")));
+                    // detached broadcaster mode requires async support, which
+                    // the filter of a plain war deployment doesn't declare
+                    get("/broadcast", c -> c.sse(broadcaster));
+                }
+            });
+            try {
+                var client = HttpClient.newHttpClient();
+
+                // element-controlled streaming works without async support
+                var element = client.send(
+                    HttpRequest.newBuilder(URI.create("http://localhost:8383/element")).timeout(Duration.ofSeconds(15)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, element.statusCode());
+                assertEquals("event: ok\ndata: hi\n\n", element.body());
+
+                // detached broadcaster mode fails loudly with the diagnostic
+                // rather than hanging
+                var broadcast = client.send(
+                    HttpRequest.newBuilder(URI.create("http://localhost:8383/broadcast")).timeout(Duration.ofSeconds(15)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+                assertEquals(500, broadcast.statusCode());
+                assertEquals(0, broadcaster.connectionCount());
+            } finally {
+                server.stop();
             }
-        });
-        try {
-            var client = HttpClient.newHttpClient();
-
-            // element-controlled streaming works without async support
-            var element = client.send(
-                HttpRequest.newBuilder(URI.create("http://localhost:8383/element")).timeout(Duration.ofSeconds(15)).build(),
-                HttpResponse.BodyHandlers.ofString());
-            assertEquals(200, element.statusCode());
-            assertEquals("event: ok\ndata: hi\n\n", element.body());
-
-            // detached broadcaster mode fails loudly with the diagnostic
-            // rather than hanging
-            var broadcast = client.send(
-                HttpRequest.newBuilder(URI.create("http://localhost:8383/broadcast")).timeout(Duration.ofSeconds(15)).build(),
-                HttpResponse.BodyHandlers.ofString());
-            assertEquals(500, broadcast.statusCode());
-            assertEquals(0, broadcaster.connectionCount());
-        } finally {
-            server.stop();
-            RifeConfig.engine().setPrettyEngineExceptions(pretty);
         }
     }
 

@@ -5,6 +5,7 @@
 package rife.engine;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import rife.authentication.elements.AuthConfig;
 import rife.authentication.sessionvalidators.MemorySessionValidator;
@@ -85,9 +86,16 @@ public class TestCsrf {
         }
     }
 
+    private RifeConfig.Saved savedConfig_;
+
+    @BeforeEach
+    void saveConfig() {
+        savedConfig_ = RifeConfig.instance().save();
+    }
+
     @AfterEach
-    void clearSecret() {
-        RifeConfig.engine().setSecret(null);
+    void restoreConfig() {
+        savedConfig_.close();
     }
 
     private static String csrfCookie(MockConversation m) {

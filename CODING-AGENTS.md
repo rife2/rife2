@@ -143,7 +143,16 @@ Pick one way to read a setting and use it everywhere, so the same property doesn
 
 ## Configuration
 
-`RifeConfig` is one configuration for the whole JVM, not one per site. Settings made in a site's `setup()`, like `RifeConfig.engine().setProxyRootUrl(...)` or `setPassThroughSuffixes(...)`, stay in place for every site and test that runs after it in the same JVM. In tests that change them, save the previous values and restore them afterwards.
+`RifeConfig` is one configuration for the whole JVM, not one per site. Settings made in a site's `setup()`, like `RifeConfig.engine().setProxyRootUrl(...)` or `setPassThroughSuffixes(...)`, stay in place for every site and test that runs after it in the same JVM. In tests that change them, or that run a site that does, save the configuration and restore it afterwards:
+
+```java
+try (var saved = RifeConfig.instance().save()) {
+    var m = new MockConversation(new AppSite());
+    // ...
+}
+```
+
+`RifeConfig.instance().withSaved(() -> ...)` does the same for a lambda, and for a whole test class, call `save()` in `@BeforeEach` and `close()` in `@AfterEach`. Tests that run in parallel in the same JVM still share the configuration.
 
 ## Continuations
 

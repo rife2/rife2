@@ -9,6 +9,8 @@ import com.gargoylesoftware.htmlunit.WebClient;
 import com.gargoylesoftware.htmlunit.WebRequest;
 import com.gargoylesoftware.htmlunit.html.HtmlPage;
 import com.gargoylesoftware.htmlunit.xml.XmlPage;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import rife.cmf.Content;
@@ -45,6 +47,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static rife.cmf.format.ImageFormatter.ContentAttribute.HIDPI;
 
 public class TestElements {
+    private RifeConfig.Saved savedConfig_;
+
+    @BeforeEach
+    void saveConfig() {
+        savedConfig_ = RifeConfig.instance().save();
+    }
+
+    @AfterEach
+    void restoreConfig() {
+        savedConfig_.close();
+    }
+
     public void setup(Datasource datasource) {
         System.setProperty("org.slf4j.simpleLogger.log." + XmlPage.class.getName(), "error");
         DatabaseContentFactory.instance(datasource).install();
@@ -138,7 +152,6 @@ public class TestElements {
             }
         } finally {
             tearDown(datasource);
-            RifeConfig.engine().setPassThroughSuffixes(RifeConfig.EngineConfig.DEFAULT_PASS_THROUGH_SUFFIXES);
         }
     }
 
@@ -174,7 +187,6 @@ public class TestElements {
             }
         } finally {
             tearDown(datasource);
-            RifeConfig.engine().setPassThroughSuffixes(RifeConfig.EngineConfig.DEFAULT_PASS_THROUGH_SUFFIXES);
         }
     }
 
@@ -221,7 +233,6 @@ public class TestElements {
             }
         } finally {
             tearDown(datasource);
-            RifeConfig.engine().setPassThroughSuffixes(RifeConfig.EngineConfig.DEFAULT_PASS_THROUGH_SUFFIXES);
         }
     }
 
@@ -397,7 +408,6 @@ public class TestElements {
             }
         } finally {
             tearDown(datasource);
-            RifeConfig.engine().setPassThroughSuffixes(RifeConfig.EngineConfig.DEFAULT_PASS_THROUGH_SUFFIXES);
         }
     }
 
@@ -580,7 +590,6 @@ public class TestElements {
     void testServeContentCachingAndRanges(Datasource datasource)
     throws Exception {
         setup(datasource);
-        var gzip = RifeConfig.engine().getGzipCompression();
         try {
             var manager = DatabaseContentFactory.instance(datasource);
             var cases = servedCases();
@@ -606,7 +615,6 @@ public class TestElements {
                 }
             }
         } finally {
-            RifeConfig.engine().setGzipCompression(gzip);
             tearDown(datasource);
         }
     }
