@@ -31,6 +31,12 @@ jobs:
           path: lib
           key: ${{ runner.os }}-bld-native-lib
 
+      - name: Cache the bld distribution
+        uses: actions/cache@v6
+        with:
+          path: ~/.bld/dist
+          key: ${{ runner.os }}-bld-dist-${{ hashFiles('lib/bld/bld-wrapper.properties') }}
+
       # the module path and a native image are the two ways that what the
       # framework ships beside its classes goes missing, and neither can be
       # noticed by a test on the class path
@@ -61,6 +67,12 @@ jobs:
         with:
           path: lib
           key: ${{ runner.os }}-bld-native-lib
+
+      - name: Cache the bld distribution
+        uses: actions/cache@v6
+        with:
+          path: ~/.bld/dist
+          key: ${{ runner.os }}-bld-dist-${{ hashFiles('lib/bld/bld-wrapper.properties') }}
 
       - name: Build the jar and the examples
         run: ./bld clean compile jar compile-examples
