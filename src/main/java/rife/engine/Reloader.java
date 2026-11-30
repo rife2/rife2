@@ -43,7 +43,9 @@ import java.util.stream.Collectors;
  * application is stopped and started again. RIFE2's servers tear their site
  * down when the JVM stops, which is what calls {@code destroy()} on it. On
  * Windows the application is ended forcibly, so its {@code destroy()} methods
- * don't run there.
+ * don't run there. The reloader also stops the application and ends shortly
+ * after the process that started it ends, for instance a build tool that was
+ * killed.
  * <p>
  * The application receives the same JVM options as the reloader, apart from
  * the ones in the {@code JDK_JAVA_OPTIONS}, {@code JAVA_TOOL_OPTIONS} and
@@ -160,6 +162,10 @@ public class Reloader {
     throws InterruptedException {
         Runtime.getRuntime().addShutdownHook(new Thread(this::stop));
 
+        // a build tool or an IDE that's killed outright can't stop the reloader,
+        // which would otherwise keep the application running and restarting
+        ProcessHandle.current().parent().ifPresent(parent -> parent.onExit().thenRun(this::endWithParent));
+
         var trigger_property = System.getProperty(TRIGGER_PROPERTY);
         var watched = directories_.stream().filter(Files::isDirectory).toList();
         if (trigger_ != null) {
@@ -267,6 +273,16 @@ public class Reloader {
         var builder = new ProcessBuilder(command).inheritIO();
         clearInheritedOptions(builder.environment());
         process_ = builder.start();
+    }
+
+    private void endWithParent() {
+        synchronized (this) {
+            if (stopped_) {
+                return;
+            }
+        }
+        System.out.println("The process that started the reloader ended, stopping the application.");
+        System.exit(0);
     }
 
     private synchronized void stop() {

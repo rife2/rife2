@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -22,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +46,17 @@ public class TestReloader {
                 System.exit(3);
             }
             new Server().port(PORT).host("localhost").start(new ReloadedSite());
+        }
+    }
+
+    public static class Launcher {
+        public static void main(String[] args)
+        throws Exception {
+            new ProcessBuilder(Arrays.asList(args).subList(1, args.length))
+                .redirectErrorStream(true)
+                .redirectOutput(new File(args[0]))
+                .start();
+            Thread.sleep(Long.MAX_VALUE);
         }
     }
 
@@ -212,8 +225,13 @@ public class TestReloader {
             application.onExit().get(30, TimeUnit.SECONDS);
         }
 
-        // Windows keeps the log file that the processes wrote to in use for a
-        // while after they're gone, so it's not left to the temporary directory
+        deleteLog(output);
+    }
+
+    // Windows keeps the log file that the processes wrote to in use for a
+    // while after they're gone, so it's not left to the temporary directory
+    static void deleteLog(Path output)
+    throws Exception {
         for (var attempt = 0; attempt < 50 && Files.exists(output); attempt++) {
             try {
                 Files.delete(output);
@@ -394,6 +412,44 @@ public class TestReloader {
             awaitOutput(output, "Restarting the application after its trigger file changed.");
         } finally {
             stopReloader(reloader, null, output);
+        }
+    }
+
+    @Test
+    @Timeout(value = 180, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void testStopsWhenItsParentIsKilled(@TempDir Path classes)
+    throws Exception {
+        copySiteClass(classes);
+        var output = Files.createTempFile("rife2-reloader", ".log");
+
+        var command = new ArrayList<>(TestJavaCommand.forMain(null, Launcher.class.getName(), output.toString()));
+        command.addAll(TestJavaCommand.forMain(classes.toString(), Reloader.class.getName(), ReloadedSite.class.getName()));
+        var launcher = new ProcessBuilder(command).start();
+        ProcessHandle reloader = null;
+        ProcessHandle application = null;
+        try {
+            awaitInstanceOtherThan(null);
+            reloader = launcher.toHandle().children().findFirst().orElseThrow();
+            application = reloader.children().findFirst().orElseThrow();
+
+            launcher.destroyForcibly();
+            reloader.onExit().get(30, TimeUnit.SECONDS);
+            application.onExit().get(30, TimeUnit.SECONDS);
+            awaitOutput(output, "The process that started the reloader ended, stopping the application.");
+        } finally {
+            var processes = new ArrayList<>(launcher.toHandle().descendants().toList());
+            if (reloader != null) {
+                processes.add(reloader);
+            }
+            if (application != null) {
+                processes.add(application);
+            }
+            launcher.destroyForcibly();
+            for (var process : processes) {
+                process.destroyForcibly();
+                process.onExit().get(30, TimeUnit.SECONDS);
+            }
+            deleteLog(output);
         }
     }
 }
