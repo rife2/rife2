@@ -28,6 +28,31 @@ public class TestContinuations {
     }
 
     @Test
+    void testFinishedPause()
+    throws Exception {
+        try (final var server = new TestServerRunner(new Site() {
+            public void setup() {
+                get("/finished", TestFinishedPause::new);
+            }
+        })) {
+            try (final var webClient = new WebClient()) {
+                HtmlPage page = webClient.getPage("http://localhost:8181/finished");
+                var lines = StringUtils.splitToArray(page.getWebResponse().getContentAsString(), "\n");
+                assertEquals("before 1", lines[0]);
+
+                page = webClient.getPage("http://localhost:8181/finished?" + SpecialParameters.CONT_ID + "=" + lines[1]);
+                lines = StringUtils.splitToArray(page.getWebResponse().getContentAsString(), "\n");
+                assertEquals("after 1", lines[0]);
+
+                // the finished execution isn't resumed, a new instance starts
+                page = webClient.getPage("http://localhost:8181/finished?" + SpecialParameters.CONT_ID + "=" + lines[1]);
+                lines = StringUtils.splitToArray(page.getWebResponse().getContentAsString(), "\n");
+                assertEquals("before 1", lines[0]);
+            }
+        }
+    }
+
+    @Test
     void testSimplePause()
     throws Exception {
         try (final var server = new TestServerRunner(new Site() {
@@ -43,6 +68,27 @@ public class TestContinuations {
                 assertEquals(2, lines.length);
                 assertEquals("before simple pause", lines[0]);
 
+                page = webClient.getPage("http://localhost:8181/simple?" + SpecialParameters.CONT_ID + "=" + lines[1]);
+                assertEquals("after simple pause", page.getWebResponse().getContentAsString());
+            }
+        }
+    }
+
+    @Test
+    void testPauseWithBeforeRoute()
+    throws Exception {
+        try (final var server = new TestServerRunner(new Site() {
+            public void setup() {
+                before(TestBeforeNoop.class);
+                get("/simple", TestSimplePause::new);
+            }
+        })) {
+            try (final var webClient = new WebClient()) {
+                HtmlPage page = webClient.getPage("http://localhost:8181/simple");
+                var lines = StringUtils.splitToArray(page.getWebResponse().getContentAsString(), "\n");
+                assertEquals("before simple pause", lines[0]);
+
+                // the before route doesn't take the continuation of the element
                 page = webClient.getPage("http://localhost:8181/simple?" + SpecialParameters.CONT_ID + "=" + lines[1]);
                 assertEquals("after simple pause", page.getWebResponse().getContentAsString());
             }
@@ -84,7 +130,9 @@ public class TestContinuations {
 
                 var text = page.getWebResponse().getContentAsString();
 
+                webClient.getOptions().setThrowExceptionOnFailingStatusCode(false);
                 page = webClient.getPage("http://localhost:8181/null_reference?" + SpecialParameters.CONT_ID + "=" + text);
+                assertEquals(500, page.getWebResponse().getStatusCode());
                 assertTrue(page.getWebResponse().getContentAsString().contains("java.lang.NullPointerException"));
             }
         }

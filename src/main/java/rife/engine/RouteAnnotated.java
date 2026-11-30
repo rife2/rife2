@@ -236,8 +236,8 @@ abstract class RouteAnnotated implements Route {
                     if (annotation_name != null && !annotation_name.isEmpty()) {
                         name = annotation_name;
                     }
-                    var prop_value = properties.getValue(name);
-                    if (prop_value != null) {
+                    if (properties.hasValue(name)) {
+                        var prop_value = properties.getValue(name);
                         Object value;
                         try {
                             value = Convert.toType(prop_value, type);

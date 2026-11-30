@@ -60,8 +60,9 @@ public class TestHtmx {
         // the response actually differs on the header, never adds a Vary entry
         // on its own. Declaring the dependency is the caller's choice, through
         // varyOn or printHtmxFragment.
-        assertNull(m.doRequest("/info").getHeader("Vary"), "a plain read does not vary");
-        assertNull(m.doRequest("/info", new MockRequest().htmx()).getHeader("Vary"),
+        // only the compression of the html content varies
+        assertEquals(List.of("Accept-Encoding"), m.doRequest("/info").getHeaders("Vary"), "a plain read does not vary");
+        assertEquals(List.of("Accept-Encoding"), m.doRequest("/info", new MockRequest().htmx()).getHeaders("Vary"),
             "an htmx read does not vary either");
     }
 
@@ -204,6 +205,10 @@ public class TestHtmx {
             get("/location-full", c -> c.hxLocation(new HxLocation("/spa")
                 .source("#src").event("click").select("#frag")
                 .values(new Note("info", "a")).headers(Map.of("X-Extra", "1"))));
+            get("/trigger-non-ascii", c -> c.hxTrigger("saved", "Caf\u00e9 \u2615"));
+            get("/trigger-non-ascii-name", c -> c.hxTrigger("caf\u00e9"));
+            get("/location-non-ascii", c -> c.hxLocation(new HxLocation("/caf\u00e9").target("#main")));
+            get("/location-non-ascii-plain", c -> c.hxLocation(new HxLocation("/caf\u00e9")));
             get("/no-push", c -> c.hxNoPushUrl());
             get("/no-replace", c -> c.hxNoReplaceUrl());
         }
@@ -296,6 +301,15 @@ public class TestHtmx {
     }
 
     @Test
+    void testNonAsciiHeaderJson() {
+        var m = new MockConversation(new ResponseSite());
+        assertEquals("{\"saved\":\"Caf\\u00e9 \\u2615\"}", m.doRequest("/trigger-non-ascii").getHeader("HX-Trigger"));
+        assertEquals("{\"caf\\u00e9\":null}", m.doRequest("/trigger-non-ascii-name").getHeader("HX-Trigger"));
+        assertEquals("{\"path\":\"/caf\\u00e9\",\"target\":\"#main\"}", m.doRequest("/location-non-ascii").getHeader("HX-Location"));
+        assertEquals("{\"path\":\"/caf\\u00e9\"}", m.doRequest("/location-non-ascii-plain").getHeader("HX-Location"));
+    }
+
+    @Test
     void testHistorySuppression() {
         var m = new MockConversation(new ResponseSite());
         // false suppresses the history update an hx-push-url or hx-replace-url
@@ -346,7 +360,7 @@ public class TestHtmx {
         assertEquals(1, vary.stream().filter("HX-Request"::equals).count(), "HX-Request is added only once");
         // "hx-request" is the same header as "HX-Request", so it doesn't add a
         // second entry; header names are compared case-insensitively
-        assertEquals(2, vary.size(), "case variants and repeats don't build up duplicate Vary entries");
+        assertEquals(3, vary.size(), "case variants and repeats don't build up duplicate Vary entries, besides Accept-Encoding");
     }
 
     // a CSRF-protected page whose template emits the htmx headers attribute

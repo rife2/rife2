@@ -56,9 +56,9 @@ public class TestEngine {
         })) {
             try (final var webClient = new WebClient()) {
                 final HtmlPage values = webClient.getPage("http://localhost:8181/values");
-                assertEquals("<p>||</p>\n", values.getWebResponse().getContentAsString());
+                assertEquals("<p>|||</p>\n", values.getWebResponse().getContentAsString());
                 final HtmlPage defaults = webClient.getPage("http://localhost:8181/defaults");
-                assertEquals("<p>a|b|c</p>\n", defaults.getWebResponse().getContentAsString(), "default content still applies");
+                assertEquals("<p>a|b|c|d</p>\n", defaults.getWebResponse().getContentAsString(), "default content still applies");
             }
         }
     }
@@ -224,6 +224,97 @@ public class TestEngine {
                     // success
                 }
             }
+        }
+    }
+
+    @Test
+    void testPathInfoMappingDecoded()
+    throws Exception {
+        try (final var server = new TestServerRunner(new Site() {
+            Route word;
+
+            public void setup() {
+                word = get("/word", PathInfoHandling.MAP(m -> m.p("name", "\\p{L}+( \\p{L}+)*")), c -> {
+                    c.print(c.parameter("name") + "|" + c.urlFor(word).param("name", c.parameter("name")));
+                });
+            }
+        })) {
+            var response = java.net.http.HttpClient.newHttpClient().send(
+                java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:8181/word/caf%C3%A9%20cr%C3%A8me")).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            var parts = response.body().split("\\|");
+            assertEquals("caf\u00e9 cr\u00e8me", parts[0]);
+
+            // the url that RIFE2 builds for the value routes back to it
+            response = java.net.http.HttpClient.newHttpClient().send(
+                java.net.http.HttpRequest.newBuilder(java.net.URI.create(parts[1].startsWith("http") ? parts[1] : "http://localhost:8181" + parts[1])).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            assertEquals("caf\u00e9 cr\u00e8me", response.body().split("\\|")[0]);
+        }
+    }
+
+    @Test
+    void testMultipartLimitsDeployed()
+    throws Exception {
+        var boundary = "----limits";
+        var body = ("--" + boundary + "\r\n" +
+                    "Content-Disposition: form-data; name=\"doc\"; filename=\"big.txt\"\r\n" +
+                    "Content-Type: text/plain\r\n\r\n" +
+                    "x".repeat(100) + "\r\n" +
+                    "--" + boundary + "--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        try (var saved = RifeConfig.instance().save(); final var server = new TestServerRunner(new Site() {
+            public void setup() {
+                post("/upload", c -> c.print(c.file("doc").wasSizeExceeded()));
+            }
+        })) {
+            RifeConfig.engine().setFileUploadSizeLimit(10).setFileUploadSizeCheck(true).setFileUploadSizeException(true);
+            assertEquals(413, postMultipart("multipart/form-data; boundary=" + boundary, body));
+            // a body that can't be read as multipart is a bad request
+            assertEquals(400, postMultipart("multipart/form-data", body));
+
+            RifeConfig.engine().setFileUploadSizeException(false);
+            assertEquals(200, postMultipart("multipart/form-data; boundary=" + boundary, body));
+        }
+    }
+
+    private static int postMultipart(String contentType, byte[] body)
+    throws Exception {
+        return java.net.http.HttpClient.newHttpClient().send(
+            java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:8181/upload"))
+                .header("Content-Type", contentType)
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofByteArray(body)).build(),
+            java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode();
+    }
+
+    @Test
+    void testCharsetOnlyForTextDeployed()
+    throws Exception {
+        try (final var server = new TestServerRunner(new Site() {
+            public void setup() {
+                get("/binary", c -> {
+                    c.setContentType("application/octet-stream");
+                    c.print("caf\u00e9");
+                });
+                get("/text", c -> {
+                    c.setContentType("text/plain");
+                    c.print("caf\u00e9");
+                });
+            }
+        })) {
+            // binary content doesn't take a charset, printed text stays UTF-8
+            var binary = java.net.http.HttpClient.newHttpClient().send(
+                java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:8181/binary")).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals("application/octet-stream", binary.headers().firstValue("Content-Type").orElse(null));
+            assertArrayEquals("caf\u00e9".getBytes(java.nio.charset.StandardCharsets.UTF_8), binary.body());
+
+            var text = java.net.http.HttpClient.newHttpClient().send(
+                java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:8181/text")).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+            assertEquals("text/plain;charset=utf-8", text.headers().firstValue("Content-Type").orElse("").replace(" ", "").toLowerCase());
+            assertArrayEquals("caf\u00e9".getBytes(java.nio.charset.StandardCharsets.UTF_8), text.body());
         }
     }
 
@@ -917,8 +1008,8 @@ public class TestEngine {
 
     @Test
     void testPreventElementInstanceAnnotations() {
-        RifeConfig.engine().setPrettyEngineExceptions(false);
-        try {
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.engine().setPrettyEngineExceptions(false);
             try (final var server = new TestServerRunner(new Site() {
                 public void setup() {
                     get("/route", new Element() {
@@ -936,8 +1027,132 @@ public class TestEngine {
             assertTrue(e.getCause() instanceof AnnotatedElementInstanceFieldException);
             assertEquals(((AnnotatedElementInstanceFieldException) e.getCause()).getRoute().path(), "/route");
             assertEquals(((AnnotatedElementInstanceFieldException) e.getCause()).getField(), "parameter");
-        } finally {
-            RifeConfig.engine().setPrettyEngineExceptions(true);
+        }
+    }
+
+    @Test
+    void testRedirectPermanent()
+    throws Exception {
+        try (final var server = new TestServerRunner(new Site() {
+            final Route target = get("/target", c -> c.print("target"));
+
+            public void setup() {
+                get("/moved", c -> c.redirectPermanent(target));
+                post("/moved", c -> c.redirectPermanent(target));
+            }
+        })) {
+            var client = java.net.http.HttpClient.newHttpClient();
+
+            var response = client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:8181/moved")).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(301, response.statusCode());
+            assertEquals("http://localhost:8181/target", response.headers().firstValue("Location").orElse(null));
+
+            response = client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:8181/moved"))
+                    .POST(java.net.http.HttpRequest.BodyPublishers.noBody()).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(308, response.statusCode());
+            assertEquals("http://localhost:8181/target", response.headers().firstValue("Location").orElse(null));
+        }
+    }
+
+    static class PatchFormSite extends Site {
+        public void setup() {
+            patch("/form", c -> c.print(c.method() + ":" + String.join(",", c.parameterValues("a")) + ":" + c.parameter("b") + "|" + c.body()));
+        }
+    }
+
+    @Test
+    void testPatchFormBody()
+    throws Exception {
+        try (final var server = new TestServerRunner(new PatchFormSite())) {
+            checkPatchFormBody("http://localhost:8181");
+        }
+    }
+
+    @Test
+    void testTomcatPatchFormBody()
+    throws Exception {
+        try (final var server = new TestTomcatRunner(new PatchFormSite())) {
+            checkPatchFormBody("http://localhost:8282");
+        }
+    }
+
+    private static void checkPatchFormBody(String root)
+    throws Exception {
+        var form = "a=%C3%A9t%C3%A9+x&b=2&a=%41";
+        var response = send(patch(root + "/form?a=q", "application/x-www-form-urlencoded; charset=UTF-8", form));
+        assertEquals(200, response.statusCode());
+        assertEquals("PATCH:q,été x,A:2|" + form, response.body());
+
+        response = send(patch(root + "/form?a=q", "text/plain", form));
+        assertEquals("PATCH:q:null|" + form, response.body());
+
+        var too_many = new StringBuilder("p0=1");
+        for (var i = 1; i <= 1000; i++) {
+            too_many.append("&p").append(i).append("=1");
+        }
+        for (var invalid : java.util.List.of("a=%zz", "a=" + "x".repeat(200000), too_many.toString())) {
+            response = send(patch(root + "/form", "application/x-www-form-urlencoded", invalid));
+            assertEquals(400, response.statusCode());
+        }
+
+        // a request that no route answers is passed on with its body, so the
+        // container answers it alike whatever the body
+        var passed_on = send(patch(root + "/other", "application/x-www-form-urlencoded", "a=1")).statusCode();
+        assertNotEquals(400, passed_on);
+        response = send(patch(root + "/other", "application/x-www-form-urlencoded", "a=%zz"));
+        assertEquals(passed_on, response.statusCode());
+
+        // the values of one name count once
+        var repeated = "a=1" + "&a=1".repeat(1000);
+        response = send(patch(root + "/form", "application/x-www-form-urlencoded", repeated));
+        assertEquals(200, response.statusCode());
+    }
+
+    // a container can close the connection after answering without reading
+    // the body, so a shared client could send the next request on it
+    private static java.net.http.HttpResponse<String> send(java.net.http.HttpRequest request)
+    throws Exception {
+        return java.net.http.HttpClient.newHttpClient().send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static java.net.http.HttpRequest patch(String url, String contentType, String body) {
+        return java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+            .header("Content-Type", contentType)
+            .method("PATCH", java.net.http.HttpRequest.BodyPublishers.ofString(body, StandardCharsets.ISO_8859_1))
+            .build();
+    }
+
+    @Test
+    void testGetAnswersHead()
+    throws Exception {
+        try (final var server = new TestServerRunner(new Site() {
+            public void setup() {
+                get("/page", c -> {
+                    c.setContentType("text/plain");
+                    c.addHeader("X-Method", c.method().name());
+                    c.addCookie(new CookieBuilder("visited", "yes"));
+                    c.print("page");
+                });
+                get("/explicit", c -> c.addHeader("X-Route", "get"));
+                head("/explicit", c -> c.addHeader("X-Route", "head"));
+            }
+        })) {
+            var client = java.net.http.HttpClient.newHttpClient();
+            var head = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:8181/page"))
+                .method("HEAD", java.net.http.HttpRequest.BodyPublishers.noBody()).build();
+            var response = client.send(head, java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            assertEquals("text/plain;charset=utf-8", response.headers().firstValue("Content-Type").orElse(null));
+            assertEquals("HEAD", response.headers().firstValue("X-Method").orElse(null));
+            assertTrue(response.headers().firstValue("Set-Cookie").orElse("").startsWith("visited=yes"));
+            assertEquals("", response.body());
+
+            response = client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:8181/explicit"))
+                    .method("HEAD", java.net.http.HttpRequest.BodyPublishers.noBody()).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertEquals("head", response.headers().firstValue("X-Route").orElse(null));
         }
     }
 

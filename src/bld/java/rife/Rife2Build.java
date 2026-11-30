@@ -15,12 +15,14 @@ import rife.tools.FileUtils;
 import java.io.File;
 import java.nio.file.Path;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.StringJoiner;
 import java.util.Map;
 import java.util.jar.Attributes;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static rife.bld.dependencies.Scope.provided;
 import static rife.bld.dependencies.Scope.test;
@@ -37,6 +39,7 @@ public class Rife2Build extends AbstractRife2Build {
         var jetty_version = version(12,1,12);
         var jsoup_version = version(1,23,2);
         var tomcat_version = version(11,0,25);
+        var graalvm_sdk_version = version(25,0,5);
 
         scope(provided)
             .include(module("org.jsoup", "jsoup", jsoup_version))
@@ -44,7 +47,10 @@ public class Rife2Build extends AbstractRife2Build {
             .include(module("org.eclipse.jetty.ee10", "jetty-ee10-servlet", jetty_version))
             .include(module("org.apache.tomcat.embed", "tomcat-embed-core", tomcat_version).excludeSources())
             .include(module("org.apache.tomcat.embed", "tomcat-embed-jasper", tomcat_version))
-            .include(module("net.imagej", "ij", imagej_version).excludeSources());
+            .include(module("net.imagej", "ij", imagej_version).excludeSources())
+            // only native-image has these, on the JVM the C functions are never loaded
+            .include(module("org.graalvm.sdk", "nativeimage", graalvm_sdk_version))
+            .include(module("org.graalvm.sdk", "word", graalvm_sdk_version));
         scope(test)
             .include(dependency("org.junit-pioneer", "junit-pioneer", version(2,3,0)))
             .include(dependency("org.jsoup", "jsoup", jsoup_version))
@@ -123,6 +129,9 @@ public class Rife2Build extends AbstractRife2Build {
             .classpath(core_src_test_resources_directory.getAbsolutePath())
             .javaOptions()
                 .javaAgent(new File(buildDistDirectory(), jarAgentOperation.destinationFileName()));
+
+        jarSourcesOperation()
+            .sourceDirectories(core_src_main_java_directory);
 
         javadocOperation()
             .sourceFiles(FileUtils.getJavaFileList(core_src_main_java_directory))
@@ -334,29 +343,42 @@ public class Rife2Build extends AbstractRife2Build {
                         throw new AssertionError("the error template didn't come out of the module");
                     }
 
+                    // a site finds it with its own class loader, which only sees what isn't a package of the module
+                    if (null == ModularProbe.class.getClassLoader().getResource(rife.nativeapp.NativeApp.SCRIPT_RESOURCE_BASE + "/rife2-native-app.js")) {
+                        throw new AssertionError("the script of the pages inside an app didn't come out of the module");
+                    }
+
                     System.out.println("the module hands out its own resources (version " + version + ")");
                 }
             }
             """, probe);
 
         var module_path = new StringJoiner(File.pathSeparator);
-        module_path.add(new File(new File(buildDirectory(), "dist"), jarFileName()).getAbsolutePath());
-        for (var jar : compileClasspathJars()) {
-            module_path.add(jar.getAbsolutePath());
+        var run_module_path = new StringJoiner(File.pathSeparator);
+        for (var path : List.of(module_path, run_module_path)) {
+            path.add(new File(new File(buildDirectory(), "dist"), jarFileName()).getAbsolutePath());
+            for (var jar : compileClasspathJars()) {
+                path.add(jar.getAbsolutePath());
+            }
         }
         for (var jar : providedClasspathJars()) {
             module_path.add(jar.getAbsolutePath());
+            // the GraalVM SDK is only required statically, and a GraalVM
+            // before 23.1 has it as org.graalvm.sdk, which these jars clash with
+            if (!jar.getName().startsWith("nativeimage-") && !jar.getName().startsWith("word-")) {
+                run_module_path.add(jar.getAbsolutePath());
+            }
         }
 
         run(List.of(compilerTool(), "--module-path", module_path.toString(),
             "--patch-module", "rife=" + new File(probe_directory, "src").getAbsolutePath(),
             "--add-modules", "rife", "-d", classes_directory.getAbsolutePath(), probe.getAbsolutePath()));
-        run(List.of(javaTool(), "--module-path", module_path.toString(),
+        run(List.of(javaTool(), "--module-path", run_module_path.toString(),
             "--patch-module", "rife=" + classes_directory.getAbsolutePath(),
             "--add-modules", "rife", "-m", "rife/rife.ModularProbe"));
     }
 
-    @BuildCommand(value = "test-native", summary = "Verifies that what the framework ships beside its classes is embedded in a native image")
+    @BuildCommand(value = "test-native", summary = "Verifies that what the framework ships beside its classes is embedded in a native image, and that a site runner works in one")
     public void testNative()
     throws Exception {
         jar();
@@ -389,6 +411,100 @@ public class Rife2Build extends AbstractRife2Build {
         run(List.of(nativeImageTool(), "-cp", classes_directory.getAbsolutePath() + File.pathSeparator + jar,
             "--no-fallback", "-o", new File(probe_directory, "resource-probe").getAbsolutePath(), "NativeResourceProbe"));
         run(List.of(new File(probe_directory, "resource-probe").getAbsolutePath()));
+
+        // a site runner only needs the servlet API beside the framework, so
+        // the image is built without a servlet container to prove that
+        var site_runner_probe = new File(probe_directory, "NativeSiteRunnerProbe.java");
+        FileUtils.writeString("""
+            import rife.engine.*;
+
+            public class NativeSiteRunnerProbe {
+                public static void main(String[] args) {
+                    try (var runner = new SiteRunner().scheme("probe").serverName("app").staticUberJarResourceBase("probe").start(new Site() {
+                        public void setup() {
+                            post("/greet", c -> c.print("hello " + c.parameter("name") + " from " + c.request().getServerRootUrl(-1)));
+                            get("/visit", c -> c.print(c.session().id() + ":" + c.session().isNew()));
+                        }
+                    })) {
+                        var text = runner.handle("/greet?name=native", new SiteRequest(RequestMethod.POST)).getText();
+                        if (!text.equals("hello native from probe://app")) {
+                            fail("unexpected response: " + text);
+                        }
+                        if (runner.handle("/missing").isHandled()) {
+                            fail("an unrouted path was handled");
+                        }
+                        var first_visit = runner.handle("/visit").getText();
+                        var session_id = first_visit.substring(0, first_visit.indexOf(':'));
+                        var next_visit = runner.handle("/visit", new SiteRequest().header("Cookie", "JSESSIONID=" + session_id)).getText();
+                        if (!first_visit.endsWith(":true") || !next_visit.equals(session_id + ":false")) {
+                            fail("the session wasn't kept: " + first_visit + " " + next_visit);
+                        }
+
+                        // the cookies of a jar survive in their file store
+                        var cookie_file = new java.io.File(args[0]);
+                        try (var remembering = new SiteRunner().cookieJar(new SiteCookieJar(new SiteCookieFileStore(cookie_file))).start(new Site() {
+                            public void setup() {
+                                get("/remember", c -> c.addCookie(new rife.engine.CookieBuilder("city", "ghent").path("/").maxAge(3600)));
+                            }
+                        })) {
+                            remembering.handle("/remember");
+                        }
+                        var restored = new SiteCookieJar(new SiteCookieFileStore(cookie_file)).getCookies();
+                        if (restored.size() != 1 || !"ghent".equals(restored.get(0).value())) {
+                            fail("the cookies weren't restored: " + restored);
+                        }
+
+                        // the static files of a native image are its embedded resources
+                        var file = runner.handle("/hello.txt");
+                        if (200 != file.getStatus() || !file.getText().equals("hello file") || !"10".equals(file.getHeader("Content-Length"))) {
+                            fail("unexpected static file: " + file.getStatus() + " " + file.getText());
+                        }
+                        var etag = file.getHeader("ETag");
+                        if (null == etag || 304 != runner.handle("/hello.txt", new SiteRequest().header("If-None-Match", etag)).getStatus()) {
+                            fail("the static file isn't versioned: " + etag);
+                        }
+                        if (runner.handle("/sub").isHandled()) {
+                            fail("a resource directory was served");
+                        }
+                    }
+
+                    System.out.println("the native image runs a site without a servlet container");
+                }
+
+                private static void fail(String message) {
+                    System.out.println(message);
+                    System.exit(3);
+                }
+            }
+            """, site_runner_probe);
+        var static_file = new File(classes_directory, "probe/hello.txt");
+        var nested_file = new File(classes_directory, "probe/sub/inner.txt");
+        var static_config = new File(classes_directory, "META-INF/native-image/probe/resource-config.json");
+        nested_file.getParentFile().mkdirs();
+        static_config.getParentFile().mkdirs();
+        FileUtils.writeString("hello file", static_file);
+        FileUtils.writeString("inner file", nested_file);
+        FileUtils.writeString("""
+            {"resources": {"includes": [{"pattern": "probe/.*"}]}}
+            """, static_config);
+
+        var servlet_api = Stream.concat(providedModulePathJars().stream(), providedClasspathJars().stream())
+            .filter(f -> f.getName().startsWith("jakarta.servlet-api-"))
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException("the servlet API jar wasn't found: run the download command first"))
+            .getAbsolutePath();
+        var site_runner_classpath = classes_directory.getAbsolutePath() + File.pathSeparator + jar + File.pathSeparator + servlet_api;
+        run(List.of(compilerTool(), "--release", "17", "-cp", jar + File.pathSeparator + servlet_api, "-d", classes_directory.getAbsolutePath(), site_runner_probe.getAbsolutePath()));
+        run(List.of(nativeImageTool(), "-cp", site_runner_classpath,
+            "--no-fallback", "-o", new File(probe_directory, "site-runner-probe").getAbsolutePath(), "NativeSiteRunnerProbe"));
+        run(List.of(new File(probe_directory, "site-runner-probe").getAbsolutePath(), new File(probe_directory, "cookies.txt").getAbsolutePath()));
+
+        // native-image puts the C functions it finds on the classpath into
+        // any image, the ones of an app only belong in a shared library
+        var executable = Files.readAllBytes(new File(probe_directory, "site-runner-probe").toPath());
+        if (new String(executable, StandardCharsets.ISO_8859_1).contains("rife2_handle")) {
+            throw new IllegalStateException("an executable of a site has the C functions of a native app");
+        }
     }
 
     /**
@@ -417,7 +533,7 @@ public class Rife2Build extends AbstractRife2Build {
     throws Exception {
         var process = new ProcessBuilder(command).inheritIO().start();
         if (process.waitFor() != 0) {
-            throw new AssertionError("the framework isn't able to hand out what it ships with: " + String.join(" ", command));
+            throw new AssertionError("a packaging check failed: " + String.join(" ", command));
         }
     }
 

@@ -32,14 +32,17 @@ public class TestFrequency {
     private static final byte[] ALL_MONTHS = new byte[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
     private static final byte[] ALL_WEEKDAYS = new byte[]{1, 2, 3, 4, 5, 6, 7};
 
+    private RifeConfig.Saved savedConfig_;
+
     @BeforeEach
     public void setup() {
+        savedConfig_ = RifeConfig.instance().save();
         RifeConfig.tools().setDefaultTimeZone(TimeZone.getTimeZone("CET"));
     }
 
     @AfterEach
     public void tearDown() {
-        RifeConfig.tools().setDefaultTimeZone(null);
+        savedConfig_.close();
     }
 
     @Test

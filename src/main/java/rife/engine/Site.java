@@ -15,6 +15,7 @@ import java.io.File;
 import java.security.SecureRandom;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Predicate;
 
 /**
  * The main site of your web application, which is also the
@@ -82,7 +83,7 @@ public class Site extends Router {
      * <p>{@code null} if the URL and path info aren't registered in this site
      * @since 1.0
      */
-    private Route resolveUrl(Request request, String url, String pathInfo)
+    private Route resolveUrl(Predicate<Route> accepts, String url, String pathInfo)
     throws EngineException {
         if (null == url) throw new IllegalArgumentException("url can't be null;");
 
@@ -94,34 +95,23 @@ public class Site extends Router {
             var routes = routes_.get(url);
             if (routes != null && !routes.isEmpty()) {
                 for (var route : routes) {
-                    if (routeHandlesMethod(route, request.getMethod())) {
+                    if (accepts.test(route)) {
                         return route;
-                    }
-                }
-            }
-
-            if ('/' == url.charAt(url.length() - 1)) {
-                var stripped_url = url.substring(0, url.length() - 1);
-                // if the url contains a dot in the last part, it shouldn't be
-                // seen as simulating a directory
-                if (stripped_url.lastIndexOf('.') <= stripped_url.lastIndexOf('/')) {
-                    if (routes != null && !routes.isEmpty()) {
-                        for (var route : routes) {
-                            if (routeHandlesMethod(route, request.getMethod())) {
-                                return route;
-                            }
-                        }
                     }
                 }
             }
         }
 
-        return resolvePathInfoUrl(request, url, pathInfo);
+        return resolvePathInfoUrl(accepts, url, pathInfo);
     }
 
     private static boolean routeHandlesMethod(Route route, RequestMethod method) {
+        return route.methods() == null || routeDeclaresMethod(route, method);
+    }
+
+    private static boolean routeDeclaresMethod(Route route, RequestMethod method) {
         if (route.methods() == null) {
-            return true;
+            return false;
         }
         for (var m : route.methods()) {
             if (m == method) {
@@ -131,7 +121,7 @@ public class Site extends Router {
         return false;
     }
 
-    private Route resolvePathInfoUrl(Request request, String url, String pathInfo)
+    private Route resolvePathInfoUrl(Predicate<Route> accepts, String url, String pathInfo)
     throws EngineException {
         var routes = pathInfoRoutes_.get(url);
         if (null == routes ||
@@ -143,9 +133,9 @@ public class Site extends Router {
         if (pathInfo != null) {
             var path_info = StringUtils.stripFromFront(pathInfo, "/");
             for (var route : routes) {
-                if (route.pathInfoHandling().type() == PathInfoType.MAP && routeHandlesMethod(route, request.getMethod())) {
+                if (route.pathInfoHandling().type() == PathInfoType.MAP && accepts.test(route)) {
                     for (var mapping : route.pathInfoHandling().mappings()) {
-                        var matcher = mapping.regexp().matcher(path_info);
+                        var matcher = mapping.matcher(path_info);
                         if (matcher.matches()) {
                             return route;
                         }
@@ -156,7 +146,7 @@ public class Site extends Router {
 
         // return the first route that handles the url and doesn't have  any path info mappings
         for (var route : routes) {
-            if (route.pathInfoHandling().type() == PathInfoType.CAPTURE && routeHandlesMethod(route, request.getMethod())) {
+            if (route.pathInfoHandling().type() == PathInfoType.CAPTURE && accepts.test(route)) {
                 return route;
             }
         }
@@ -184,12 +174,42 @@ public class Site extends Router {
         }
     }
 
+    private Route resolveRoute(Predicate<Route> accepts, String elementUrl, StringBuilder elementUrlBuffer) {
+        Route route;
+        elementUrlBuffer.setLength(0);
+        elementUrlBuffer.append(elementUrl);
+        var element_url_location = -1;
+        String path_info = null;
+        do {
+            // if a slash was found in the url, it was stripped away
+            // and thus the only urls that should match then are path info
+            // urls
+            if (element_url_location > -1) {
+                path_info = elementUrl.substring(element_url_location);
+            }
+            route = resolveUrl(accepts, elementUrlBuffer.toString(), path_info);
+
+            if (route != null) {
+                break;
+            }
+
+            element_url_location = elementUrlBuffer.lastIndexOf("/");
+            if (-1 == element_url_location) {
+                break;
+            }
+            elementUrlBuffer.setLength(element_url_location);
+        }
+        while (true);
+
+        return route;
+    }
+
     /**
      * Looks for an element that corresponds to a particular request URL.
      * <p>
      * This method will determine the best element match by stepping up the path
-     * segments. It will also look for fallback elements, cater for trailing
-     * slashes, and figure out the correct path info.
+     * segments. It will also look for fallback elements and figure out the
+     * correct path info.
      * <p>
      *
      * @param elementUrl the URL that will be used to search for the element
@@ -200,31 +220,21 @@ public class Site extends Router {
      */
     RouteMatch findRouteForRequest(Request request, String elementUrl) {
         // obtain the element info that mapped to the requested path info
-        Route route;
-        var element_url_buffer = new StringBuilder(elementUrl);
-        var element_url_location = -1;
+        var element_url_buffer = new StringBuilder();
         var element_path_info = "";
-        String path_info = null;
-        do {
-            // if a slash was found in the url, it was stripped away
-            // and thus the only urls that should match then are path info
-            // urls
-            if (element_url_location > -1) {
-                path_info = elementUrl.substring(element_url_location);
+        var method = request.getMethod();
+        Route route;
+        if (method == RequestMethod.HEAD) {
+            // an explicit HEAD route wins, otherwise GET routes answer HEAD
+            // too and the order of registration decides between them and
+            // the routes for any method
+            route = resolveRoute(r -> routeDeclaresMethod(r, RequestMethod.HEAD), elementUrl, element_url_buffer);
+            if (null == route) {
+                route = resolveRoute(r -> routeHandlesMethod(r, RequestMethod.GET), elementUrl, element_url_buffer);
             }
-            route = resolveUrl(request, element_url_buffer.toString(), path_info);
-
-            if (route != null) {
-                break;
-            }
-
-            element_url_location = element_url_buffer.lastIndexOf("/");
-            if (-1 == element_url_location) {
-                break;
-            }
-            element_url_buffer.setLength(element_url_location);
+        } else {
+            route = resolveRoute(r -> routeHandlesMethod(r, method), elementUrl, element_url_buffer);
         }
-        while (true);
 
         // no target element, get the fallback element
         if (null == route) {

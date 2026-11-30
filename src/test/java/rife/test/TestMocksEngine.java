@@ -5,7 +5,9 @@
 package rife.test;
 
 import org.junit.jupiter.api.Test;
+import rife.config.RifeConfig;
 import rife.engine.*;
+import rife.ioc.HierarchicalProperties;
 import rife.template.TemplateFactory;
 import rife.tools.IntegerUtils;
 
@@ -15,6 +17,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Calendar;
+import java.util.HashSet;
+import java.util.List;
 import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,6 +39,109 @@ public class TestMocksEngine {
         assertEquals(200, response.getStatus());
         assertEquals("text/plain; charset=UTF-8", response.getContentType());
         assertEquals("Just some text 127.0.0.1:", response.getText());
+    }
+
+    @Test
+    void testPrettyExceptionStatus() {
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.engine().setLogEngineExceptions(false);
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    get("/error", c -> {
+                        c.setStatus(201);
+                        throw new RuntimeException("route failure");
+                    });
+                }
+            });
+
+            var response = conversation.doRequest("http://localhost/error");
+            assertEquals(500, response.getStatus());
+            assertTrue(response.getText().contains("route failure"));
+        }
+    }
+
+    @Test
+    void testRedirectPermanent() {
+        var conversation = new MockConversation(new Site() {
+            final Route target = get("/target", c -> c.print("target"));
+
+            public void setup() {
+                get("/moved", c -> c.redirectPermanent(target));
+                post("/moved", c -> c.redirectPermanent("/target"));
+                get("/temporary", c -> c.redirect(target));
+            }
+        });
+
+        var response = conversation.doRequest("http://localhost/moved");
+        assertEquals(301, response.getStatus());
+        assertEquals("http://localhost/target", response.getHeader("Location"));
+
+        response = conversation.doRequest("http://localhost/moved", new MockRequest().method(RequestMethod.POST));
+        assertEquals(308, response.getStatus());
+        assertEquals("/target", response.getHeader("Location"));
+
+        response = conversation.doRequest("http://localhost/temporary");
+        assertEquals(302, response.getStatus());
+        assertEquals("http://localhost/target", response.getHeader("Location"));
+    }
+
+    @Test
+    void testPassThroughSuffix() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/robots.txt", c -> c.print("User-agent: *"));
+            }
+        });
+
+        assertEquals(404, conversation.doRequest("http://localhost/robots.txt").getStatus());
+
+        var without_txt = new HashSet<>(RifeConfig.engine().getPassThroughSuffixes());
+        without_txt.remove("txt");
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.engine().setPassThroughSuffixes(without_txt);
+            var response = conversation.doRequest("http://localhost/robots.txt");
+            assertEquals(200, response.getStatus());
+            assertEquals("User-agent: *", response.getText());
+        }
+    }
+
+    @Test
+    void testSetupProperties() {
+        System.setProperty("TestMocksEngine.system", "leaked");
+        try {
+            var properties = new HierarchicalProperties().put("setting", "value");
+            var conversation = new MockConversation(new Site() {
+                String setting_;
+                String system_;
+
+                public void setup() {
+                    setting_ = properties().getValueString("setting");
+                    system_ = properties().getValueString("TestMocksEngine.system");
+                    get("/setting", c -> c.print(setting_ + ":" + system_));
+                }
+            }, properties);
+
+            assertSame(properties, conversation.properties());
+            assertEquals("value:null", conversation.doRequest("/setting").getText());
+        } finally {
+            System.clearProperty("TestMocksEngine.system");
+        }
+    }
+
+    @Test
+    void testPrettyInitExceptionStatus() {
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.engine().setLogEngineExceptions(false);
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    throw new RuntimeException("setup failure");
+                }
+            });
+
+            var response = conversation.doRequest("http://localhost/anything");
+            assertEquals(500, response.getStatus());
+            assertTrue(response.getText().contains("setup failure"));
+        }
     }
 
     @Test
@@ -66,6 +173,71 @@ public class TestMocksEngine {
 
         response = conversation.doRequest("http://localhost/simple/plain");
         assertEquals(404, response.getStatus());
+    }
+
+    @Test
+    void testGetAnswersHead() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/page", c -> {
+                    c.setContentType("text/plain");
+                    c.addHeader("X-Method", c.method().name());
+                    c.addCookie(new CookieBuilder("visited", "yes"));
+                    c.print("page");
+                });
+                get("/info", PathInfoHandling.CAPTURE, c -> c.print("info:" + c.pathInfo()));
+                get("/explicit-after", c -> c.addHeader("X-Route", "get"));
+                head("/explicit-after", c -> c.addHeader("X-Route", "head"));
+                head("/explicit-before", c -> c.addHeader("X-Route", "head"));
+                get("/explicit-before", c -> c.addHeader("X-Route", "get"));
+                post("/post", c -> c.print("post"));
+                head("/prefix", PathInfoHandling.CAPTURE, c -> c.addHeader("X-Route", "head"));
+                get("/prefix/page", c -> c.addHeader("X-Route", "get"));
+            }
+        });
+
+        var head = new MockRequest().method(RequestMethod.HEAD);
+        var response = conversation.doRequest("/page", head);
+        assertEquals(200, response.getStatus());
+        assertEquals("text/plain; charset=UTF-8", response.getContentType());
+        assertEquals("HEAD", response.getHeader("X-Method"));
+        assertEquals(List.of("visited"), response.getNewCookieNames());
+        assertEquals("", response.getText());
+        assertEquals(0, response.getBytes().length);
+
+        assertEquals("page", conversation.doRequest("/page").getText());
+
+        response = conversation.doRequest("/info/more", new MockRequest().method(RequestMethod.HEAD));
+        assertEquals(200, response.getStatus());
+        assertEquals("", response.getText());
+
+        assertEquals("head", conversation.doRequest("/explicit-after", new MockRequest().method(RequestMethod.HEAD)).getHeader("X-Route"));
+        assertEquals("head", conversation.doRequest("/explicit-before", new MockRequest().method(RequestMethod.HEAD)).getHeader("X-Route"));
+        assertEquals("get", conversation.doRequest("/explicit-after").getHeader("X-Route"));
+        assertEquals("get", conversation.doRequest("/explicit-before").getHeader("X-Route"));
+
+        assertEquals(404, conversation.doRequest("/post", new MockRequest().method(RequestMethod.HEAD)).getStatus());
+
+        assertEquals("head", conversation.doRequest("/prefix/page", new MockRequest().method(RequestMethod.HEAD)).getHeader("X-Route"));
+        assertEquals("get", conversation.doRequest("/prefix/page").getHeader("X-Route"));
+    }
+
+    @Test
+    void testTrailingSlash() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/plain", c -> c.print("plain"));
+                get("/both", c -> c.print("both plain"));
+                get("/both", PathInfoHandling.CAPTURE, c -> c.print("both path info:" + c.pathInfo()));
+                get("/slash/", PathInfoHandling.CAPTURE, c -> c.print("slash path info:" + c.pathInfo()));
+                get("/slash", c -> c.print("slash plain"));
+                fallback(c -> c.print("fallback"));
+            }
+        });
+
+        assertEquals("fallback", conversation.doRequest("/plain/").getText());
+        assertEquals("both path info:", conversation.doRequest("/both/").getText());
+        assertEquals("slash path info:", conversation.doRequest("/slash/").getText());
     }
 
     @Test
@@ -691,5 +863,100 @@ public class TestMocksEngine {
     throws Exception {
         var request = HttpRequest.newBuilder(new URI(url)).build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString()).body();
+    }
+
+    @Test
+    void testRequestsAfterDestroy() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/status", c -> {
+                    c.session().setAttribute("seen", "yes");
+                    c.print("up");
+                });
+                get("/seen", c -> c.print(c.session().attribute("seen")));
+            }
+        });
+        conversation.doRequest("/status");
+        conversation.destroy();
+        // a conversation keeps routing and keeps its sessions after it was destroyed
+        assertEquals("up", conversation.doRequest("/status").getText());
+        assertEquals("yes", conversation.doRequest("/seen").getText());
+    }
+
+    @Test
+    void testCookieValuesStayUnchecked() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/set", c -> c.addCookie(new CookieBuilder("search", "two words")));
+            }
+        });
+        conversation.doRequest("/set");
+        assertEquals("two words", conversation.getCookieValue("search"));
+    }
+
+    @Test
+    void testReusedRequest() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/echo", c -> c.print(c.parameter("v")));
+            }
+        });
+        var request = new MockRequest().parameter("v", "set");
+        assertEquals("set", conversation.doRequest("/echo", request).getText());
+        assertEquals("set", conversation.doRequest("/echo?v=url", request).getText());
+    }
+
+    @Test
+    void testSessionCookie() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/session", c -> c.print(c.session().isNew()));
+            }
+        }).contextPath("/ctx");
+        assertEquals("true", conversation.doRequest("/session").getText());
+        var cookie = conversation.getCookie("JSESSIONID");
+        assertEquals("/", cookie.getPath());
+        assertFalse(cookie.isHttpOnly());
+        assertEquals("false", conversation.doRequest("/session").getText());
+    }
+
+    @Test
+    void testSessionUrlsAndTimeout() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/create", c -> c.print(c.session().id() + "|" + c.response().encodeURL("/next") + "|" + c.session().maxInactiveInterval()));
+            }
+        });
+        var parts = conversation.doRequest("/create").getText().split("\\|");
+        // a conversation keeps session ids in URLs and its sessions don't time out
+        assertEquals("/next;jsessionid=" + parts[0], parts[1]);
+        assertEquals("0", parts[2]);
+    }
+
+    @Test
+    void testMockRequestNeedsConversation() {
+        try (var runner = new SiteRunner().start(new Site())) {
+            assertThrows(IllegalStateException.class, () -> runner.handle("/", new MockRequest()));
+        }
+    }
+
+    @Test
+    void testCancelledRequestHandledAgain() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/echo", c -> c.print("echo"));
+            }
+        });
+        var request = new MockRequest();
+        assertEquals("echo", conversation.doRequest("/echo", request).getText());
+        request.cancel();
+        assertEquals("echo", conversation.doRequest("/echo", request).getText());
+    }
+
+    @Test
+    void testNoStaticFiles() {
+        var conversation = new MockConversation(new Site());
+        // the file is in META-INF/resources of the test classpath
+        assertEquals(404, conversation.doRequest("/site-runner-webjar.txt").getStatus());
     }
 }

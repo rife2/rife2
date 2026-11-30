@@ -7,6 +7,7 @@ package rife.engine;
 import rife.authentication.elements.Identified;
 import rife.config.RifeConfig;
 import rife.engine.exceptions.EngineException;
+import rife.nativeapp.NativeApp;
 import rife.template.Template;
 import rife.template.TemplateEncoder;
 import rife.template.TemplateFactoryFilters;
@@ -14,6 +15,7 @@ import rife.template.exceptions.TemplateException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 class EngineTemplateProcessor {
     public static final String ID_WEBAPP_ROOT_URL = "webapp:rootUrl";
@@ -25,6 +27,8 @@ class EngineTemplateProcessor {
     public static final String ID_CONTEXT_CSRF_TOKEN = "context:csrfToken";
     public static final String ID_CONTEXT_HTMX_HEADERS = "context:htmxHeaders";
     public static final String ID_WEBAPP_RELOAD_SCRIPT = "webapp:reloadScript";
+    public static final String ID_CONTEXT_NATIVE_APP_SCRIPT = "context:nativeAppScript";
+    static final String NATIVE_APP_SCRIPT = "rife2-native-app.js";
 
     private final Context context_;
     private final Template template_;
@@ -135,6 +139,19 @@ class EngineTemplateProcessor {
             }
             setValues.add(ID_CONTEXT_HTMX_HEADERS);
         }
+
+        if (template_.hasValueId(ID_CONTEXT_NATIVE_APP_SCRIPT) &&
+            !template_.isValueSet(ID_CONTEXT_NATIVE_APP_SCRIPT)) {
+            // the script that only an app serves, as NativeApp's static file
+            var platform = context_.properties().getValueString(NativeApp.PLATFORM_PROPERTY);
+            if (platform != null && !platform.isEmpty()) {
+                template_.setValue(ID_CONTEXT_NATIVE_APP_SCRIPT,
+                    "<script src=\"" + encoder_.encode(context_.webappRootUrl(-1) + NATIVE_APP_SCRIPT) + "\" data-platform=\"" + encoder_.encode(platform) + "\"></script>");
+            } else {
+                blankUnavailableValue(ID_CONTEXT_NATIVE_APP_SCRIPT);
+            }
+            setValues.add(ID_CONTEXT_NATIVE_APP_SCRIPT);
+        }
     }
 
     // otherwise a value without default content would be rendered as its tag
@@ -170,9 +187,11 @@ class EngineTemplateProcessor {
                 var prop_value_id = captured_groups[0];
                 if (!template_.isValueSet(prop_value_id)) {
                     var prop_name = captured_groups[1];
-                    if (properties.contains(prop_name)) {
-                        var prop_value = properties.getValueString(prop_name);
-                        template_.setValue(prop_value_id, encoder_.encode(prop_value));
+                    // an empty value is rendered as it's stored, like the other
+                    // filtered tags, unlike getValueString that treats it as unset
+                    var property = properties.get(prop_name);
+                    if (property != null) {
+                        template_.setValue(prop_value_id, encoder_.encode(property.getValueString()));
                         setValues.add(prop_value_id);
                     }
                 }
@@ -206,17 +225,16 @@ class EngineTemplateProcessor {
                 var attr_value_id = captured_groups[0];
                 if (!template_.isValueSet(attr_value_id)) {
                     var attr_name = captured_groups[1];
-                    String attr_value = null;
+                    Object attr_value;
                     if (template_.hasAttribute(attr_name)) {
-                        attr_value = String.valueOf(template_.getAttribute(attr_name));
+                        attr_value = template_.getAttribute(attr_name);
+                    } else if (attribute_names.contains(attr_name)) {
+                        attr_value = context_.attribute(attr_name);
+                    } else {
+                        continue;
                     }
-                    else if (attribute_names.contains(attr_name)) {
-                        attr_value = String.valueOf(context_.attribute(attr_name));
-                    }
-                    if (attr_value != null) {
-                        template_.setValue(attr_value_id, encoder_.encode(attr_value));
-                        setValues.add(attr_value_id);
-                    }
+                    template_.setValue(attr_value_id, encoder_.encode(Objects.toString(attr_value, null)));
+                    setValues.add(attr_value_id);
                 }
             }
         }

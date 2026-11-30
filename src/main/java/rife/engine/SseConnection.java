@@ -19,10 +19,10 @@ import java.nio.charset.StandardCharsets;
  * (SSE) connection to a client.
  * <p>An SSE connection is obtained inside an element through
  * {@link Context#sse()} or {@link Context#sse(SseBroadcaster)}. Creating it
- * prepares the response for event streaming: the content type is set to
- * {@code text/event-stream}, response buffering is disabled, and the
- * headers are flushed to the client so that it knows that the stream has
- * been established. Every event that is sent afterwards will immediately be
+ * will prepare the response for event streaming, which means that the
+ * content type is set to {@code text/event-stream}, response buffering is
+ * disabled, and the headers are flushed to the client so that it knows that
+ * the stream has been established. Every event that is sent afterwards will immediately be
  * flushed to the client.
  * <p>The first variant keeps the element in control of the connection,
  * which stays open for as long as the element is executing:
@@ -131,8 +131,7 @@ public class SseConnection implements AutoCloseable {
         try {
             response_.getOutputStream().flush();
         } catch (IOException | EngineException e) {
-            open_ = false;
-            completeAsyncContext();
+            close();
         }
     }
 
@@ -333,7 +332,21 @@ public class SseConnection implements AutoCloseable {
         synchronized (this) {
             open_ = false;
             completeAsyncContext();
+            if (response_ instanceof AbstractResponse abstract_response &&
+                abstract_response.detachedConnection() == this) {
+                abstract_response.detachedConnectionClosed();
+            }
         }
+        var broadcaster = broadcaster_;
+        if (broadcaster != null) {
+            broadcaster.unregister(this);
+        }
+    }
+
+    // ends the connection without waiting for an event that's still being
+    // written, since the thread that abandons it can be blocked in that write
+    void abandon() {
+        open_ = false;
         var broadcaster = broadcaster_;
         if (broadcaster != null) {
             broadcaster.unregister(this);
@@ -377,7 +390,7 @@ public class SseConnection implements AutoCloseable {
             // context and concurrent sends don't mutate a shared template
             processed = (Template) template.clone();
             processed.setAttribute(Context.class.getName(), context_);
-            new EngineTemplateProcessor(context_, processed).processTemplate();
+            context_.processTemplate(processed);
             var block_id = event.templateBlockId();
             var content = block_id == null ? processed.getContent() : processed.getBlock(block_id);
             // a single trailing line break is a template file convention,

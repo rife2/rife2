@@ -8,8 +8,10 @@ import rife.config.RifeConfig;
 import rife.scheduler.exceptions.*;
 import rife.scheduler.schedulermanagers.DatabaseScheduling;
 import rife.scheduler.schedulermanagers.MemoryScheduling;
+import rife.tools.ExceptionUtils;
 
 import java.util.*;
+import java.util.logging.Logger;
 
 /**
  * The {@code Scheduler} class performs the actual task scheduling and dispatch to
@@ -261,25 +263,39 @@ public class Scheduler implements Runnable {
         }
     }
 
+    // code that runs during a step, like a JDBC driver, can swallow the
+    // interrupt of stop(), which also clears or replaces the thread
+    private boolean isStopped() {
+        synchronized (this) {
+            return thread_ != Thread.currentThread();
+        }
+    }
+
     public void run() {
         try {
             while (true) {
                 try {
-                    if (!Thread.interrupted()) {
-                        scheduleStep();
-                        // Ensure that the wakeup is always on an even multiplier of the
-                        // sleep time, this to ensure that no drift occurs.
-                        var now = RifeConfig.tools().getCalendarInstance().getTimeInMillis();
-                        var projected = ((now + sleepTime_) / sleepTime_) * sleepTime_;
-                        var difference = projected - now;
-
-                        synchronized (this) {
-                            wait(difference);
-                        }
-                    } else {
+                    if (Thread.interrupted() || isStopped()) {
                         break;
                     }
+
+                    scheduleStep();
+                    // Ensure that the wakeup is always on an even multiplier of the
+                    // sleep time, this to ensure that no drift occurs.
+                    var now = RifeConfig.tools().getCalendarInstance().getTimeInMillis();
+                    var projected = ((now + sleepTime_) / sleepTime_) * sleepTime_;
+                    var difference = projected - now;
+
+                    synchronized (this) {
+                        if (isStopped()) {
+                            break;
+                        }
+                        wait(difference);
+                    }
                 } catch (InterruptedException e) {
+                    break;
+                } catch (RuntimeException e) {
+                    Logger.getLogger("rife.scheduler").severe("The scheduler stopped after an error:\n" + ExceptionUtils.getExceptionStackTrace(e));
                     break;
                 }
             }
