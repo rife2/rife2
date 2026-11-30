@@ -139,13 +139,11 @@ public class TestReloadEndpoint {
 
     @Test
     void testScriptUsesTheGateUrl() {
-        RifeConfig.engine().setWebappContextPath("/ctx");
-        var conversation = new MockConversation(site());
-        try {
-            assertTrue(request(conversation, "/page").contains("\"/ctx" + ReloadEndpoint.PATH + "\""));
-        } finally {
-            conversation.destroy();
-            RifeConfig.engine().setWebappContextPath(null);
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.engine().setWebappContextPath("/ctx");
+            try (var conversation = new MockConversation(site())) {
+                assertTrue(request(conversation, "/page").contains("\"/ctx" + ReloadEndpoint.PATH + "\""));
+            }
         }
     }
 
