@@ -13,11 +13,13 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -63,6 +65,12 @@ import java.util.stream.Collectors;
  * servlet container serves directly, for instance from a static resource
  * base, don't go through the engine and don't get the script.
  * <p>
+ * Set the {@code rife.reload.trigger} system property to a file to restart the
+ * application only when that file changes, instead of on
+ * every class change. A build tool touches it after each compilation that
+ * succeeded, so that the classes of a failed or unfinished one are never
+ * picked up. The file doesn't have to exist when the reloader starts.
+ * <p>
  * Set the {@code rife.reload.debug} system property to debug the application.
  * When a debugger already listens on that port, for instance an IDE in its
  * listening mode, the application connects to it after every restart and
@@ -90,6 +98,14 @@ public class Reloader {
      */
     public static final String DEBUG_PROPERTY = "rife.reload.debug";
 
+    /**
+     * The system property that names the file whose changes restart the
+     * application, instead of its class files changing.
+     *
+     * @since 1.11.0
+     */
+    public static final String TRIGGER_PROPERTY = "rife.reload.trigger";
+
     static final String SUPERVISOR_PROPERTY = "rife.reload.supervisor";
     static final List<String> INHERITED_OPTIONS = List.of("JDK_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS");
     static final List<String> DEBUG_OPTIONS = List.of("-agentlib:jdwp", "-Xrunjdwp");
@@ -105,6 +121,8 @@ public class Reloader {
     private final List<Path> directories_;
     private final List<String> jvmArguments_;
     private final ReloadScanner scanner_;
+    private final Path trigger_;
+    private ReloadScanner.FileStamp triggerStamp_;
     private Process process_ = null;
     private boolean stopped_ = false;
     private String debugMessage_ = null;
@@ -115,6 +133,8 @@ public class Reloader {
         arguments_ = arguments;
         directories_ = directories;
         jvmArguments_ = launcherOptionsRemoved(debuggingRemoved(ManagementFactory.getRuntimeMXBean().getInputArguments(), System.getProperty(DEBUG_PROPERTY) == null), addedByLauncher());
+        trigger_ = triggerFile(System.getProperty(TRIGGER_PROPERTY));
+        triggerStamp_ = trigger_ != null ? ReloadScanner.stamp(trigger_) : null;
         scanner_ = new ReloadScanner(directories, ReloadScanner.CLASS_FILES);
     }
 
@@ -128,7 +148,7 @@ public class Reloader {
     public static void main(String[] args)
     throws Exception {
         if (args.length == 0) {
-            System.err.println("Usage: java [-D" + DEBUG_PROPERTY + "[=port]] -cp [classpath] " + Reloader.class.getName() + " [main class] [arguments]");
+            System.err.println("Usage: java [-D" + DEBUG_PROPERTY + "[=port]] [-D" + TRIGGER_PROPERTY + "=file] -cp [classpath] " + Reloader.class.getName() + " [main class] [arguments]");
             System.exit(1);
         }
 
@@ -140,23 +160,31 @@ public class Reloader {
     throws InterruptedException {
         Runtime.getRuntime().addShutdownHook(new Thread(this::stop));
 
+        var trigger_property = System.getProperty(TRIGGER_PROPERTY);
         var watched = directories_.stream().filter(Files::isDirectory).toList();
-        if (watched.isEmpty()) {
-            System.out.println("The classpath has no directories with classes to watch, so the application " +
-                "won't be restarted. Run it from compiled classes rather than from an archive to reload it.");
+        if (trigger_ != null) {
+            System.out.println("Restarting the application each time this file changes: " + trigger_);
         } else {
-            System.out.println("Watching the classpath directories for class changes: " +
-                watched.stream().map(Path::toString).collect(Collectors.joining(", ")));
+            if (trigger_property != null && !trigger_property.isBlank()) {
+                System.out.println("The trigger file '" + trigger_property + "' isn't a valid path, the application restarts on class changes instead.");
+            }
+            if (watched.isEmpty()) {
+                System.out.println("The classpath has no directories with classes to watch, so the application " +
+                    "won't be restarted. Run it from compiled classes rather than from an archive to reload it.");
+            } else {
+                System.out.println("Watching the classpath directories for class changes: " +
+                    watched.stream().map(Path::toString).collect(Collectors.joining(", ")));
+            }
         }
 
         launch();
 
         var exit_reported = false;
         while (true) {
-            var changes = scanner_.settled();
-            if (!changes.isEmpty()) {
+            var restart = restartMessage();
+            if (restart != null) {
                 exit_reported = false;
-                System.out.println("Restarting the application after class changes: " + ReloadScanner.describe(changes));
+                System.out.println(restart);
                 terminate();
                 launch();
             } else if (!exit_reported) {
@@ -164,9 +192,9 @@ public class Reloader {
                 if (exit_code != null) {
                     if (exit_code == 2 && debuggerListening_) {
                         System.out.println("The application exited with code 2, nothing on the debug port accepted it as a debugger. " +
-                            "Pick another port or stop what listens there, it will be started again after the next class change.");
+                            "Pick another port or stop what listens there, it will be started again after " + nextChange() + ".");
                     } else {
-                        System.out.println("The application exited with code " + exit_code + ", it will be started again after the next class change.");
+                        System.out.println("The application exited with code " + exit_code + ", it will be started again after " + nextChange() + ".");
                     }
                     exit_reported = true;
                 }
@@ -174,6 +202,49 @@ public class Reloader {
 
             Thread.sleep(ReloadScanner.POLL_INTERVAL_MS);
         }
+    }
+
+    private String restartMessage() {
+        Set<Path> changes;
+        if (null == trigger_) {
+            changes = scanner_.settled();
+            if (changes.isEmpty()) {
+                return null;
+            }
+        } else {
+            var stamp = ReloadScanner.stamp(trigger_);
+            if (!triggered(triggerStamp_, stamp)) {
+                return null;
+            }
+            triggerStamp_ = stamp;
+
+            // the class files are only scanned now, to say what the compilation changed
+            changes = scanner_.drain();
+            if (changes.isEmpty()) {
+                return "Restarting the application after its trigger file changed.";
+            }
+        }
+        return "Restarting the application after class changes: " + ReloadScanner.describe(changes);
+    }
+
+    // a trigger that's gone, for instance after a clean, waits for the next compilation
+    static boolean triggered(ReloadScanner.FileStamp previous, ReloadScanner.FileStamp current) {
+        return current != null && !current.equals(previous);
+    }
+
+    static Path triggerFile(String property) {
+        if (null == property || property.isBlank()) {
+            return null;
+        }
+        try {
+            return Path.of(property.trim()).toAbsolutePath().normalize();
+        } catch (InvalidPathException e) {
+            return null;
+        }
+    }
+
+    private String nextChange() {
+        return trigger_ != null ? "its trigger file changes" : "the next class change";
     }
 
     // a failure to launch shouldn't end the session, the next change tries again

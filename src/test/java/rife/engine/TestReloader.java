@@ -350,4 +350,50 @@ public class TestReloader {
             stopReloader(reloader, null, output);
         }
     }
+
+    @Test
+    void testTriggered() {
+        var stamp = new ReloadScanner.FileStamp(FileTime.fromMillis(1000), 0);
+        assertFalse(Reloader.triggered(null, null));
+        assertTrue(Reloader.triggered(null, stamp));
+        assertFalse(Reloader.triggered(stamp, stamp));
+        assertFalse(Reloader.triggered(stamp, null));
+        assertTrue(Reloader.triggered(stamp, new ReloadScanner.FileStamp(FileTime.fromMillis(2000), 0)));
+    }
+
+    @Test
+    void testTriggerFile() {
+        assertNull(Reloader.triggerFile(null));
+        assertNull(Reloader.triggerFile(" "));
+        assertEquals(Path.of("build", "reload-trigger").toAbsolutePath().normalize(), Reloader.triggerFile("build/./reload-trigger"));
+    }
+
+    @Test
+    @Timeout(value = 180, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void testRestartsOnlyWhenTheTriggerChanges(@TempDir Path classes)
+    throws Exception {
+        var class_file = copySiteClass(classes);
+        var trigger = classes.resolve("reload-trigger");
+        var output = Files.createTempFile("rife2-reloader", ".log");
+
+        var reloader = startReloader(classes, output, List.of("-D" + Reloader.TRIGGER_PROPERTY + "=" + trigger));
+        try {
+            var first = awaitInstanceOtherThan(null);
+            awaitOutput(output, "Restarting the application each time this file changes: " + trigger);
+
+            Files.setLastModifiedTime(class_file, FileTime.fromMillis(System.currentTimeMillis() + 5000));
+            Thread.sleep(1500);
+            assertEquals(first, awaitInstanceOtherThan(null));
+
+            Files.writeString(trigger, "");
+            var second = awaitInstanceOtherThan(first);
+            awaitOutput(output, "Restarting the application after class changes: " + class_file.getFileName());
+
+            Files.setLastModifiedTime(trigger, FileTime.fromMillis(System.currentTimeMillis() + 10000));
+            awaitInstanceOtherThan(second);
+            awaitOutput(output, "Restarting the application after its trigger file changed.");
+        } finally {
+            stopReloader(reloader, null, output);
+        }
+    }
 }

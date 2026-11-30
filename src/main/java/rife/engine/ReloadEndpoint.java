@@ -5,13 +5,16 @@
 package rife.engine;
 
 import rife.tools.ExceptionUtils;
+import rife.tools.Localization;
 import rife.tools.StringUtils;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 // the part of the Reloader that runs inside the application
@@ -93,7 +96,7 @@ class ReloadEndpoint implements AutoCloseable {
         try {
             scanner_ = new ReloadScanner(
                 ReloadScanner.directories(System.getProperty("java.class.path"), System.getProperty("jdk.module.path")),
-                ReloadScanner.OTHER_FILES);
+                otherFiles(System.getProperty(Reloader.TRIGGER_PROPERTY)));
 
             // a killed reloader can't stop the application, which would then keep its port
             supervisorWatch_ = supervisor.onExit().thenRun(this::endWithSupervisor);
@@ -104,6 +107,23 @@ class ReloadEndpoint implements AutoCloseable {
             broadcaster_.close();
             throw e;
         }
+    }
+
+    // touching the trigger restarts the application, the browser follows by itself
+    static Predicate<Path> otherFiles(String trigger) {
+        var trigger_file = Reloader.triggerFile(trigger);
+        if (null == trigger_file) {
+            return ReloadScanner.OTHER_FILES;
+        }
+
+        // the scanner reports the real paths of its directories, a trigger that
+        // doesn't exist yet can only be resolved through its parent
+        var parent = ReloadScanner.directory(trigger_file.getParent().toString());
+        var trigger_real = parent != null ? parent.resolve(trigger_file.getFileName()) : trigger_file;
+        return ReloadScanner.OTHER_FILES.and(file -> {
+            var path = file.toAbsolutePath().normalize();
+            return !path.equals(trigger_file) && !path.equals(trigger_real);
+        });
     }
 
     private void endWithSupervisor() {
@@ -166,6 +186,8 @@ class ReloadEndpoint implements AutoCloseable {
         try {
             var changes = scanner_.settled();
             if (!changes.isEmpty() && !closed_) {
+                // the browser shouldn't get the previous text of a bundle that was checked a moment ago
+                Localization.expireResourceBundleChecks();
                 System.out.println("Reloading the browser after changes to " + ReloadScanner.describe(changes) + ".");
                 broadcaster_.send(new ServerSentEvent().name(EVENT_RELOAD).data(instance_));
             }

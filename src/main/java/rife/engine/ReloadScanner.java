@@ -119,6 +119,29 @@ class ReloadScanner {
         return Set.of();
     }
 
+    // everything that changed since the previous call, settled or not, for
+    // when something else already said that the changes are complete
+    synchronized Set<Path> drain() {
+        var scan = scan(directories_);
+        if (!scan.complete()) {
+            reportIncomplete();
+            return Set.of();
+        }
+        incompleteReported_ = false;
+
+        if (incomplete_) {
+            incomplete_ = false;
+        } else {
+            pending_.addAll(changedFiles(snapshot_, scan.files()));
+        }
+        snapshot_ = scan.files();
+        changed_ = false;
+        stable_ = 0;
+        var result = new LinkedHashSet<>(pending_);
+        pending_.clear();
+        return result;
+    }
+
     private static Set<Path> changedFiles(Map<Path, FileStamp> before, Map<Path, FileStamp> after) {
         var result = new LinkedHashSet<Path>();
         for (var entry : after.entrySet()) {
@@ -132,6 +155,15 @@ class ReloadScanner {
             }
         }
         return result;
+    }
+
+    static FileStamp stamp(Path file) {
+        try {
+            var attributes = Files.readAttributes(file, BasicFileAttributes.class);
+            return new FileStamp(attributes.lastModifiedTime(), attributes.size());
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     // a handful of names says what happened, a whole build's worth doesn't

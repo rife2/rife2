@@ -19,6 +19,7 @@ import rife.ioc.HierarchicalProperties;
 import rife.servlet.RifeFilter;
 import rife.test.MockConversation;
 import rife.test.MockRequest;
+import rife.tools.Localization;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -33,9 +34,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -532,6 +535,53 @@ public class TestReloadEndpoint {
         } finally {
             server.stop();
         }
+    }
+
+    @Test
+    @Timeout(60)
+    void testChangedBundlesAreReadAfterTheReload()
+    throws Exception {
+        var classes = Path.of(TestReloadEndpoint.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        var file = classes.resolve("TestReloadedBundle_en.properties");
+        try (var saved = RifeConfig.instance().save()) {
+            RifeConfig.global().setAutoReloadDelay(60000);
+            Files.writeString(file, "key=first");
+            assertEquals("first", Localization.getResourceBundle("TestReloadedBundle", Locale.ENGLISH).getString("key"));
+
+            var server = startServer(8288, site(), null);
+            try (var reader = connect(8288)) {
+                assertTrue(readEvent(reader).contains("event:instance"));
+
+                Files.writeString(file, "key=second");
+                Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() + 5000));
+                assertTrue(readEvent(reader).contains("event:reload"));
+                assertEquals("second", Localization.getResourceBundle("TestReloadedBundle", Locale.ENGLISH).getString("key"));
+            } finally {
+                server.stop();
+            }
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    void testTriggerFileIsntWatched(@TempDir Path base) {
+        var trigger = base.resolve("reload-trigger");
+        var files = ReloadEndpoint.otherFiles(trigger.toString());
+        assertFalse(files.test(trigger));
+        assertTrue(files.test(base.resolve("style.css")));
+        assertFalse(files.test(base.resolve("Compiled.class")));
+        assertSame(ReloadScanner.OTHER_FILES, ReloadEndpoint.otherFiles(null));
+    }
+
+    @Test
+    void testTriggerFileIsntWatchedThroughALink(@TempDir Path base)
+    throws Exception {
+        var real = Files.createDirectory(base.resolve("real")).toRealPath();
+        var link = Files.createSymbolicLink(base.resolve("link"), real);
+        var files = ReloadEndpoint.otherFiles(link.resolve("reload-trigger").toString());
+        assertFalse(files.test(real.resolve("reload-trigger")));
+        assertTrue(files.test(real.resolve("style.css")));
     }
 
     static String captured(Runnable action) {
