@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -228,6 +229,27 @@ public class TestReloader {
         deleteLog(output);
     }
 
+    // Windows can give a process a console host next to the ones it started
+    static ProcessHandle awaitJavaChild(ProcessHandle parent)
+    throws Exception {
+        var deadline = System.currentTimeMillis() + 60000;
+        while (System.currentTimeMillis() < deadline) {
+            var child = parent.children().filter(TestReloader::isJava).findFirst();
+            if (child.isPresent()) {
+                return child.get();
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("process " + parent.pid() + " started no java process, its children are " +
+            parent.children().map(process -> process.info().command().orElse("unknown")).toList());
+    }
+
+    static boolean isJava(ProcessHandle process) {
+        return process.info().command()
+            .map(command -> Path.of(command).getFileName().toString().toLowerCase(Locale.ROOT).startsWith("java"))
+            .orElse(false);
+    }
+
     // Windows keeps the log file that the processes wrote to in use for a
     // while after they're gone, so it's not left to the temporary directory
     static void deleteLog(Path output)
@@ -258,7 +280,7 @@ public class TestReloader {
             awaitInstanceOtherThan(first);
             awaitOutput(output, "Restarting the application after class changes: " + class_file.getFileName());
 
-            application = reloader.toHandle().children().findFirst().orElseThrow();
+            application = awaitJavaChild(reloader.toHandle());
             reloader.destroyForcibly();
             application.onExit().get(30, TimeUnit.SECONDS);
         } finally {
@@ -429,8 +451,8 @@ public class TestReloader {
         ProcessHandle application = null;
         try {
             awaitInstanceOtherThan(null);
-            reloader = launcher.toHandle().children().findFirst().orElseThrow();
-            application = reloader.children().findFirst().orElseThrow();
+            reloader = awaitJavaChild(launcher.toHandle());
+            application = awaitJavaChild(reloader);
 
             launcher.destroyForcibly();
             reloader.onExit().get(30, TimeUnit.SECONDS);
