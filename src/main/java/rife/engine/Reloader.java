@@ -28,9 +28,13 @@ import java.util.stream.Collectors;
  * compiled classes change, so that code changes are picked up during
  * development without restarting the application by hand.
  * <p>
- * Launch it with the JVM options, the classpath and the module path of your
- * application, followed by the application's main class and its arguments:
+ * Launch it with the JVM options and the classpath of your application,
+ * followed by the application's main class and its arguments:
  * <pre>java -cp [classpath] rife.engine.Reloader com.example.AppSite [arguments]</pre>
+ * <p>
+ * The application runs from the classpath, in the unnamed module. A module
+ * path is passed along to it, but its modules aren't resolved, so modular
+ * applications aren't supported.
  * <p>
  * The directories of the classpath and the module path are checked for class
  * files that are modified, added or removed. Once they stop changing, the
@@ -243,7 +247,7 @@ public class Reloader {
     }
 
     // an IDE that listens for the application is joined right away, otherwise
-    // the application waits for a debugger to attach to it
+    // the application runs and a debugger can attach to it
     private List<String> launchArguments() {
         var port = debugPort(System.getProperty(DEBUG_PROPERTY));
         if (null == port) {
