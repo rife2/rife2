@@ -59,7 +59,7 @@ import java.util.stream.Collectors;
  * reloads the browser as soon as the application has restarted. The script is
  * added before the closing {@code </body>} tag, or at the very end of a page
  * without one, unless a template already placed it with the
- * {@code webapp:reloadScript} value. Files that the
+ * {@code context:reloadScript} value. Files that the
  * servlet container serves directly, for instance from a static resource
  * base, don't go through the engine and don't get the script.
  * <p>
