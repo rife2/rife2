@@ -457,7 +457,7 @@ public class HttpRequest implements Request {
         var server_root = new StringBuilder();
         server_root.append(getScheme())
             .append("://")
-            .append(getServerName());
+            .append(encodeServerName(getServerName()));
         if (port <= -1) {
             port = getServerPort();
         }
@@ -466,6 +466,23 @@ public class HttpRequest implements Request {
                 .append(port);
         }
         return server_root.toString();
+    }
+
+    // the server name comes from the Host header, which containers accept
+    // with characters like quotes and parentheses, and the root URL ends up
+    // in pages and scripts
+    private static String encodeServerName(String name) {
+        var result = new StringBuilder(name.length());
+        for (var b : name.getBytes(StandardCharsets.UTF_8)) {
+            var c = (char) (b & 0xff);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                c == '.' || c == '-' || c == ':' || c == '[' || c == ']') {
+                result.append(c);
+            } else {
+                result.append('%').append(String.format("%02X", b & 0xff));
+            }
+        }
+        return result.toString();
     }
 
     @Override
