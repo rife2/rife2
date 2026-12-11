@@ -4,9 +4,11 @@
  */
 package rife.engine;
 
+import rife.config.RifeConfig;
 import rife.engine.exceptions.RouterAlreadyDeployedException;
 import rife.ioc.HierarchicalProperties;
 import rife.tools.ExceptionUtils;
+import rife.tools.FileUtils;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -1692,6 +1694,14 @@ public class Router {
             route.path().startsWith(RESERVED_PATH_PREFIX)) {
             Logger.getLogger("rife.engine").warning("The route path '" + route.path() + "' lies under " + RESERVED_PATH_PREFIX +
                 ", which RIFE2 keeps for its own endpoints, they can shadow the route.");
+        }
+        if (route.path() != null) {
+            var extension = FileUtils.getExtension(route.path());
+            if (extension != null &&
+                RifeConfig.engine().getPassThroughSuffixes().contains(extension)) {
+                Logger.getLogger("rife.engine").warning("The route path '" + route.path() + "' ends with the pass-through suffix '." + extension +
+                    "', so its requests are handed to the static files and don't reach the route, unless that suffix is removed from the pass-through suffixes.");
+            }
         }
         ensurePreDeployment();
         switch (route.pathInfoHandling().type()) {
