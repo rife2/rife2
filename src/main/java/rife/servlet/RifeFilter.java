@@ -152,6 +152,12 @@ public class RifeFilter implements Filter {
             }
         }
 
+        // the browser reuses a cached static file when it reloads, unless it's told to check it first
+        if (gate_.isReloading() &&
+            response instanceof HttpServletResponse servlet_response) {
+            servlet_response.setHeader("Cache-Control", "no-cache");
+        }
+
         chain.doFilter(request, response);
     }
 

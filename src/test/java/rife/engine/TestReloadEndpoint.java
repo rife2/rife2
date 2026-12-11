@@ -492,6 +492,59 @@ public class TestReloadEndpoint {
         }
     }
 
+    static String staticCacheControl(int port)
+    throws Exception {
+        var client = HttpClient.newHttpClient();
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/style.css")).build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode());
+        return response.headers().firstValue("Cache-Control").orElse(null);
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void testStaticFilesAreCheckedOnEveryReload(@TempDir Path base)
+    throws Exception {
+        Files.writeString(base.resolve("style.css"), "p{color:red}");
+
+        var server = startServer(8289, site(), base.toString());
+        try {
+            assertEquals("no-cache", staticCacheControl(8289), "a reloaded page has to show a changed static file");
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void testTomcatStaticFilesAreCheckedOnEveryReload(@TempDir Path base)
+    throws Exception {
+        Files.writeString(base.resolve("style.css"), "p{color:red}");
+
+        var server = new TomcatServer().hostname("localhost").port(8290).addContext(base.toString());
+        server.start(site());
+        try {
+            assertEquals("no-cache", staticCacheControl(8290));
+        } finally {
+            server.stop();
+        }
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void testStaticFilesKeepTheirCachingWithoutReloader(@TempDir Path base)
+    throws Exception {
+        withoutReloader();
+        Files.writeString(base.resolve("style.css"), "p{color:red}");
+
+        var server = startServer(8291, site(), base.toString());
+        try {
+            assertNull(staticCacheControl(8291));
+        } finally {
+            server.stop();
+        }
+    }
+
     @Test
     @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void testSiteKeepsReloadingWhenItIsServedAgain(@TempDir Path base)

@@ -94,6 +94,17 @@ public class Gate {
     }
 
     /**
+     * Indicates whether the site of this gate runs under the {@link Reloader},
+     * which reloads the browser when the application's files change.
+     * @return {@code true} if the site runs under the reloader; or
+     * {@code false} otherwise
+     * @since 1.11.0
+     */
+    public boolean isReloading() {
+        return site_ != null && site_.reloadEndpoint() != null;
+    }
+
+    /**
      * Handle the web request with the provided arguments.
      *
      * @param gateUrl    the part of the URL that corresponds to the root of the gate, typically the webapp context URL
