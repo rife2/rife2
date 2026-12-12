@@ -120,6 +120,9 @@ public class Reloader {
     // a debugger stops listening while it's connected and listens again some
     // time after the application it was connected to has stopped
     static final long DEBUGGER_RETURN_TIMEOUT_MS = 5000;
+    // IntelliJ listens again right away, but breaks its debug session when the
+    // next application connects before it's done with the previous one
+    static final long DEBUGGER_SETTLE_MS = 1000;
 
     private final String mainClass_;
     private final List<String> arguments_;
@@ -350,7 +353,7 @@ public class Reloader {
             return jvmArguments_;
         }
 
-        var listening = debuggerListening(port, debuggerListening_, DEBUGGER_RETURN_TIMEOUT_MS);
+        var listening = debuggerListening(port, debuggerListening_, DEBUGGER_SETTLE_MS, DEBUGGER_RETURN_TIMEOUT_MS);
         debuggerListening_ = listening;
         var arguments = new ArrayList<String>();
         arguments.add(debugOption(port, listening));
@@ -395,7 +398,15 @@ public class Reloader {
         return "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:" + port;
     }
 
-    static boolean debuggerListening(int port, boolean wasListening, long timeoutMs) {
+    static boolean debuggerListening(int port, boolean wasListening, long settleMs, long timeoutMs) {
+        if (wasListening) {
+            try {
+                Thread.sleep(settleMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
         var deadline = System.currentTimeMillis() + (wasListening ? timeoutMs : 0);
         while (true) {
             if (portInUse(port)) {
