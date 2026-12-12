@@ -87,6 +87,7 @@ jobs:
       MYSQL_PASSWORD: root
 
     strategy:
+      fail-fast: false
       matrix:
         java-version: [ 17, 21, 25, 26 ]
 
@@ -109,7 +110,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: lib
-          key: ${{ runner.os }}-bld-java${{ matrix.java-version }}-lib
+          key: ${{ runner.os }}-bld-java${{ matrix.java-version }}-lib-${{ hashFiles('lib/bld/bld-wrapper.properties', 'src/bld/java/**') }}
 
       - name: Cache the bld distribution
         uses: actions/cache@v6
@@ -159,7 +160,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: lib
-          key: ${{ runner.os }}-bld-java${{ matrix.java-version }}-lib
+          key: ${{ runner.os }}-bld-java${{ matrix.java-version }}-lib-${{ hashFiles('lib/bld/bld-wrapper.properties', 'src/bld/java/**') }}
 
       - name: Cache the bld distribution
         uses: actions/cache@v6
@@ -209,7 +210,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: lib
-          key: ${{ runner.os }}-bld-java${{ matrix.java-version }}-lib
+          key: ${{ runner.os }}-bld-java${{ matrix.java-version }}-lib-${{ hashFiles('lib/bld/bld-wrapper.properties', 'src/bld/java/**') }}
 
       - name: Cache the bld distribution
         uses: actions/cache@v6
