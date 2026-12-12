@@ -117,6 +117,9 @@ public class Reloader {
     private static final long STOP_TIMEOUT_MS = 10000;
     // a debugger keeps the application paused, waiting long for it is pointless
     private static final long STOP_TIMEOUT_DEBUGGING_MS = 2000;
+    // a debugger stops listening while it's connected and listens again some
+    // time after the application it was connected to has stopped
+    static final long DEBUGGER_RETURN_TIMEOUT_MS = 5000;
 
     private final String mainClass_;
     private final List<String> arguments_;
@@ -129,6 +132,7 @@ public class Reloader {
     private boolean stopped_ = false;
     private String debugMessage_ = null;
     private boolean debuggerListening_ = false;
+    private boolean debugging_ = false;
 
     Reloader(String mainClass, List<String> arguments, List<Path> directories) {
         mainClass_ = mainClass;
@@ -199,6 +203,9 @@ public class Reloader {
                     if (exit_code == 2 && debuggerListening_) {
                         System.out.println("The application exited with code 2, nothing on the debug port accepted it as a debugger. " +
                             "Pick another port or stop what listens there, it will be started again after " + nextChange() + ".");
+                    } else if (exit_code == 2 && debugging_) {
+                        System.out.println("The application exited with code 2, something else took the debug port before it could listen there. " +
+                            "It will be started again after " + nextChange() + ".");
                     } else {
                         System.out.println("The application exited with code " + exit_code + ", it will be started again after " + nextChange() + ".");
                     }
@@ -256,20 +263,21 @@ public class Reloader {
     // a failure to launch shouldn't end the session, the next change tries again
     private void launch() {
         try {
-            start();
+            // outside the lock, waiting for a debugger mustn't hold up stopping
+            start(launchArguments());
         } catch (IOException e) {
             System.out.println("Couldn't start the application: " + e.getMessage());
         }
     }
 
-    private synchronized void start()
+    private synchronized void start(List<String> launchArguments)
     throws IOException {
         if (stopped_) {
             return;
         }
 
         process_ = null;
-        var command = command(mainClass_, arguments_, UUID.randomUUID().toString(), launchArguments(), System.getProperty("java.class.path"));
+        var command = command(mainClass_, arguments_, UUID.randomUUID().toString(), launchArguments, System.getProperty("java.class.path"));
         var builder = new ProcessBuilder(command).inheritIO();
         clearInheritedOptions(builder.environment());
         process_ = builder.start();
@@ -337,11 +345,12 @@ public class Reloader {
     // the application runs and a debugger can attach to it
     private List<String> launchArguments() {
         var port = debugPort(System.getProperty(DEBUG_PROPERTY));
+        debugging_ = port != null;
         if (null == port) {
             return jvmArguments_;
         }
 
-        var listening = portInUse(port);
+        var listening = debuggerListening(port, debuggerListening_, DEBUGGER_RETURN_TIMEOUT_MS);
         debuggerListening_ = listening;
         var arguments = new ArrayList<String>();
         arguments.add(debugOption(port, listening));
@@ -384,6 +393,24 @@ public class Reloader {
             return "-agentlib:jdwp=transport=dt_socket,server=n,suspend=y,address=127.0.0.1:" + port;
         }
         return "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:" + port;
+    }
+
+    static boolean debuggerListening(int port, boolean wasListening, long timeoutMs) {
+        var deadline = System.currentTimeMillis() + (wasListening ? timeoutMs : 0);
+        while (true) {
+            if (portInUse(port)) {
+                return true;
+            }
+            if (System.currentTimeMillis() >= deadline) {
+                return false;
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
     }
 
     // binding tells whether a debugger already listens there, without making a
