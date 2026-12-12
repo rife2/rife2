@@ -44,7 +44,7 @@ import java.util.Map;
  * administration.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.10
+ * @since 1.11
  */
 class CrudFormBuilder {
     private final CrudEntity<?> entity_;
@@ -125,12 +125,23 @@ class CrudFormBuilder {
             fields_.appendBlock("crud:errorItems", "errorItem");
         }
         if (errors != null) {
+            var properties = adding_ ? entity_.getAddableProperties() : entity_.getEditableProperties();
             for (var error : errors) {
                 fields_.setValueEncoded("crud:message", message(error));
-                fields_.appendBlock("crud:errorItems", "errorItem");
+                // an error about a field leads to it, the others can only be
+                // read
+                var property = entity_.propertyOfSubject(error.getSubject());
+                if (properties.contains(property)) {
+                    fields_.setValueEncoded("crud:errorProperty", property);
+                    fields_.appendBlock("crud:errorItems", "errorItem:field");
+                } else {
+                    fields_.appendBlock("crud:errorItems", "errorItem");
+                }
             }
         }
-        return fields_.getBlock("errors");
+        var result = fields_.getBlock("errors");
+        fields_.removeValues(java.util.List.of("crud:message", "crud:errorProperty"));
+        return result;
     }
 
     // an error names its subject, which is the name of a property unless
@@ -188,25 +199,6 @@ class CrudFormBuilder {
             fields_.blankValue("crud:help");
         }
 
-        if (constraint != null && constraint.isInList()) {
-            fields_.setValue("crud:control", select(constraint, type, value, constraint.getInList()));
-        } else if (type != null && type.isEnum()) {
-            // an enum property can only hold its own constants, so they're
-            // offered instead of being typed out
-            fields_.setValue("crud:control", select(constraint, type, value, ClassUtils.getEnumClassValues(type)));
-        } else if (boolean.class == type || (Boolean.class == type && constraint != null && constraint.isNotNull())) {
-            fields_.setValue("crud:control", checkbox(value));
-        } else if (Boolean.class == type) {
-            // a boxed boolean that may be null has three states to tell
-            // apart, and an unticked checkbox doesn't say which of the two
-            // remaining ones is meant
-            fields_.setValue("crud:control", choice(constraint, type, value));
-        } else if (isLongText(constraint, type)) {
-            fields_.setValue("crud:control", textarea(constraint, value));
-        } else {
-            fields_.setValue("crud:control", input(constraint, type, value));
-        }
-
         if (error != null) {
             fields_.setBlock("crud:invalid", "invalid");
             fields_.setValueEncoded("crud:message", message(error));
@@ -228,10 +220,54 @@ class CrudFormBuilder {
             fields_.blankValue("crud:conflict");
         }
 
+        // the control is told what is written underneath it, which a screen
+        // reader otherwise passes by
+        var described = new java.util.ArrayList<String>();
+        if (help != null) {
+            described.add("crud-" + property + "-help");
+        }
+        if (error != null) {
+            described.add("crud-" + property + "-error");
+        }
+        if (conflicts_.containsKey(property)) {
+            described.add("crud-" + property + "-conflict");
+        }
+        var aria = new StringBuilder();
+        if (!described.isEmpty()) {
+            fields_.setValueEncoded("crud:describedIds", String.join(" ", described));
+            aria.append(fields_.getBlock("describedBy"));
+        }
+        if (error != null) {
+            aria.append(fields_.getBlock("ariaInvalid"));
+        }
+        fields_.setValue("crud:aria", aria.toString());
+
+        fields_.blankValue("crud:fieldKind");
+
+        if (constraint != null && constraint.isInList()) {
+            fields_.setValue("crud:control", select(constraint, type, value, constraint.getInList()));
+        } else if (type != null && type.isEnum()) {
+            // an enum property can only hold its own constants, so they're
+            // offered instead of being typed out
+            fields_.setValue("crud:control", select(constraint, type, value, ClassUtils.getEnumClassValues(type)));
+        } else if (boolean.class == type || (Boolean.class == type && constraint != null && constraint.isNotNull())) {
+            fields_.setValue("crud:control", checkbox(value));
+            fields_.setBlock("crud:fieldKind", "fieldKind:check");
+        } else if (Boolean.class == type) {
+            // a boxed boolean that may be null has three states to tell
+            // apart, and an unticked checkbox doesn't say which of the two
+            // remaining ones is meant
+            fields_.setValue("crud:control", choice(constraint, type, value));
+        } else if (isLongText(constraint, type)) {
+            fields_.setValue("crud:control", textarea(constraint, value));
+        } else {
+            fields_.setValue("crud:control", input(constraint, type, value));
+        }
+
         var result = fields_.getBlock("field");
         fields_.removeValues(java.util.List.of("crud:property", "crud:label", "crud:control",
             "crud:required", "crud:invalid", "crud:error", "crud:message", "crud:help", "crud:helpText",
-            "crud:conflict", "crud:conflictValue"));
+            "crud:conflict", "crud:conflictValue", "crud:describedIds", "crud:aria", "crud:fieldKind"));
         return result;
     }
 

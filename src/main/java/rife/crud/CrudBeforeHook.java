@@ -22,14 +22,14 @@ import rife.engine.Context;
  * <p>Storing something of your own belongs in a
  * {@link CrudAfterHook after hook}, which runs inside the transaction of
  * the operation. Whether the transaction is already open when this runs
- * depends on the entity, so anything a before hook writes isn't tied to the
- * outcome of the operation.
+ * depends on the operation and the entity, so anything a before hook writes
+ * isn't reliably tied to the outcome of the operation.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#beforeAdd(CrudBeforeHook)
  * @see CrudEntityOptions#beforeUpdate(CrudBeforeHook)
  * @see CrudEntityOptions#beforeDelete(CrudBeforeHook)
- * @since 1.10
+ * @since 1.11
  */
 @FunctionalInterface
 public interface CrudBeforeHook<T> {
@@ -41,7 +41,7 @@ public interface CrudBeforeHook<T> {
      * @param instance the instance that is about to be stored or removed
      * @return {@code null} when the operation can proceed; or
      * <p>the message that refuses it
-     * @since 1.10
+     * @since 1.11
      */
     String check(Context context, T instance);
 }

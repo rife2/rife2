@@ -140,7 +140,7 @@ import java.util.Map;
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntity
  * @see CrudEntityOptions
- * @since 1.10
+ * @since 1.11
  */
 public class CrudAdmin extends Router {
     private final Datasource datasource_;
@@ -159,7 +159,7 @@ public class CrudAdmin extends Router {
      * Creates a new administration for a datasource.
      *
      * @param datasource the datasource that the instances are stored in
-     * @since 1.10
+     * @since 1.11
      */
     public CrudAdmin(Datasource datasource) {
         if (null == datasource) throw new IllegalArgumentException("datasource can't be null.");
@@ -179,7 +179,7 @@ public class CrudAdmin extends Router {
      *                                                        of the bean
      *                                                        can't be created
      * @see #entity(Class, CrudEntityBuilder)
-     * @since 1.10
+     * @since 1.11
      */
     public <T> CrudAdmin entity(Class<T> beanClass) {
         return entity(beanClass, new CrudEntityOptions<T>());
@@ -208,7 +208,7 @@ public class CrudAdmin extends Router {
      *                                                        can't be created
      * @see CrudEntityOptions
      * @see #entity(Class, CrudEntityOptions)
-     * @since 1.10
+     * @since 1.11
      */
     public <T> CrudAdmin entity(Class<T> beanClass, CrudEntityBuilder<T> options) {
         if (null == beanClass) throw new IllegalArgumentException("beanClass can't be null.");
@@ -243,7 +243,7 @@ public class CrudAdmin extends Router {
      *                                                        can't be created
      * @see CrudEntityOptions
      * @see #entity(Class, CrudEntityBuilder)
-     * @since 1.10
+     * @since 1.11
      */
     public <T> CrudAdmin entity(Class<T> beanClass, CrudEntityOptions<T> options) {
         if (null == beanClass) throw new IllegalArgumentException("beanClass can't be null.");
@@ -284,7 +284,7 @@ public class CrudAdmin extends Router {
      * @param label the label of the link
      * @param url   the URL that the link points to
      * @return this administration instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudAdmin link(String label, String url) {
         verifyChangeable();
@@ -302,7 +302,7 @@ public class CrudAdmin extends Router {
      *
      * @param title the title that is displayed on every page
      * @return this administration instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudAdmin title(String title) {
         verifyChangeable();
@@ -321,7 +321,7 @@ public class CrudAdmin extends Router {
      *
      * @param environment the name of the environment
      * @return this administration instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudAdmin environment(String environment) {
         verifyChangeable();
@@ -354,7 +354,7 @@ public class CrudAdmin extends Router {
      * @return this administration instance
      * @throws rife.database.exceptions.DatabaseException when the structure
      *                                                    couldn't be created
-     * @since 1.10
+     * @since 1.11
      */
     public CrudAdmin install() {
         for (var entity : entities_) {
@@ -390,7 +390,7 @@ public class CrudAdmin extends Router {
      * @throws rife.database.exceptions.DatabaseException when the structure
      *                                                    couldn't be removed
      * @see #install()
-     * @since 1.10
+     * @since 1.11
      */
     public CrudAdmin remove() {
         // the tables that refer to others are removed before the ones that
@@ -461,7 +461,9 @@ public class CrudAdmin extends Router {
         // the styles aren't restricted to the role that the operations are,
         // so that a page which says something isn't yours to see still looks
         // like every other page
-        styleRoute_ = get("/style-" + fingerprint(styles) + ".css", c -> {
+        // no .css suffix, since the servlet filter passes requests with that
+        // suffix to the container instead of to the routes
+        styleRoute_ = get("/style-" + fingerprint(styles), c -> {
             c.setContentType("text/css; charset=utf-8");
             // the fingerprint in the name changes with the content, so the
             // browser asks for a new URL when the styles change and never has
@@ -511,7 +513,7 @@ public class CrudAdmin extends Router {
      *
      * @param content the content to add to the head of every page
      * @return this administration instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudAdmin head(String content) {
         if (null == content) throw new IllegalArgumentException("content can't be null.");
@@ -604,7 +606,7 @@ public class CrudAdmin extends Router {
      * Retrieves the entities that are registered with this administration.
      *
      * @return the registered entities
-     * @since 1.10
+     * @since 1.11
      */
     public List<CrudEntity<?>> getEntities() {
         return Collections.unmodifiableList(entities_);
@@ -614,7 +616,7 @@ public class CrudAdmin extends Router {
      * Retrieves the route of the dashboard of this administration.
      *
      * @return the dashboard route
-     * @since 1.10
+     * @since 1.11
      */
     public Route getDashboardRoute() {
         return dashboardRoute_;

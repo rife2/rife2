@@ -15,7 +15,7 @@ package rife.crud;
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#deletable(CrudCondition)
  * @see CrudAction#visibleWhen(CrudCondition)
- * @since 1.10
+ * @since 1.11
  */
 @FunctionalInterface
 public interface CrudCondition<T> {
@@ -25,7 +25,7 @@ public interface CrudCondition<T> {
      * @param instance the instance to evaluate
      * @return {@code true} when the operation applies; or
      * <p>{@code false} when it doesn't
-     * @since 1.10
+     * @since 1.11
      */
     boolean accepts(T instance);
 }

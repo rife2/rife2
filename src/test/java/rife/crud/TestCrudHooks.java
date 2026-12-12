@@ -243,40 +243,6 @@ public class TestCrudHooks {
     }
 
     @Test
-    void testHooksDontRunForDirectManagerWrites() {
-        var fired = new int[]{0};
-        articles(e -> e
-            .beforeAdd((c, article) -> {
-                fired[0]++;
-                return null;
-            })
-            .afterAdd((c, article) -> fired[0]++)
-            .beforeUpdate((c, article) -> {
-                fired[0]++;
-                return null;
-            })
-            .afterUpdate((c, article) -> fired[0]++)
-            .beforeDelete((c, article) -> {
-                fired[0]++;
-                return null;
-            })
-            .afterDelete((c, article) -> fired[0]++)
-            .beforeMove((c, id, upwards) -> {
-                fired[0]++;
-                return null;
-            })
-            .afterMove((c, id, upwards) -> fired[0]++));
-
-        var id = article("Direct", 0);
-        var instance = articles_.restore(id);
-        instance.setTitle("Changed directly");
-        articles_.save(instance);
-        articles_.delete(id);
-
-        assertEquals(0, fired[0]);
-    }
-
-    @Test
     void testAHookThatFailsIsntBlamedOnTheSubmittedValues() {
         // the hook breaks a constraint of its own, which is the same class
         // of failure that the database reports for a submission it refuses

@@ -70,7 +70,7 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see OrdinalManager
- * @since 1.10
+ * @since 1.11
  */
 public class OrdinalSequence {
     // the lists that this application is inside of, so that the operations
@@ -133,7 +133,7 @@ public class OrdinalSequence {
      * @param table            the name of the table that is ordered
      * @param identifierColumn the name of the column that identifies a row
      * @param ordinalColumn    the name of the column that holds the ordinals
-     * @since 1.10
+     * @since 1.11
      */
     public OrdinalSequence(Datasource datasource, String table, String identifierColumn, String ordinalColumn) {
         this(datasource, table, identifierColumn, ordinalColumn, null);
@@ -150,7 +150,7 @@ public class OrdinalSequence {
      * @param ordinalColumn    the name of the column that holds the ordinals
      * @param restrictColumn   the name of the column that partitions the
      *                         rows into separate lists, or {@code null}
-     * @since 1.10
+     * @since 1.11
      */
     public OrdinalSequence(Datasource datasource, String table, String identifierColumn, String ordinalColumn, String restrictColumn) {
         if (null == datasource) throw new IllegalArgumentException("datasource can't be null");
@@ -175,7 +175,7 @@ public class OrdinalSequence {
      * Retrieves the name of the table that this sequence orders.
      *
      * @return the name of the ordered table
-     * @since 1.10
+     * @since 1.11
      */
     public String getTable() {
         return table_;
@@ -185,7 +185,7 @@ public class OrdinalSequence {
      * Retrieves the name of the column that identifies a row.
      *
      * @return the name of the identifier column
-     * @since 1.10
+     * @since 1.11
      */
     public String getIdentifierColumn() {
         return identifierColumn_;
@@ -195,7 +195,7 @@ public class OrdinalSequence {
      * Retrieves the name of the column that holds the ordinals.
      *
      * @return the name of the ordinal column
-     * @since 1.10
+     * @since 1.11
      */
     public String getOrdinalColumn() {
         return ordinalColumn_;
@@ -207,7 +207,7 @@ public class OrdinalSequence {
      *
      * @return the name of the restricting column; or
      * <p>{@code null} when the rows aren't partitioned
-     * @since 1.10
+     * @since 1.11
      */
     public String getRestrictColumn() {
         return restrictColumn_;
@@ -219,7 +219,7 @@ public class OrdinalSequence {
      *
      * @param operation the operation to perform
      * @see #inList(long, Runnable)
-     * @since 1.10
+     * @since 1.11
      */
     public void inList(Runnable operation) {
         verifyUnrestricted();
@@ -262,7 +262,7 @@ public class OrdinalSequence {
      *                    list, which is ignored when the rows aren't
      *                    partitioned
      * @param operation   the operation to perform
-     * @since 1.10
+     * @since 1.11
      */
     public void inList(long restriction, Runnable operation) {
         if (null == operation) throw new IllegalArgumentException("operation can't be null");
@@ -333,7 +333,7 @@ public class OrdinalSequence {
      *                    list, which is ignored when the rows aren't
      *                    partitioned
      * @return the ordinal that comes after every other one of the list
-     * @since 1.10
+     * @since 1.11
      */
     public int nextOrdinal(long restriction) {
         var query = new Select(datasource_)
@@ -356,7 +356,7 @@ public class OrdinalSequence {
      *
      * @return the ordinal that comes after every other one
      * @see #nextOrdinal(long)
-     * @since 1.10
+     * @since 1.11
      */
     public int nextOrdinal() {
         verifyUnrestricted();
@@ -372,7 +372,7 @@ public class OrdinalSequence {
      * <p>{@code false} when it was already the first one, or when it isn't
      * there
      * @see #moveUp(int, long)
-     * @since 1.10
+     * @since 1.11
      */
     public boolean moveUp(int id) {
         verifyUnrestricted();
@@ -403,7 +403,7 @@ public class OrdinalSequence {
      * @return {@code true} when the row was moved; or
      * <p>{@code false} when it was already the first one of its list, or
      * when it isn't there
-     * @since 1.10
+     * @since 1.11
      */
     public boolean moveUp(int id, long restriction) {
         return exchangeWithNeighbour(id, restriction, true);
@@ -418,7 +418,7 @@ public class OrdinalSequence {
      * <p>{@code false} when it was already the last one, or when it isn't
      * there
      * @see #moveDown(int, long)
-     * @since 1.10
+     * @since 1.11
      */
     public boolean moveDown(int id) {
         verifyUnrestricted();
@@ -438,7 +438,7 @@ public class OrdinalSequence {
      * @return {@code true} when the row was moved; or
      * <p>{@code false} when it was already the last one of its list, or
      * when it isn't there
-     * @since 1.10
+     * @since 1.11
      */
     public boolean moveDown(int id, long restriction) {
         return exchangeWithNeighbour(id, restriction, false);
@@ -451,7 +451,7 @@ public class OrdinalSequence {
      * @return {@code true} when the rows were renumbered; or
      * <p>{@code false} when there was nothing to renumber
      * @see #tighten(long)
-     * @since 1.10
+     * @since 1.11
      */
     public boolean tighten() {
         verifyUnrestricted();
@@ -473,7 +473,7 @@ public class OrdinalSequence {
      *                    partitioned
      * @return {@code true} when the rows were renumbered; or
      * <p>{@code false} when there was nothing to renumber
-     * @since 1.10
+     * @since 1.11
      */
     public boolean tighten(long restriction) {
         var result = new boolean[]{false};
@@ -664,7 +664,7 @@ public class OrdinalSequence {
      * @param id the identifier of the row to look at
      * @return the ordinal of that row; or
      * <p>{@code null} when the row isn't there
-     * @since 1.10
+     * @since 1.11
      */
     public Integer storedOrdinal(int id) {
         var found = columnOf(id, ordinalColumn_);
@@ -680,7 +680,7 @@ public class OrdinalSequence {
      * <p>{@code null} when the row isn't there, or when the rows aren't
      * partitioned
      * @see #storedOrdinal(int)
-     * @since 1.10
+     * @since 1.11
      */
     public Long storedRestriction(int id) {
         if (null == restrictColumn_) {
@@ -701,7 +701,7 @@ public class OrdinalSequence {
      * @param id the identifier of the row to look at
      * @return the list and the ordinal of that row; or
      * <p>{@code null} when the row isn't there
-     * @since 1.10
+     * @since 1.11
      */
     public Placement storedPlacement(int id) {
         var query = new Select(datasource_)
@@ -728,7 +728,7 @@ public class OrdinalSequence {
      * Where a row sits, which is the list that it belongs to and the
      * ordinal that it holds within it.
      *
-     * @since 1.10
+     * @since 1.11
      */
     public record Placement(long restriction, int ordinal) {
     }
@@ -753,7 +753,7 @@ public class OrdinalSequence {
      * @param ordinal     the ordinal that it's expected to have
      * @return {@code true} when the row sits there; or
      * <p>{@code false} when it doesn't, or when it isn't there at all
-     * @since 1.10
+     * @since 1.11
      */
     public boolean isPlacedAt(int id, long restriction, int ordinal) {
         var found = ordinalOf(id, restriction);
@@ -802,7 +802,7 @@ public class OrdinalSequence {
      *                     list whatever they are
      * @return the lowest and the highest ordinal of every list that holds
      * rows, by the value that names it
-     * @since 1.10
+     * @since 1.11
      */
     public Map<Long, int[]> bounds(Collection<Long> restrictions) {
         var result = new HashMap<Long, int[]>();

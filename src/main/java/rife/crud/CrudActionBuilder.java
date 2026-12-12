@@ -10,7 +10,7 @@ package rife.crud;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#action(String, String, CrudActionHandler, CrudActionBuilder)
- * @since 1.10
+ * @since 1.11
  */
 @FunctionalInterface
 public interface CrudActionBuilder<T> {
@@ -18,7 +18,7 @@ public interface CrudActionBuilder<T> {
      * Perform the build of a custom action.
      *
      * @param action an instance of the building DSL.
-     * @since 1.10
+     * @since 1.11
      */
     void build(CrudAction<T> action);
 }

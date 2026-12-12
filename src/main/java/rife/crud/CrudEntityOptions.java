@@ -21,7 +21,7 @@ import java.util.Map;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudAdmin
- * @since 1.10
+ * @since 1.11
  */
 public class CrudEntityOptions<T> {
     private String slug_ = null;
@@ -49,7 +49,7 @@ public class CrudEntityOptions<T> {
     /**
      * Creates new options with the defaults of every setting.
      *
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions() {
     }
@@ -111,7 +111,7 @@ public class CrudEntityOptions<T> {
      *
      * @param slug the URL slug of this entity
      * @return this options instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> slug(String slug) {
         verifyChangeable();
@@ -132,11 +132,13 @@ public class CrudEntityOptions<T> {
      * form has to know:
      * <pre>.entity(Article.class, e -&gt; e
      *    .help("slug", "This is what the address of the article ends with."))</pre>
+     * <p>Help for a property that no form of the entity enters would never
+     * show, so it's refused when the entity is registered.
      *
      * @param property the property to say something about
      * @param text     what to say about it
      * @return this options instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> help(String property, String text) {
         verifyChangeable();
@@ -165,12 +167,13 @@ public class CrudEntityOptions<T> {
      *    .section("Content", "title", "body")
      *    .section("Publication", "status", "featured"))</pre>
      * <p>A property belongs to a single section, and a section that lists
-     * one that another section already claims is refused.
+     * one that another section already claims is refused, like one that no
+     * form of the entity enters is when the entity is registered.
      *
      * @param label      the label that the section carries
      * @param properties the properties that make up the section
      * @return this options instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> section(String label, String... properties) {
         verifyChangeable();
@@ -222,7 +225,7 @@ public class CrudEntityOptions<T> {
      * @return this options instance
      * @see CrudColumnRenderer
      * @see CrudCell
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> column(String property, CrudColumnRenderer<T> renderer) {
         verifyChangeable();
@@ -247,7 +250,7 @@ public class CrudEntityOptions<T> {
      *
      * @param label the display label of this entity
      * @return this options instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> label(String label) {
         verifyChangeable();
@@ -267,7 +270,7 @@ public class CrudEntityOptions<T> {
      * @param labelPlural the plural display label of this entity
      * @return this options instance
      * @see #label(String)
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> labelPlural(String labelPlural) {
         verifyChangeable();
@@ -287,7 +290,7 @@ public class CrudEntityOptions<T> {
      *
      * @param table the name of the database table
      * @return this options instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> table(String table) {
         verifyChangeable();
@@ -313,7 +316,7 @@ public class CrudEntityOptions<T> {
      *
      * @param role the name of the authentication role
      * @return this options instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> role(String role) {
         verifyChangeable();
@@ -328,7 +331,7 @@ public class CrudEntityOptions<T> {
      *
      * @param pageSize the number of instances per page
      * @return this options instance
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> pageSize(int pageSize) {
         verifyChangeable();
@@ -342,12 +345,14 @@ public class CrudEntityOptions<T> {
      * <p>The delete button is only shown for the instances that the
      * condition accepts, and the condition is evaluated again when the
      * deletion is submitted, so that a refused instance can't be deleted
-     * through a forged request.
+     * through a forged request. On an entity that is ordered manually, that
+     * happens once the list of the instance is held, on the instance as it
+     * is stored at that moment.
      *
      * @param deletable the condition that accepts the deletable instances
      * @return this options instance
      * @see CrudCondition
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> deletable(CrudCondition<T> deletable) {
         verifyChangeable();
@@ -367,7 +372,7 @@ public class CrudEntityOptions<T> {
      * @param handler the handler that performs the action
      * @return this options instance
      * @see CrudAction
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> action(String name, String label, CrudActionHandler<T> handler) {
         return action(new CrudAction<>(name, label, handler, null, false));
@@ -383,7 +388,7 @@ public class CrudEntityOptions<T> {
      * @param options the builder that configures the action
      * @return this options instance
      * @see CrudAction
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> action(String name, String label, CrudActionHandler<T> handler, CrudActionBuilder<T> options) {
         verifyChangeable();
@@ -403,7 +408,7 @@ public class CrudEntityOptions<T> {
      * @return this options instance
      * @see CrudAction
      * @see #action(String, String, CrudActionHandler)
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> action(CrudAction<T> action) {
         verifyChangeable();
@@ -430,7 +435,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudBeforeHook
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> beforeAdd(CrudBeforeHook<T> hook) {
         verifyChangeable();
@@ -450,7 +455,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudAfterHook
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> afterAdd(CrudAfterHook<T> hook) {
         verifyChangeable();
@@ -464,13 +469,16 @@ public class CrudEntityOptions<T> {
      * Adds a hook that is executed right before an instance is updated.
      * <p>The hook runs after the submission was validated, and it can refuse
      * the update by returning the message that the edit form redisplays.
+     * It runs inside the transaction of the update, on an instance that
+     * holds what was submitted for the fields of the form and what is stored
+     * right then for the properties that the form doesn't enter.
      * Hooks can be added several times and run in the order they were added,
      * where the first refusal wins.
      *
      * @param hook the hook to add
      * @return this options instance
      * @see CrudBeforeHook
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> beforeUpdate(CrudBeforeHook<T> hook) {
         verifyChangeable();
@@ -490,7 +498,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudAfterHook
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> afterUpdate(CrudAfterHook<T> hook) {
         verifyChangeable();
@@ -510,7 +518,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudBeforeHook
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> beforeDelete(CrudBeforeHook<T> hook) {
         verifyChangeable();
@@ -529,7 +537,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudAfterHook
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> afterDelete(CrudAfterHook<T> hook) {
         verifyChangeable();
@@ -549,7 +557,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudBeforeMoveHook
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> beforeMove(CrudBeforeMoveHook hook) {
         verifyChangeable();
@@ -568,7 +576,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudAfterMoveHook
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> afterMove(CrudAfterMoveHook hook) {
         verifyChangeable();
@@ -599,7 +607,7 @@ public class CrudEntityOptions<T> {
      *
      * @return the name of the authentication role; or
      * <p>{@code null} when this entity isn't restricted to a role
-     * @since 1.10
+     * @since 1.11
      */
     public String getRole() {
         return role_;
@@ -610,7 +618,7 @@ public class CrudEntityOptions<T> {
      * page.
      *
      * @return the number of instances per page
-     * @since 1.10
+     * @since 1.11
      */
     public int getPageSize() {
         return pageSize_;
@@ -622,7 +630,7 @@ public class CrudEntityOptions<T> {
      * @param instance the instance to evaluate
      * @return {@code true} when the instance can be deleted; or
      * <p>{@code false} when it can't
-     * @since 1.10
+     * @since 1.11
      */
     public boolean isDeletable(T instance) {
         return deletable_ == null || deletable_.accepts(instance);
@@ -632,7 +640,7 @@ public class CrudEntityOptions<T> {
      * Retrieves the custom actions of this entity.
      *
      * @return the custom actions
-     * @since 1.10
+     * @since 1.11
      */
     public List<CrudAction<T>> getActions() {
         return Collections.unmodifiableList(actions_);
@@ -643,7 +651,7 @@ public class CrudEntityOptions<T> {
      * added.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.10
+     * @since 1.11
      */
     public List<CrudBeforeHook<T>> getBeforeAddHooks() {
         return Collections.unmodifiableList(beforeAdds_);
@@ -654,7 +662,7 @@ public class CrudEntityOptions<T> {
      * added.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.10
+     * @since 1.11
      */
     public List<CrudAfterHook<T>> getAfterAddHooks() {
         return Collections.unmodifiableList(afterAdds_);
@@ -665,7 +673,7 @@ public class CrudEntityOptions<T> {
      * updated.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.10
+     * @since 1.11
      */
     public List<CrudBeforeHook<T>> getBeforeUpdateHooks() {
         return Collections.unmodifiableList(beforeUpdates_);
@@ -676,7 +684,7 @@ public class CrudEntityOptions<T> {
      * updated.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.10
+     * @since 1.11
      */
     public List<CrudAfterHook<T>> getAfterUpdateHooks() {
         return Collections.unmodifiableList(afterUpdates_);
@@ -687,7 +695,7 @@ public class CrudEntityOptions<T> {
      * deleted.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.10
+     * @since 1.11
      */
     public List<CrudBeforeHook<T>> getBeforeDeleteHooks() {
         return Collections.unmodifiableList(beforeDeletes_);
@@ -698,7 +706,7 @@ public class CrudEntityOptions<T> {
      * deleted.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.10
+     * @since 1.11
      */
     public List<CrudAfterHook<T>> getAfterDeleteHooks() {
         return Collections.unmodifiableList(afterDeletes_);
@@ -709,7 +717,7 @@ public class CrudEntityOptions<T> {
      * moved.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.10
+     * @since 1.11
      */
     public List<CrudBeforeMoveHook> getBeforeMoveHooks() {
         return Collections.unmodifiableList(beforeMoves_);
@@ -720,7 +728,7 @@ public class CrudEntityOptions<T> {
      * moved.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.10
+     * @since 1.11
      */
     public List<CrudAfterMoveHook> getAfterMoveHooks() {
         return Collections.unmodifiableList(afterMoves_);

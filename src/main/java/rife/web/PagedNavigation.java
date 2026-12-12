@@ -59,6 +59,13 @@ import static java.lang.Math.floor;
  * corresponds to the current offset.</td>
  * </tr>
  * <tr valign="top">
+ * <td><code>&lt;!--b&nbsp;nav:absoluteRange:current--&gt;&lt;!--/b--&gt;</code></td>
+ * <td>Provides the content that will be used for the range that corresponds
+ * to the current offset, so that it can be told apart from the other
+ * disabled ranges. This block is optional, without it the
+ * nav:absoluteRange:disabled block is used.</td>
+ * </tr>
+ * <tr valign="top">
  * <td><code>&lt;!--b&nbsp;nav:nextRange--&gt;&lt;!--/b--&gt;</code></td>
  * <td>Provides the content that will be used to jump to the next range
  * according to the current offset. This block has to contain a nav:route
@@ -168,6 +175,12 @@ public class PagedNavigation {
     public static String ID_ABSOLUTE_RANGE_DISABLED = PREFIX_NAV + "absoluteRange" + SUFFIX_DISABLED;
     public static String ID_NEXT_RANGE_DISABLED = PREFIX_NAV + "nextRange" + SUFFIX_DISABLED;
     public static String ID_LAST_RANGE_DISABLED = PREFIX_NAV + "lastRange" + SUFFIX_DISABLED;
+    /**
+     * The optional block for the range that corresponds to the current offset.
+     *
+     * @since 1.11
+     */
+    public static String ID_ABSOLUTE_RANGE_CURRENT = PREFIX_NAV + "absoluteRange:current";
 
     public static String DEFAULT_PARAMETER = "offset";
 
@@ -298,6 +311,7 @@ public class PagedNavigation {
         var absolute_range_offset = (absolute_range_page - 1) * limit;
 
         template.setValue(ID_ABSOLUTE_RANGES, "");
+        var current_range = template.hasBlock(ID_ABSOLUTE_RANGE_CURRENT) ? ID_ABSOLUTE_RANGE_CURRENT : ID_ABSOLUTE_RANGE_DISABLED;
 
         if (absolute_range_page > 1) {
             template.setValue(ID_ABSOLUTE_RANGE_TEXT, "...");
@@ -309,7 +323,7 @@ public class PagedNavigation {
             template.setValue(ID_ABSOLUTE_RANGE_TEXT, absolute_range_page);
             if (offset >= absolute_range_offset &&
                 offset < absolute_range_offset + limit) {
-                template.appendBlock(ID_ABSOLUTE_RANGES, ID_ABSOLUTE_RANGE_DISABLED);
+                template.appendBlock(ID_ABSOLUTE_RANGES, current_range);
             } else {
                 template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).params(parameters).param(parameter, String.valueOf(absolute_range_offset)));
                 template.appendBlock(ID_ABSOLUTE_RANGES, ID_ABSOLUTE_RANGE);

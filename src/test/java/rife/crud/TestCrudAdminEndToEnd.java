@@ -58,6 +58,46 @@ public class TestCrudAdminEndToEnd {
     }
 
     @Test
+    void testAnEditFromASearchedPageStoresWhatWasTyped()
+    throws Exception {
+        var clashing = GenericQueryManagerFactory.instance(datasource_, rifetestmodels.CrudClashing.class);
+        try {
+            clashing.remove();
+        } catch (Exception e) {
+            // nothing to remove
+        }
+        clashing.install();
+        try (var server = new TestServerRunner(new rife.engine.Site() {
+                 public void setup() {
+                     group("/admin", new CrudAdmin(datasource_).entity(rifetestmodels.CrudClashing.class));
+                 }
+             });
+             var client = new WebClient()) {
+            var row = new rifetestmodels.CrudClashing();
+            row.setTitle("Alpha");
+            row.setSearch("alpha");
+            var id = clashing.insert(row);
+
+            // the browse page is searched, so its state rides along in the
+            // URL that the edit form posts to, next to the property of the
+            // bean that has a name a browse page could use as well
+            HtmlPage page = client.getPage("http://localhost:8181/admin/crudClashing");
+            var search = (com.gargoylesoftware.htmlunit.html.HtmlInput) page.getFirstByXPath("//form[@class='crud-search']//input[@type='search']");
+            search.setValue("alpha");
+            page = ((com.gargoylesoftware.htmlunit.html.HtmlElement) page.getFirstByXPath("//form[@class='crud-search']//button")).click();
+            page = ((com.gargoylesoftware.htmlunit.html.HtmlAnchor) page.getFirstByXPath("//td[@class='crud-actions']/a[starts-with(., 'Edit')]")).click();
+
+            var edit = page.getForms().get(0);
+            edit.getInputByName("search").setValue("gamma");
+            edit.getButtonByName("").click();
+
+            assertEquals("gamma", clashing.restore(id).getSearch());
+        } finally {
+            clashing.remove();
+        }
+    }
+
+    @Test
     void testTheWholeLifecycleThroughTheBrowser()
     throws Exception {
         try (var server = new TestServerRunner(new CrudAdminSite(datasource_));
@@ -95,7 +135,7 @@ public class TestCrudAdminEndToEnd {
 
             // edit the article that was added
             page = client.getPage("http://localhost:8181/admin/crudArticle");
-            page = page.getAnchorByText("Edit").click();
+            page = ((com.gargoylesoftware.htmlunit.html.HtmlAnchor) page.getFirstByXPath("//td[@class='crud-actions']/a[starts-with(., 'Edit')]")).click();
             var edit = page.getForms().get(0);
             assertEquals("Hypermedia rediscovered", edit.getInputByName("title").getValue());
             edit.getInputByName("title").setValue("Hypermedia, rediscovered");
@@ -159,7 +199,7 @@ public class TestCrudAdminEndToEnd {
             subscribers_.save(subscriber);
 
             HtmlPage page = client.getPage("http://localhost:8181/admin/subscribers");
-            page = page.getAnchorByText("Delete").click();
+            page = ((com.gargoylesoftware.htmlunit.html.HtmlAnchor) page.getFirstByXPath("//td[@class='crud-actions']/a[starts-with(., 'Delete')]")).click();
 
             var text = page.asNormalizedText();
             assertTrue(text.contains("Delete Subscriber"));

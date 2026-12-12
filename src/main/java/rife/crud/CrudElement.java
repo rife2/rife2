@@ -5,8 +5,10 @@
 package rife.crud;
 
 import rife.authentication.credentialsmanagers.RoleUserIdentity;
+import rife.cmf.dam.OrdinalSequence;
 import rife.crud.exceptions.*;
 import rife.database.DbQueryManager;
+import rife.database.exceptions.DatabaseException;
 import rife.database.TransactionUserWithoutResult;
 import rife.engine.Context;
 import rife.engine.Element;
@@ -27,13 +29,16 @@ import java.util.List;
  * throughout the administration.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.10
+ * @since 1.11
  */
 public abstract class CrudElement<T> implements Element {
     static final String FLASH_ATTRIBUTE = "rife.crud.flash";
     static final String REFUSAL_ATTRIBUTE = "rife.crud.refusal";
     static final String IDENTITY_ATTRIBUTE = "rife.crud.identity";
     static final String FLASH_SHOWN_ATTRIBUTE = "rife.crud.flash.shown";
+    static final String FLASH_GOOD = "good";
+    static final String FLASH_WARN = "warn";
+    static final String FLASH_ERROR = "error";
 
     // the values of the page that every operation fills in, which are the
     // only ones that more than one of them has to agree about
@@ -58,7 +63,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c the context of the current request
      * @see #perform(Context)
-     * @since 1.10
+     * @since 1.11
      */
     public final void process(Context c)
     throws Exception {
@@ -74,7 +79,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c the context of the current request
      * @throws Exception when the operation couldn't be performed
-     * @since 1.10
+     * @since 1.11
      */
     protected abstract void perform(Context c)
     throws Exception;
@@ -82,6 +87,7 @@ public abstract class CrudElement<T> implements Element {
     private void forbidden(Context c) {
         c.setStatus(403);
         var t = page(c);
+        pageTitle(t, "Not allowed");
         t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
         t.setBlock(CONTENT_VALUE, "crud:forbidden");
         c.print(t);
@@ -93,11 +99,12 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c the context of the current request
      * @return the page template
-     * @since 1.10
+     * @since 1.11
      */
     protected Template page(Context c) {
         var t = c.template("crud.page");
         t.setValueEncoded("crud:title", admin_.title());
+        t.setValueEncoded("crud:pageTitle", admin_.title());
 
         if (admin_.environment() != null) {
             t.setValueEncoded("crud:environmentName", admin_.environment());
@@ -124,13 +131,17 @@ public abstract class CrudElement<T> implements Element {
             }
             t.setValueEncoded("crud:menuLabel", registered.getLabelPlural());
             t.setValueEncoded("crud:menuUrl", c.urlFor(admin_.routes(registered).browse));
-            t.setValue("crud:menuClass", registered.getSlug().equals(entitySlug()) ? "crud-current" : "");
+            if (registered.getSlug().equals(entitySlug())) {
+                t.setBlock("crud:menuCurrent", "crud:menuCurrent:present");
+            } else {
+                t.blankValue("crud:menuCurrent");
+            }
             t.appendBlock("crud:menu", "crud:menuItem");
         }
         for (var link : admin_.links().entrySet()) {
             t.setValueEncoded("crud:menuLabel", link.getKey());
             t.setValueEncoded("crud:menuUrl", link.getValue());
-            t.setValue("crud:menuClass", "");
+            t.blankValue("crud:menuCurrent");
             t.appendBlock("crud:menu", "crud:menuItem");
         }
 
@@ -147,7 +158,13 @@ public abstract class CrudElement<T> implements Element {
             }
         }
         if (flash != null) {
-            t.setValueEncoded("crud:flashMessage", String.valueOf(flash));
+            var stored = String.valueOf(flash);
+            var separator = stored.indexOf(':');
+            var kind = stored.substring(0, separator);
+            t.setValueEncoded("crud:flashKind", kind);
+            // what went wrong interrupts, while what went well waits its turn
+            t.setValueEncoded("crud:flashRole", FLASH_GOOD.equals(kind) ? "status" : "alert");
+            t.setValueEncoded("crud:flashMessage", stored.substring(separator + 1));
             t.setBlock("crud:flash", "crud:flash:present");
         }
 
@@ -155,14 +172,50 @@ public abstract class CrudElement<T> implements Element {
     }
 
     /**
-     * Stores a message that is shown on the next page that is rendered.
+     * Names the page in the title of the browser, before the title of the
+     * administration.
+     *
+     * @param t       the page template
+     * @param heading what the page shows
+     * @since 1.11
+     */
+    protected void pageTitle(Template t, String heading) {
+        t.setValueEncoded("crud:pageTitle", heading + " \u00b7 " + admin_.title());
+    }
+
+    /**
+     * Stores a message that is shown on the next page that is rendered, to
+     * say that an operation succeeded.
      *
      * @param c       the context of the current request
      * @param message the message to show
-     * @since 1.10
+     * @since 1.11
      */
     protected void flash(Context c, String message) {
-        c.session().setAttribute(FLASH_ATTRIBUTE, message);
+        flash(c, FLASH_GOOD, message);
+    }
+
+    /**
+     * Stores a message that is shown on the next page that is rendered, to
+     * say that an operation didn't happen.
+     *
+     * @param c       the context of the current request
+     * @param message the message to show
+     * @since 1.11
+     */
+    protected void warn(Context c, String message) {
+        flash(c, FLASH_WARN, message);
+    }
+
+    // the kind is kept with the message as text, so that the session holds
+    // nothing that it might not be able to store
+    void flash(Context c, String kind, String message) {
+        c.session().setAttribute(FLASH_ATTRIBUTE, kind + ":" + message);
+    }
+
+    // the classes of a column, by property and by the kind of value it holds
+    String columnClass(String property) {
+        return "crud-col-" + property + " crud-type-" + entity_.valueKind(property);
     }
 
     /**
@@ -170,10 +223,27 @@ public abstract class CrudElement<T> implements Element {
      * that the operation came from.
      *
      * @param c the context of the current request
-     * @since 1.10
+     * @since 1.11
      */
     protected void redirectToBrowse(Context c) {
+        var url = c.urlFor(admin_.routes(entity_).browse).params(browseState(c));
+        // the row that was acted on is pointed out on the page it's shown
+        // on, among the others
+        var id = c.parameter("crudId");
+        if (id != null && isRowAnchor(id)) {
+            // written the way the row writes it, without leading zeros
+            url.fragment("crud-row-" + Long.parseLong(id));
+        }
+        c.redirect(url);
+    }
+
+    // for a row that isn't there to point out anymore
+    void redirectToBrowseWithoutRow(Context c) {
         c.redirect(c.urlFor(admin_.routes(entity_).browse).params(browseState(c)));
+    }
+
+    private static boolean isRowAnchor(String id) {
+        return id.matches("-?[0-9]{1,18}");
     }
 
     /**
@@ -187,24 +257,24 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c the context of the current request
      * @return the browse state that came along with the request
-     * @since 1.10
+     * @since 1.11
      */
     protected java.util.Map<String, String[]> browseState(Context c) {
         var state = new java.util.LinkedHashMap<String, String[]>();
-        var search = c.parameter("search");
+        var search = c.parameter("crudSearch");
         if (search != null && !search.isBlank() && !entity_.getSearchableProperties().isEmpty()) {
-            state.put("search", new String[]{search});
+            state.put("crudSearch", new String[]{search});
         }
-        var sort = c.parameter("sort");
+        var sort = c.parameter("crudSort");
         if (sort != null && entity_.isSortable(sort)) {
-            state.put("sort", new String[]{sort});
-            if ("desc".equals(c.parameter("dir"))) {
-                state.put("dir", new String[]{"desc"});
+            state.put("crudSort", new String[]{sort});
+            if ("desc".equals(c.parameter("crudDir"))) {
+                state.put("crudDir", new String[]{"desc"});
             }
         }
-        var offset = c.parameterInt("offset", 0);
+        var offset = c.parameterInt("crudOffset", 0);
         if (offset > 0) {
-            state.put("offset", new String[]{String.valueOf(offset)});
+            state.put("crudOffset", new String[]{String.valueOf(offset)});
         }
         return state;
     }
@@ -216,7 +286,7 @@ public abstract class CrudElement<T> implements Element {
      * @param c the context of the current request
      * @return the restored instance; or
      * <p>{@code null} when no instance corresponds to the identifier
-     * @since 1.10
+     * @since 1.11
      */
     protected T restoreInstance(Context c) {
         var id = requestedIdentifier(c);
@@ -234,7 +304,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param instance the instance to correct
      * @param id       the identifier that the request asked for
-     * @since 1.10
+     * @since 1.11
      */
     protected void forceRequestedIdentifier(T instance, int id) {
         try {
@@ -251,7 +321,7 @@ public abstract class CrudElement<T> implements Element {
      * which would give a hook an instance that doesn't describe what was
      * written.
      *
-     * @since 1.10
+     * @since 1.11
      */
     protected void forceStoredPlacement(T instance, int id, long restriction, int ordinal) {
         forceRequestedIdentifier(instance, id);
@@ -267,7 +337,7 @@ public abstract class CrudElement<T> implements Element {
      * Puts a value that the database holds back onto an instance, so that a
      * callback which changed it doesn't get to pass it on.
      *
-     * @since 1.10
+     * @since 1.11
      */
     protected void forceProperty(T instance, String property, Object value) {
         try {
@@ -290,7 +360,7 @@ public abstract class CrudElement<T> implements Element {
      * @param c the context of the current request
      * @return the identifier in the path info of the request; or
      * <p>{@code -1} when the request didn't ask for one
-     * @since 1.10
+     * @since 1.11
      */
     protected int requestedIdentifier(Context c) {
         return c.parameterInt("crudId", -1);
@@ -301,11 +371,11 @@ public abstract class CrudElement<T> implements Element {
      * that the instance is gone.
      *
      * @param c the context of the current request
-     * @since 1.10
+     * @since 1.11
      */
     protected void missingInstance(Context c) {
-        flash(c, entity_.getLabel() + " " + c.parameter("crudId") + " no longer exists.");
-        redirectToBrowse(c);
+        warn(c, entity_.getLabel() + " " + c.parameter("crudId") + " no longer exists.");
+        redirectToBrowseWithoutRow(c);
     }
 
     /**
@@ -321,7 +391,7 @@ public abstract class CrudElement<T> implements Element {
      * @param entity the entity to evaluate
      * @return {@code true} when the entity is shown; or
      * <p>{@code false} when it's hidden
-     * @since 1.10
+     * @since 1.11
      */
     protected boolean isVisible(Context c, CrudEntity<?> entity) {
         var role = entity.getOptions().getRole();
@@ -347,7 +417,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c the context of the current request
      * @return the identities of this request
-     * @since 1.10
+     * @since 1.11
      */
     @SuppressWarnings("unchecked")
     protected List<RoleUserIdentity> identities(Context c) {
@@ -369,7 +439,7 @@ public abstract class CrudElement<T> implements Element {
      * Names the kind of page that this operation renders, which its class on
      * the page is made of.
      *
-     * @since 1.10
+     * @since 1.11
      */
     protected abstract String pageKind();
 
@@ -386,7 +456,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c       the context of the current request
      * @param message the message to show above the form
-     * @since 1.10
+     * @since 1.11
      */
     protected void refused(Context c, String message) {
         // an operation that runs outside of a request has nowhere to show
@@ -403,7 +473,7 @@ public abstract class CrudElement<T> implements Element {
      * @return the message to show above the form; or
      * <p>{@code null} when nothing was refused
      * @see #refused(Context, String)
-     * @since 1.10
+     * @since 1.11
      */
     protected String refusalMessage(Context c) {
         var message = c.attribute(REFUSAL_ATTRIBUTE);
@@ -416,6 +486,9 @@ public abstract class CrudElement<T> implements Element {
      * <p>A hook that fails is reported as that hook having failed, so that
      * the database refusing what a hook did isn't mistaken for the database
      * refusing what was submitted.
+     * A statement of a hook that the database refused to break a deadlock
+     * is reported as the database's own refusal instead, so that it's
+     * something to try again like a deadlock of the operation itself.
      *
      * @param c        the context of the current request
      * @param name     the name of the hook, for when one fails
@@ -423,7 +496,7 @@ public abstract class CrudElement<T> implements Element {
      * @param instance the instance that the operation is about
      * @return {@code null} when every hook lets the operation proceed; or
      * <p>the message of the first one that refuses it
-     * @since 1.10
+     * @since 1.11
      */
     protected String checkHooks(Context c, String name, List<CrudBeforeHook<T>> hooks, T instance) {
         for (var hook : hooks) {
@@ -436,7 +509,7 @@ public abstract class CrudElement<T> implements Element {
                 if (e instanceof ControlFlowRuntimeException) {
                     throw e;
                 }
-                throw new HookFailedException(entity_.getBeanClass(), name, e);
+                throw hookFailure(name, e);
             }
             if (refusal != null) {
                 return refusal;
@@ -452,12 +525,15 @@ public abstract class CrudElement<T> implements Element {
      * the database refusing what a hook did isn't mistaken for the database
      * refusing what was submitted, and the transaction of the operation
      * takes the operation back.
+     * A statement of a hook that the database refused to break a deadlock
+     * is reported as the database's own refusal instead, so that it's
+     * something to try again like a deadlock of the operation itself.
      *
      * @param c        the context of the current request
      * @param name     the name of the hook, for when one fails
      * @param hooks    the hooks to run
      * @param instance the instance that the operation was about
-     * @since 1.10
+     * @since 1.11
      */
     protected void performHooks(Context c, String name, List<CrudAfterHook<T>> hooks, T instance) {
         for (var hook : hooks) {
@@ -480,7 +556,7 @@ public abstract class CrudElement<T> implements Element {
      *                list
      * @return {@code null} when every hook lets the move proceed; or
      * <p>the message of the first one that refuses it
-     * @since 1.10
+     * @since 1.11
      */
     protected String checkMoveHooks(Context c, List<CrudBeforeMoveHook> hooks, int id, boolean upwards) {
         for (var hook : hooks) {
@@ -493,7 +569,7 @@ public abstract class CrudElement<T> implements Element {
                 if (e instanceof ControlFlowRuntimeException) {
                     throw e;
                 }
-                throw new HookFailedException(entity_.getBeanClass(), "beforeMove", e);
+                throw hookFailure("beforeMove", e);
             }
             if (refusal != null) {
                 return refusal;
@@ -511,7 +587,7 @@ public abstract class CrudElement<T> implements Element {
      * @param id      the identifier of the instance that was moved
      * @param upwards whether the instance moved towards the start of its
      *                list
-     * @since 1.10
+     * @since 1.11
      */
     protected void performMoveHooks(Context c, List<CrudAfterMoveHook> hooks, int id, boolean upwards) {
         for (var hook : hooks) {
@@ -535,6 +611,17 @@ public abstract class CrudElement<T> implements Element {
         if (error instanceof Error fatal) {
             throw fatal;
         }
+        return hookFailure(name, error);
+    }
+
+    // a hook whose statement the database refused to break a deadlock
+    // failed for the same reason that the operation can, and the
+    // transaction is gone either way, so it's reported as something to try
+    // again instead of as the hook having failed
+    private RuntimeException hookFailure(String name, Throwable error) {
+        if (isTransactionConflict(error)) {
+            return error instanceof DatabaseException database ? database : new DatabaseException(error);
+        }
         return new HookFailedException(entity_.getBeanClass(), name, error);
     }
 
@@ -546,7 +633,7 @@ public abstract class CrudElement<T> implements Element {
      * exactly what has to be shown.
      *
      * @param instance the instance whose validation is cleared
-     * @since 1.10
+     * @since 1.11
      */
     protected void resetValidation(T instance) {
         if (instance instanceof Validated validated) {
@@ -562,6 +649,14 @@ public abstract class CrudElement<T> implements Element {
     void inTransaction(TransactionUserWithoutResult user) {
         admin_.verifyTransactions();
         new DbQueryManager(admin_.datasource()).inTransaction(user);
+    }
+
+    // the sequence refuses a datasource without transactions with an
+    // exception of its own, so the one that an unordered operation throws
+    // is thrown first, and an application only has a single one to expect
+    OrdinalSequence ordinalSequence() {
+        admin_.verifyTransactions();
+        return entity_.createOrdinalSequence(admin_.datasource());
     }
 
     // class 23 of the SQL states is the integrity constraint violation

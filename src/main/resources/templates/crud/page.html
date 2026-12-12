@@ -3,24 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{v crud:title/}}</title>
+<meta name="color-scheme" content="light dark">
+<title>{{v crud:pageTitle/}}</title>
 <link rel="stylesheet" href="{{v crud:styleUrl/}}">
 {{v crud:head/}}
 </head>
 <body class="crud-admin{{v crud:entityClass/}}{{v crud:pageClass/}}">
+<a class="crud-skip" href="#crud-main-content">Skip to content</a>
 <header class="crud-header">
   <a class="crud-brand" href="{{v crud:dashboardUrl/}}">{{v crud:title/}}</a>
   <!--v crud:environment--><!--/v-->
-  <nav class="crud-menu"><!--v crud:menu--><!--/v--></nav>
+  <nav class="crud-menu" aria-label="Menu"><!--v crud:menu--><!--/v--></nav>
 </header>
+<main class="crud-main" id="crud-main-content">
 <!--v crud:flash--><!--/v-->
-<main class="crud-main"><!--v crud:content--><!--/v--></main>
+<!--v crud:content--><!--/v-->
+</main>
 
 <!--b crud:environment:present--><span class="crud-env">{{v crud:environmentName/}}</span><!--/b-->
 
-<!--b crud:menuItem--><a class="{{v crud:menuClass/}}" href="{{v crud:menuUrl/}}">{{v crud:menuLabel/}}</a><!--/b-->
+<!--b crud:menuItem--><a{{v crud:menuCurrent/}} href="{{v crud:menuUrl/}}">{{v crud:menuLabel/}}</a><!--/b-->
+<!--b crud:menuCurrent:present--> class="crud-current" aria-current="page"<!--/b-->
 
-<!--b crud:flash:present--><p class="crud-flash" role="status">{{v crud:flashMessage/}}</p><!--/b-->
+<!--b crud:flash:present--><p class="crud-flash crud-flash-{{v crud:flashKind/}}" role="{{v crud:flashRole/}}">{{v crud:flashMessage/}}</p><!--/b-->
 
 <!--b crud:forbidden-->
 <h1>Not allowed</h1>
@@ -41,37 +46,42 @@
   <!--v crud:search--><!--/v-->
   <a class="crud-button crud-primary" href="{{v crud:addUrl/}}">Add {{v crud:entityLabel/}}</a>
 </div>
+<p class="crud-summary"><span class="crud-count">{{v crud:countText/}}</span><!--v crud:showAll--><!--/v--><!--v crud:manualOrder--><!--/v--></p>
 <div class="crud-tablewrap">
 <table class="crud-table">
 <thead><tr><!--v crud:columnHeaders--><!--/v--><!--v crud:moveHeader--><!--/v--><th scope="col">Actions</th></tr></thead>
 <tbody><!--v crud:rows--><!--/v--></tbody>
 </table>
 </div>
-<nav class="crud-pages"><!--v crud:navigation--><!--/v--></nav>
+<!--v crud:navigation--><!--/v-->
 <!--/b-->
-<!--b crud:columnHeader--><th scope="col">{{v crud:columnLabel/}}</th><!--/b-->
-<!--b crud:columnHeader:sortable--><th scope="col"{{v crud:sortAria/}}><a class="crud-sort" href="{{v crud:sortUrl/}}">{{v crud:columnLabel/}}<!--v crud:sortMarker--><!--/v--></a></th><!--/b-->
+<!--b crud:showAll:present--> <a href="{{v crud:browseUrl/}}">Show all</a><!--/b-->
+<!--b crud:manualOrder:present--> <a href="{{v crud:manualOrderUrl/}}">Back to the manual order</a><!--/b-->
+<!--b crud:navigation:present--><nav class="crud-pages" aria-label="Pages">{{v crud:pages/}}</nav><!--/b-->
+<!--b crud:columnHeader--><th scope="col" class="{{v crud:columnClass/}}">{{v crud:columnLabel/}}</th><!--/b-->
+<!--b crud:columnHeader:sortable--><th scope="col" class="{{v crud:columnClass/}}"{{v crud:sortAria/}}><a class="crud-sort" href="{{v crud:sortUrl/}}">{{v crud:columnLabel/}}<!--v crud:sortMarker--><!--/v--></a></th><!--/b-->
 <!--b crud:sortAria:asc--> aria-sort="ascending"<!--/b-->
 <!--b crud:sortAria:desc--> aria-sort="descending"<!--/b-->
 <!--b crud:sortMarker:asc--> <span class="crud-sortmarker" aria-hidden="true">&#9650;</span><!--/b-->
 <!--b crud:sortMarker:desc--> <span class="crud-sortmarker" aria-hidden="true">&#9660;</span><!--/b-->
-<!--b crud:search:present--><form class="crud-search" method="get" action="{{v crud:searchUrl/}}"><!--v crud:searchSort--><!--/v--><input type="search" name="search" value="{{v crud:searchTerm/}}" placeholder="Search" aria-label="Search {{v crud:entityLabelPlural/}}"><button class="crud-button" type="submit">Search</button></form><!--/b-->
-<!--b crud:searchSort:present--><input type="hidden" name="sort" value="{{v crud:sortProperty/}}"><input type="hidden" name="dir" value="{{v crud:sortDir/}}"><!--/b-->
-<!--b crud:moveHeader:present--><th scope="col">Order</th><!--/b-->
-<!--b crud:row--><tr><!--v crud:cells--><!--/v--><!--v crud:moveCell--><!--/v--><td class="crud-actions"><!--v crud:rowActions--><!--/v--></td></tr><!--/b-->
-<!--b crud:cell--><td>{{v crud:cellValue/}}</td><!--/b-->
-<!--b crud:cell:badge--><td><span class="crud-badge{{v crud:badgeStyle/}}">{{v crud:cellValue/}}</span></td><!--/b-->
+<!--b crud:search:present--><form class="crud-search" method="get" action="{{v crud:searchUrl/}}"><!--v crud:searchSort--><!--/v--><input type="search" name="crudSearch" value="{{v crud:searchTerm/}}" placeholder="Search" aria-label="Search {{v crud:entityLabelPlural/}}"><button class="crud-button" type="submit">Search</button></form><!--/b-->
+<!--b crud:searchSort:present--><input type="hidden" name="crudSort" value="{{v crud:sortProperty/}}"><input type="hidden" name="crudDir" value="{{v crud:sortDir/}}"><!--/b-->
+<!--b crud:moveHeader:present--><th scope="col" class="crud-move">Order</th><!--/b-->
+<!--b crud:row--><tr id="crud-row-{{v crud:rowId/}}"><!--v crud:cells--><!--/v--><!--v crud:moveCell--><!--/v--><td class="crud-actions" data-label="Actions"><!--v crud:rowActions--><!--/v--></td></tr><!--/b-->
+<!--b crud:cell--><td class="{{v crud:columnClass/}}" data-label="{{v crud:columnLabel/}}">{{v crud:cellValue/}}</td><!--/b-->
+<!--b crud:cell:bool--><td class="{{v crud:columnClass/}}" data-label="{{v crud:columnLabel/}}"><span class="crud-bool crud-bool-{{v crud:boolClass/}}">{{v crud:cellValue/}}</span></td><!--/b-->
+<!--b crud:cell:badge--><td class="{{v crud:columnClass/}}" data-label="{{v crud:columnLabel/}}"><span class="crud-badge{{v crud:badgeStyle/}}">{{v crud:cellValue/}}</span></td><!--/b-->
 <!--b crud:badgeStyle:present--> crud-badge-{{v crud:badgeStyleName/}}<!--/b-->
-<!--b crud:cell:html--><td>{{v crud:cellHtml/}}</td><!--/b-->
-<!--b crud:moveCell:present--><td class="crud-move"><!--v crud:moveActions--><!--/v--></td><!--/b-->
-<!--b crud:moveUp--><form method="post" action="{{v crud:moveUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit" title="Move up" aria-label="Move up">&#9650;</button></form><!--/b-->
+<!--b crud:cell:html--><td class="{{v crud:columnClass/}}" data-label="{{v crud:columnLabel/}}"><div class="crud-cell-html">{{v crud:cellHtml/}}</div></td><!--/b-->
+<!--b crud:moveCell:present--><td class="crud-move" data-label="Order"><!--v crud:moveActions--><!--/v--></td><!--/b-->
+<!--b crud:moveUp--><form method="post" action="{{v crud:moveUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit" title="Move up" aria-label="Move {{v crud:rowName/}} up">&#9650;</button></form><!--/b-->
 <!--b crud:moveUp:disabled--><span class="crud-disabled" aria-hidden="true">&#9650;</span><!--/b-->
-<!--b crud:moveDown--><form method="post" action="{{v crud:moveUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit" title="Move down" aria-label="Move down">&#9660;</button></form><!--/b-->
+<!--b crud:moveDown--><form method="post" action="{{v crud:moveUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit" title="Move down" aria-label="Move {{v crud:rowName/}} down">&#9660;</button></form><!--/b-->
 <!--b crud:moveDown:disabled--><span class="crud-disabled" aria-hidden="true">&#9660;</span><!--/b-->
-<!--b crud:editAction--><a class="crud-button" href="{{v crud:editUrl/}}">Edit</a><!--/b-->
-<!--b crud:deleteAction--><a class="crud-button crud-danger" href="{{v crud:deleteUrl/}}">Delete</a><!--/b-->
-<!--b crud:customAction--><form method="post" action="{{v crud:actionUrl/}}"><!--v route:inputs:--><!--/v--><button class="crud-button" type="submit">{{v crud:actionLabel/}}</button></form><!--/b-->
-<!--b crud:customAction:confirm--><form method="get" action="{{v crud:actionUrl/}}"><!--v crud:actionState--><!--/v--><button class="crud-button" type="submit">{{v crud:actionLabel/}}</button></form><!--/b-->
+<!--b crud:editAction--><a class="crud-button" href="{{v crud:editUrl/}}">Edit<span class="crud-hidden"> {{v crud:rowName/}}</span></a><!--/b-->
+<!--b crud:deleteAction--><a class="crud-button crud-danger" href="{{v crud:deleteUrl/}}">Delete<span class="crud-hidden"> {{v crud:rowName/}}</span></a><!--/b-->
+<!--b crud:customAction--><form method="post" action="{{v crud:actionUrl/}}"><!--v route:inputs:--><!--/v--><button class="crud-button" type="submit">{{v crud:actionLabel/}}<span class="crud-hidden"> {{v crud:rowName/}}</span></button></form><!--/b-->
+<!--b crud:customAction:confirm--><form method="get" action="{{v crud:actionUrl/}}"><!--v crud:actionState--><!--/v--><button class="crud-button" type="submit">{{v crud:actionLabel/}}<span class="crud-hidden"> {{v crud:rowName/}}</span></button></form><!--/b-->
 <!--b crud:stateInput--><input type="hidden" name="{{v crud:stateName/}}" value="{{v crud:stateValue/}}"><!--/b-->
 
 <!--b crud:empty-->
@@ -114,7 +124,7 @@
 <form class="crud-form" method="post" action="{{v crud:formUrl/}}">
 <!--v route:inputs:--><!--/v-->
 <div class="crud-formactions">
-  <button class="crud-button crud-danger" type="submit">Delete</button>
+  <button class="crud-button crud-danger crud-confirm" type="submit">Delete</button>
   <a class="crud-button" href="{{v crud:cancelUrl/}}">Cancel</a>
 </div>
 </form>
@@ -126,12 +136,12 @@
 <form class="crud-form" method="post" action="{{v crud:formUrl/}}">
 <!--v route:inputs:--><!--/v-->
 <div class="crud-formactions">
-  <button class="crud-button crud-primary" type="submit">{{v crud:actionLabel/}}</button>
+  <button class="crud-button crud-primary crud-confirm" type="submit">{{v crud:actionLabel/}}</button>
   <a class="crud-button" href="{{v crud:cancelUrl/}}">Cancel</a>
 </div>
 </form>
 <!--/b-->
-<!--b crud:detail--><dt>{{v crud:detailLabel/}}</dt><dd>{{v crud:detailValue/}}</dd><!--/b-->
+<!--b crud:detail--><dt class="{{v crud:columnClass/}}">{{v crud:detailLabel/}}</dt><dd class="{{v crud:columnClass/}}">{{v crud:detailValue/}}</dd><!--/b-->
 <!--b crud:baseline:present--><input type="hidden" name="crudBaseline" value="{{v crud:baselineDigest/}}"><!--/b-->
 </body>
 </html>

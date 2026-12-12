@@ -74,25 +74,23 @@ public class TestCrudAdminDatabases {
 
     @ParameterizedTest
     @ArgumentsSource(TestDatasources.class)
-    void testAViolationThatIsntAnOrdinalCollisionIsntRetried(Datasource datasource) {
+    void testAValueThatOnlyTheDatabaseRefusesComesBackAsSomethingToCorrect(Datasource datasource) {
         var admin = new CrudAdmin(datasource).entity(CrudArticle.class);
         admin.install();
         try {
             @SuppressWarnings("unchecked")
             var entity = (CrudEntity<CrudArticle>) admin.getEntities().get(0);
             var add = new CrudAdd<>(admin, entity);
-
-            // the title is mandatory in the database, and its violation is
-            // about the instance itself, not about an ordinal that another
-            // addition took first
-            var invalid = new CrudArticle();
-            invalid.setStatus("draft");
-            // a value that the database refuses comes back as something to
-            // correct instead of as a failure
-            assertEquals(CrudAdd.Outcome.INVALID, add.saveOrdered(invalid));
-
             var manager = GenericQueryManagerFactory.instance(datasource, CrudArticle.class);
-            assertEquals(0, manager.count());
+
+            // a uniqueness that the bean doesn't describe, so the validation
+            // lets the addition through and only the database refuses it
+            new rife.database.DbQueryManager(datasource).executeUpdate("CREATE UNIQUE INDEX crudarticle_title_unique ON crudarticle (title)");
+            add.saveOrdered(article("Taken"));
+            assertEquals(1, manager.count());
+
+            assertEquals(CrudAdd.Outcome.INVALID, add.saveOrdered(article("Taken")));
+            assertEquals(1, manager.count());
         } finally {
             admin.remove();
         }
@@ -159,7 +157,7 @@ public class TestCrudAdminDatabases {
 
     @ParameterizedTest
     @ArgumentsSource(TestDatasources.class)
-    void testSimultaneousAdditionsDeletionsAndMovesKeepTheOrdinalsConsecutive(Datasource datasource)
+    void testSimultaneousAdditionsDeletionsAndMovesNeverShareAnOrdinal(Datasource datasource)
     throws Exception {
         var admin = new CrudAdmin(datasource).entity(CrudArticle.class);
         admin.install();
@@ -174,9 +172,9 @@ public class TestCrudAdminDatabases {
                 add.saveOrdered(article("Row " + i));
             }
 
-            // the operations that renumber the same list run at the same
-            // time, so a deletion that is tightening can't be interleaved
-            // with an addition that is appending
+            // the operations that change the same list run at the same
+            // time, so an addition that is appending can't be interleaved
+            // with a move that is exchanging two ordinals
             var errors = Collections.synchronizedList(new ArrayList<Throwable>());
             var ids = manager.restore(manager.getRestoreQuery().orderBy("ordinal"))
                 .stream().map(CrudArticle::getId).toList();

@@ -11,7 +11,7 @@ package rife.crud;
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#column(String, CrudColumnRenderer)
  * @see CrudCell
- * @since 1.10
+ * @since 1.11
  */
 @FunctionalInterface
 public interface CrudColumnRenderer<T> {
@@ -23,7 +23,7 @@ public interface CrudColumnRenderer<T> {
      * @return the cell to show; or
      * <p>{@code null} to show the formatted value after all, which lets a
      * renderer only handle the rows that it cares about
-     * @since 1.10
+     * @since 1.11
      */
     CrudCell render(T instance, String value);
 }

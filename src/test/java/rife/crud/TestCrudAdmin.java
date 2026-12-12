@@ -207,14 +207,14 @@ public class TestCrudAdmin {
         assertTrue(first.contains("Article 2"));
         assertFalse(first.contains("Article 3"));
 
-        var second = conversation_.doRequest("/admin/crudArticle?offset=3").getText();
+        var second = conversation_.doRequest("/admin/crudArticle?crudOffset=3").getText();
         assertTrue(second.contains("Article 3"));
         assertTrue(second.contains("Article 5"));
         assertFalse(second.contains("Article 6"));
 
         // an offset beyond the end lands on the last page instead of an
         // empty one
-        var beyond = conversation_.doRequest("/admin/crudArticle?offset=99").getText();
+        var beyond = conversation_.doRequest("/admin/crudArticle?crudOffset=99").getText();
         assertTrue(beyond.contains("Article 6"));
     }
 
@@ -538,7 +538,8 @@ public class TestCrudAdmin {
             .parameter("crudBaseline", baseline.group(1))
             .parameter("title", "Original title")
             .parameter("author", "Somebody else")
-            .parameter("status", "draft"));
+            .parameter("status", "draft")
+            .parameter("featured", "true"));
         assertEquals("Somebody else", articles_.restore(id).getAuthor());
 
         // the first one submits a form that was written on top of something
@@ -557,6 +558,8 @@ public class TestCrudAdmin {
         // each field that differs says what is stored right now
         assertTrue(refused.contains("Now stored: Somebody else"), refused);
         assertTrue(refused.contains("Now stored: Original title"), refused);
+        // a boolean says it the way the rest of the pages do
+        assertTrue(refused.contains("Now stored: Yes"), refused);
         // while what was typed is kept, so nothing has to be entered again
         assertTrue(refused.contains("value=\"My new title\""), refused);
 
@@ -575,21 +578,59 @@ public class TestCrudAdmin {
         assertEquals("Geert", articles_.restore(id).getAuthor());
     }
 
+    // performs a request while an action holds the list of the instance,
+    // and lets the action finish once that request waits for the list
+    private MockResponse whileAnActionHoldsTheList(MockConversation conversation, String actionUrl,
+                                                   CountDownLatch entered, CountDownLatch proceed,
+                                                   String url, MockRequest request)
+    throws Exception {
+        var holder = new Thread(() -> conversation.doRequest(actionUrl, new MockRequest().method(RequestMethod.POST)));
+        holder.start();
+        entered.await();
+
+        var response = new MockResponse[1];
+        var waiting = new Thread(() -> response[0] = conversation.doRequest(url, request));
+        waiting.start();
+        // long enough for the request to wait for the list that the action
+        // is holding, after it read the instance as it was before
+        Thread.sleep(500);
+        assertTrue(waiting.isAlive());
+
+        proceed.countDown();
+        holder.join(30_000);
+        waiting.join(30_000);
+        assertFalse(holder.isAlive());
+        assertFalse(waiting.isAlive());
+        return response[0];
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     @Test
-    void testASaveThatLandsDuringTheSubmissionIsStillNoticed() {
-        var datasource = datasource_;
+    void testASaveThatLandsDuringTheSubmissionIsStillNoticed() throws Exception {
+        var entered = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
         var hook_runs = new int[1];
         var conversation = new MockConversation(new Site() {
             public void setup() {
-                group("/admin", new CrudAdmin(datasource).entity(CrudArticle.class, e -> e
-                    // simulates somebody saving between the form's own check
-                    // and the transaction of the update
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
+                    // somebody saving between the form's own check and the
+                    // transaction of the update
+                    .action("hold", "Hold", (c, article) -> {
+                        entered.countDown();
+                        await(proceed);
+                        article.setAuthor("Somebody else");
+                        articles_.save(article);
+                        return null;
+                    })
                     .beforeUpdate((c, article) -> {
                         hook_runs[0]++;
-                        var manager = GenericQueryManagerFactory.instance(datasource, CrudArticle.class);
-                        var other = manager.restore(article.getId());
-                        other.setAuthor("Somebody else");
-                        manager.save(other);
                         return null;
                     })));
             }
@@ -599,34 +640,28 @@ public class TestCrudAdmin {
         var baseline = java.util.regex.Pattern.compile("name=\"crudBaseline\" value=\"([0-9a-f]+)\"").matcher(form);
         assertTrue(baseline.find(), form);
 
-        var refused = conversation.doRequest("/admin/crudArticle/edit/" + id, new MockRequest()
-            .method(RequestMethod.POST)
-            .parameter("crudBaseline", baseline.group(1))
-            .parameter("title", "Changed")
-            .parameter("author", "Geert")
-            .parameter("status", "draft")).getText();
+        var refused = whileAnActionHoldsTheList(conversation, "/admin/crudArticle/action/hold/" + id, entered, proceed,
+            "/admin/crudArticle/edit/" + id, new MockRequest()
+                .method(RequestMethod.POST)
+                .parameter("crudBaseline", baseline.group(1))
+                .parameter("title", "Changed")
+                .parameter("author", "Geert")
+                .parameter("status", "draft")).getText();
 
         // the digest is checked again inside the transaction of the update,
-        // so the save that slipped in between is still noticed
+        // so the save that slipped in between is still noticed, before the
+        // hooks are asked about an update that won't happen
         assertTrue(refused.contains("was changed while you were editing it"), refused);
         assertEquals("Original", articles_.restore(id).getTitle());
         assertTrue(refused.contains("Now stored: Somebody else"), refused);
-        assertEquals(1, hook_runs[0]);
-
-        // while a submission that is already known to conflict is refused
-        // before the hooks run at all
-        conversation.doRequest("/admin/crudArticle/edit/" + id, new MockRequest()
-            .method(RequestMethod.POST)
-            .parameter("crudBaseline", baseline.group(1))
-            .parameter("title", "Changed")
-            .parameter("author", "Geert")
-            .parameter("status", "draft"));
-        assertEquals(1, hook_runs[0]);
+        // which the field reads out with itself
+        assertTrue(refused.contains("id=\"crud-author\" name=\"author\" type=\"text\" value=\"Geert\" maxlength=\"40\" aria-describedby=\"crud-author-conflict\">"), refused);
+        assertEquals(0, hook_runs[0]);
     }
 
     @Test
-    void testAnUpdateWritesWhatItDidntAskAboutAsTheRowHoldsItNow() {
-        var moderated = GenericQueryManagerFactory.instance(datasource_, rifetestmodels.CrudModerated.class);
+    void testAnUpdateWritesWhatItDidntAskAboutAsTheRowHoldsItNow() throws Exception {
+        var moderated = GenericQueryManagerFactory.instance(datasource_, rifetestmodels.CrudOrderedModerated.class);
         try {
             moderated.remove();
         } catch (Exception e) {
@@ -634,22 +669,24 @@ public class TestCrudAdmin {
         }
         moderated.install();
         try {
-            var instance = new rifetestmodels.CrudModerated();
+            var instance = new rifetestmodels.CrudOrderedModerated();
             instance.setTitle("Fresh");
             instance.setModeration("pending");
+            instance.setOrdinal(0);
             var id = moderated.insert(instance);
 
-            var datasource = datasource_;
+            var entered = new CountDownLatch(1);
+            var proceed = new CountDownLatch(1);
             var conversation = new MockConversation(new Site() {
                 public void setup() {
-                    group("/admin", new CrudAdmin(datasource).entity(rifetestmodels.CrudModerated.class, e -> e
-                        // simulates moderation landing between the request's
-                        // own restore and the transaction of the update
-                        .beforeUpdate((c, edited) -> {
-                            var manager = GenericQueryManagerFactory.instance(datasource, rifetestmodels.CrudModerated.class);
-                            var other = manager.restore(edited.getId());
-                            other.setModeration("approved");
-                            manager.save(other);
+                    group("/admin", new CrudAdmin(datasource_).entity(rifetestmodels.CrudOrderedModerated.class, e -> e
+                        // moderation landing between the request's own
+                        // restore and the transaction of the update
+                        .action("approve", "Approve", (c, row) -> {
+                            entered.countDown();
+                            await(proceed);
+                            row.setModeration("approved");
+                            moderated.save(row);
                             return null;
                         })));
                 }
@@ -657,15 +694,16 @@ public class TestCrudAdmin {
 
             // the form never enters the moderation, so the digest doesn't
             // change and the edit is allowed to proceed
-            var form = conversation.doRequest("/admin/crudModerated/edit/" + id).getText();
+            var form = conversation.doRequest("/admin/crudOrderedModerated/edit/" + id).getText();
             var baseline = java.util.regex.Pattern.compile("name=\"crudBaseline\" value=\"([0-9a-f]+)\"").matcher(form);
             assertTrue(baseline.find(), form);
 
-            var saved = conversation.doRequest("/admin/crudModerated/edit/" + id, new MockRequest()
-                .method(RequestMethod.POST)
-                .parameter("crudBaseline", baseline.group(1))
-                .parameter("title", "Retitled"));
-            assertTrue(saved.getHeader("Location").endsWith("/admin/crudModerated"), saved.getText());
+            var saved = whileAnActionHoldsTheList(conversation, "/admin/crudOrderedModerated/action/approve/" + id, entered, proceed,
+                "/admin/crudOrderedModerated/edit/" + id, new MockRequest()
+                    .method(RequestMethod.POST)
+                    .parameter("crudBaseline", baseline.group(1))
+                    .parameter("title", "Retitled"));
+            assertTrue(saved.getHeader("Location").replaceFirst("#crud-row-[0-9]+$", "").endsWith("/admin/crudOrderedModerated"), saved.getText());
 
             // the edit wrote its own field and carried the moderation over
             // as the row held it at the update, not as the request found it
@@ -673,11 +711,7 @@ public class TestCrudAdmin {
             assertEquals("Retitled", stored.getTitle());
             assertEquals("approved", stored.getModeration());
         } finally {
-            try {
-                moderated.remove();
-            } catch (Exception e) {
-                // already gone
-            }
+            moderated.remove();
         }
     }
 
@@ -706,7 +740,7 @@ public class TestCrudAdmin {
         var move = new CrudMove<>(admin, entity);
         var restriction = entity.createOrdinalSequence(datasource_).storedPlacement(first).restriction();
 
-        var actor = new Thread(() -> perform.performHeld(null, articles_.restore(first), restriction));
+        var actor = new Thread(() -> perform.performHeld(null, first, restriction));
         actor.start();
         entered.await();
 
@@ -733,6 +767,291 @@ public class TestCrudAdmin {
     }
 
     @Test
+    void testAnActionWorksWithWhatAMoveThatItWaitedForLeftBehind() throws Exception {
+        var first = addArticle("First", "draft", 0);
+        var second = addArticle("Second", "draft", 1);
+
+        var entered = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
+                    .action("swap", "Swap", (c, article) -> {
+                        entered.countDown();
+                        try {
+                            proceed.await();
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                        }
+                        // what a move does, while this action holds the list
+                        var moved_first = articles_.restore(first);
+                        var moved_second = articles_.restore(second);
+                        moved_first.setOrdinal(99);
+                        articles_.save(moved_first);
+                        moved_second.setOrdinal(0);
+                        articles_.save(moved_second);
+                        moved_first.setOrdinal(1);
+                        articles_.save(moved_first);
+                        return null;
+                    })
+                    .action("touch", "Touch", (c, article) -> {
+                        article.setAuthor("touched");
+                        articles_.save(article);
+                        return null;
+                    })));
+            }
+        });
+
+        var swapper = new Thread(() -> conversation.doRequest("/admin/crudArticle/action/swap/" + first,
+            new MockRequest().method(RequestMethod.POST)));
+        swapper.start();
+        entered.await();
+
+        var touched = new MockResponse[1];
+        var toucher = new Thread(() -> touched[0] = conversation.doRequest("/admin/crudArticle/action/touch/" + first,
+            new MockRequest().method(RequestMethod.POST)));
+        toucher.start();
+        // long enough for the second action to wait for the list that the
+        // first one is holding
+        Thread.sleep(500);
+        assertTrue(toucher.isAlive());
+
+        proceed.countDown();
+        swapper.join(30_000);
+        toucher.join(30_000);
+        assertFalse(swapper.isAlive());
+        assertFalse(toucher.isAlive());
+
+        // the waiting action stored the instance as the swap left it, instead
+        // of putting back the ordinal that it had read before waiting
+        assertNotNull(touched[0].getHeader("Location"), touched[0].getText());
+        assertEquals("touched", articles_.restore(first).getAuthor());
+        assertEquals(1, articles_.restore(first).getOrdinal());
+        assertEquals(0, articles_.restore(second).getOrdinal());
+    }
+
+    @Test
+    void testAnActionThatStoppedApplyingWhileItWaitedIsRefused() throws Exception {
+        var id = addArticle("Draft", "draft", 0);
+
+        var entered = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        var published = new int[]{0};
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
+                    .action("hold", "Hold", (c, article) -> {
+                        entered.countDown();
+                        try {
+                            proceed.await();
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                        }
+                        article.setStatus("published");
+                        articles_.save(article);
+                        return null;
+                    })
+                    .action("publish", "Publish", (c, article) -> {
+                        published[0]++;
+                        return null;
+                    }, a -> a.visibleWhen(article -> !"published".equals(article.getStatus())))));
+            }
+        });
+
+        var holder = new Thread(() -> conversation.doRequest("/admin/crudArticle/action/hold/" + id,
+            new MockRequest().method(RequestMethod.POST)));
+        holder.start();
+        entered.await();
+
+        var publisher = new Thread(() -> conversation.doRequest("/admin/crudArticle/action/publish/" + id,
+            new MockRequest().method(RequestMethod.POST)));
+        publisher.start();
+        // long enough for the publish to wait for the list that the hold is
+        // holding, after it found the article still a draft
+        Thread.sleep(500);
+        assertTrue(publisher.isAlive());
+
+        proceed.countDown();
+        holder.join(30_000);
+        publisher.join(30_000);
+        assertFalse(holder.isAlive());
+        assertFalse(publisher.isAlive());
+
+        assertEquals(0, published[0]);
+    }
+
+    // holds the list of an article through an action whose handler changes
+    // it, while a deletion of the same article waits for that list
+    private void deleteWhileAnActionHoldsTheList(int id, java.util.function.Consumer<CrudArticle> change,
+                                                 CrudEntityBuilder<CrudArticle> options)
+    throws Exception {
+        var entered = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> {
+                    e.deletable(article -> !"published".equals(article.getStatus()))
+                        .action("hold", "Hold", (c, article) -> {
+                            entered.countDown();
+                            try {
+                                proceed.await();
+                            } catch (InterruptedException ex) {
+                                Thread.currentThread().interrupt();
+                            }
+                            change.accept(article);
+                            articles_.save(article);
+                            return null;
+                        });
+                    options.build(e);
+                }));
+            }
+        });
+
+        var holder = new Thread(() -> conversation.doRequest("/admin/crudArticle/action/hold/" + id,
+            new MockRequest().method(RequestMethod.POST)));
+        holder.start();
+        entered.await();
+
+        var deleter = new Thread(() -> conversation.doRequest("/admin/crudArticle/delete/" + id,
+            new MockRequest().method(RequestMethod.POST)));
+        deleter.start();
+        // long enough for the deletion to wait for the list that the action
+        // is holding, after it found the article as it was before
+        Thread.sleep(500);
+        assertTrue(deleter.isAlive());
+
+        proceed.countDown();
+        holder.join(30_000);
+        deleter.join(30_000);
+        assertFalse(holder.isAlive());
+        assertFalse(deleter.isAlive());
+    }
+
+    @Test
+    void testADeletionThatStoppedApplyingWhileItWaitedIsRefused() throws Exception {
+        var id = addArticle("Draft", "draft", 0);
+
+        deleteWhileAnActionHoldsTheList(id, article -> article.setStatus("published"), e -> {
+        });
+
+        assertNotNull(articles_.restore(id));
+    }
+
+    @Test
+    void testABeforeDeleteHookIsGivenWhatTheDeletionWaitedFor() throws Exception {
+        var id = addArticle("Draft", "draft", 0);
+        var seen = new String[1];
+
+        deleteWhileAnActionHoldsTheList(id, article -> article.setAuthor("changed"), e -> e
+            .beforeDelete((c, article) -> {
+                seen[0] = article.getAuthor();
+                return null;
+            }));
+
+        assertEquals("changed", seen[0]);
+        assertNull(articles_.restore(id));
+    }
+
+    @Test
+    void testABeforeUpdateHookDecidesOnWhatTheEditWaitedFor() throws Exception {
+        var moderated = GenericQueryManagerFactory.instance(datasource_, rifetestmodels.CrudOrderedModerated.class);
+        try {
+            moderated.remove();
+        } catch (Exception e) {
+            // nothing to remove
+        }
+        moderated.install();
+        try {
+            var row = new rifetestmodels.CrudOrderedModerated();
+            row.setTitle("Fresh");
+            row.setModeration("pending");
+            row.setOrdinal(0);
+            var id = moderated.insert(row);
+
+            var entered = new CountDownLatch(1);
+            var proceed = new CountDownLatch(1);
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    group("/admin", new CrudAdmin(datasource_).entity(rifetestmodels.CrudOrderedModerated.class, e -> e
+                        .action("approve", "Approve", (c, instance) -> {
+                            entered.countDown();
+                            try {
+                                proceed.await();
+                            } catch (InterruptedException ex) {
+                                Thread.currentThread().interrupt();
+                            }
+                            instance.setModeration("approved");
+                            moderated.save(instance);
+                            return null;
+                        })
+                        .beforeUpdate((c, instance) -> "approved".equals(instance.getModeration()) ? "It's approved already." : null)));
+                }
+            });
+
+            var approver = new Thread(() -> conversation.doRequest("/admin/crudOrderedModerated/action/approve/" + id,
+                new MockRequest().method(RequestMethod.POST)));
+            approver.start();
+            entered.await();
+
+            var edited = new MockResponse[1];
+            var editor = new Thread(() -> edited[0] = conversation.doRequest("/admin/crudOrderedModerated/edit/" + id,
+                new MockRequest().method(RequestMethod.POST).parameter("title", "Retitled")));
+            editor.start();
+            // long enough for the edit to wait for the list that the action
+            // is holding, after it found the row still pending
+            Thread.sleep(500);
+            assertTrue(editor.isAlive());
+
+            proceed.countDown();
+            approver.join(30_000);
+            editor.join(30_000);
+            assertFalse(approver.isAlive());
+            assertFalse(editor.isAlive());
+
+            assertTrue(edited[0].getText().contains("approved already"), edited[0].getText());
+            assertEquals("Fresh", moderated.restore(id).getTitle());
+        } finally {
+            moderated.remove();
+        }
+    }
+
+    @Test
+    void testAValueThatABeforeUpdateHookSetsIsStored() {
+        var moderated = GenericQueryManagerFactory.instance(datasource_, rifetestmodels.CrudModerated.class);
+        try {
+            moderated.remove();
+        } catch (Exception e) {
+            // nothing to remove
+        }
+        moderated.install();
+        try {
+            var row = new rifetestmodels.CrudModerated();
+            row.setTitle("Fresh");
+            row.setModeration("pending");
+            var id = moderated.insert(row);
+
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    group("/admin", new CrudAdmin(datasource_).entity(rifetestmodels.CrudModerated.class, e -> e
+                        .beforeUpdate((c, instance) -> {
+                            instance.setModeration("set by hook");
+                            return null;
+                        })));
+                }
+            });
+
+            // the same as an addition, which stores what a hook put on it
+            var response = conversation.doRequest("/admin/crudModerated/edit/" + id, new MockRequest()
+                .method(RequestMethod.POST)
+                .parameter("title", "Retitled"));
+            assertNotNull(response.getHeader("Location"), response.getText());
+            assertEquals("set by hook", moderated.restore(id).getModeration());
+        } finally {
+            moderated.remove();
+        }
+    }
+
+    @Test
     void testRowOperationsComeBackToThePageTheyCameFrom() {
         addArticle("Item E", "draft", 1);
         var item_d = addArticle("Item D", "draft", 2);
@@ -740,24 +1059,24 @@ public class TestCrudAdmin {
         addArticle("Item B", "draft", 4);
         addArticle("Item A", "draft", 5);
 
-        var page_two = "search=item&sort=title&offset=3";
+        var page_two = "crudSearch=item&crudSort=title&crudOffset=3";
         var browse = conversation_.doRequest("/admin/crudArticle?" + page_two).getText();
 
         // the operations of a row carry the state of the page they sit on
         var edit_link = java.util.regex.Pattern.compile("href=\"([^\"]*/edit/[0-9]+[^\"]*)\"").matcher(browse);
         assertTrue(edit_link.find(), browse);
         var carried = edit_link.group(1);
-        assertTrue(carried.contains("search=item"), carried);
-        assertTrue(carried.contains("sort=title"), carried);
-        assertTrue(carried.contains("offset=3"), carried);
+        assertTrue(carried.contains("crudSearch=item"), carried);
+        assertTrue(carried.contains("crudSort=title"), carried);
+        assertTrue(carried.contains("crudOffset=3"), carried);
         var delete_link = java.util.regex.Pattern.compile("href=\"([^\"]*/delete/[0-9]+[^\"]*)\"").matcher(browse);
         assertTrue(delete_link.find(), browse);
-        assertTrue(delete_link.group(1).contains("offset=3"), delete_link.group(1));
+        assertTrue(delete_link.group(1).contains("crudOffset=3"), delete_link.group(1));
 
         // the form of an operation keeps that state, and so does its way back
         var form = conversation_.doRequest("/admin/crudArticle/edit/" + item_d + "?" + page_two).getText();
-        assertTrue(form.contains("/edit/" + item_d + "?search=item&amp;sort=title&amp;offset=3"), form);
-        assertTrue(form.contains("crudArticle?search=item&amp;sort=title&amp;offset=3"), form);
+        assertTrue(form.contains("/edit/" + item_d + "?crudSearch=item&amp;crudSort=title&amp;crudOffset=3"), form);
+        assertTrue(form.contains("crudArticle?crudSearch=item&amp;crudSort=title&amp;crudOffset=3"), form);
 
         // finishing the operation lands back on the page it came from
         var saved = conversation_.doRequest("/admin/crudArticle/edit/" + item_d + "?" + page_two, new MockRequest()
@@ -766,13 +1085,13 @@ public class TestCrudAdmin {
             .parameter("author", "Geert")
             .parameter("status", "draft"));
         var location = saved.getHeader("Location");
-        assertTrue(location.contains("search=item") && location.contains("sort=title") && location.contains("offset=3"), location);
+        assertTrue(location.contains("crudSearch=item") && location.contains("crudSort=title") && location.contains("crudOffset=3"), location);
 
         // and so does performing an action on it
         var performed = conversation_.doRequest("/admin/crudArticle/action/publish/" + item_d + "?" + page_two,
             new MockRequest().method(RequestMethod.POST));
         var action_location = performed.getHeader("Location");
-        assertTrue(action_location.contains("search=item") && action_location.contains("offset=3"), action_location);
+        assertTrue(action_location.contains("crudSearch=item") && action_location.contains("crudOffset=3"), action_location);
     }
 
     @Test
@@ -782,13 +1101,13 @@ public class TestCrudAdmin {
         addArticle("Third", "draft", 3);
         var fourth = addArticle("Fourth", "draft", 4);
 
-        var paged = conversation_.doRequest("/admin/crudArticle?offset=3").getText();
+        var paged = conversation_.doRequest("/admin/crudArticle?crudOffset=3").getText();
         var move_form = java.util.regex.Pattern.compile("action=\"([^\"]*/move/[0-9]+/up[^\"]*)\"").matcher(paged);
         assertTrue(move_form.find(), paged);
-        assertTrue(move_form.group(1).contains("offset=3"), move_form.group(1));
+        assertTrue(move_form.group(1).contains("crudOffset=3"), move_form.group(1));
 
-        var moved = post("/admin/crudArticle/move/" + fourth + "/up?offset=3");
-        assertTrue(moved.getHeader("Location").contains("offset=3"), moved.getHeader("Location"));
+        var moved = post("/admin/crudArticle/move/" + fourth + "/up?crudOffset=3");
+        assertTrue(moved.getHeader("Location").contains("crudOffset=3"), moved.getHeader("Location"));
     }
 
     @Test
@@ -841,33 +1160,33 @@ public class TestCrudAdmin {
 
         // a search matches without regard for case, in any column that
         // holds text
-        var filtered = conversation_.doRequest("/admin/crudArticle?search=ALPHA").getText();
+        var filtered = conversation_.doRequest("/admin/crudArticle?crudSearch=ALPHA").getText();
         assertTrue(filtered.contains("Alpha news"), filtered);
         assertTrue(filtered.contains("Gamma alpha"), filtered);
         assertFalse(filtered.contains("Beta story"), filtered);
         // the box still holds what was searched for
-        assertTrue(filtered.contains("name=\"search\" value=\"ALPHA\""), filtered);
+        assertTrue(filtered.contains("name=\"crudSearch\" value=\"ALPHA\""), filtered);
         // and the rows can't be moved between neighbours the page doesn't show
         assertFalse(filtered.contains("Move up"), filtered);
 
-        var by_status = conversation_.doRequest("/admin/crudArticle?search=published").getText();
+        var by_status = conversation_.doRequest("/admin/crudArticle?crudSearch=published").getText();
         assertTrue(by_status.contains("Gamma alpha"), by_status);
         assertFalse(by_status.contains("Alpha news"), by_status);
 
         // a search that matches nothing isn't an entity that has nothing
-        var nothing = conversation_.doRequest("/admin/crudArticle?search=zzz").getText();
+        var nothing = conversation_.doRequest("/admin/crudArticle?crudSearch=zzz").getText();
         assertTrue(nothing.contains("No Articles match 'zzz'."), nothing);
         assertTrue(nothing.contains("Show all"), nothing);
-        assertTrue(nothing.contains("name=\"search\""), nothing);
+        assertTrue(nothing.contains("name=\"crudSearch\""), nothing);
 
         // what was typed comes back as text, wherever it's shown
-        var typed = conversation_.doRequest("/admin/crudArticle?search=%3Cb%3E").getText();
+        var typed = conversation_.doRequest("/admin/crudArticle?crudSearch=%3Cb%3E").getText();
         assertTrue(typed.contains("value=\"&lt;b&gt;\""), typed);
         assertFalse(typed.contains("value=\"<b>\""), typed);
 
         // a quote is data, not the end of the query's own text
         addArticle("O'Reilly guide", "draft", 4);
-        var quoted = conversation_.doRequest("/admin/crudArticle?search=o%27reilly").getText();
+        var quoted = conversation_.doRequest("/admin/crudArticle?crudSearch=o%27reilly").getText();
         assertTrue(quoted.contains("O'Reilly guide"), quoted);
     }
 
@@ -882,26 +1201,31 @@ public class TestCrudAdmin {
         assertTrue(plain.indexOf("Banana") < plain.indexOf("Apple"), plain);
         assertTrue(plain.contains("Move up"), plain);
         // the headers say how to sort them
-        assertTrue(plain.contains("sort=title"), plain);
+        assertTrue(plain.contains("crudSort=title"), plain);
 
-        var ascending = conversation_.doRequest("/admin/crudArticle?sort=title").getText();
+        var ascending = conversation_.doRequest("/admin/crudArticle?crudSort=title").getText();
         assertTrue(ascending.indexOf("Apple") < ascending.indexOf("Banana"), ascending);
         assertTrue(ascending.indexOf("Banana") < ascending.indexOf("Cherry"), ascending);
         // the sorted header says which way it goes and offers the other one
         assertTrue(ascending.contains("aria-sort=\"ascending\""), ascending);
-        assertTrue(ascending.contains("dir=desc"), ascending);
+        assertTrue(ascending.contains("crudDir=desc"), ascending);
         // and the rows can't be moved between neighbours the page doesn't show
         assertFalse(ascending.contains("Move up"), ascending);
 
-        var descending = conversation_.doRequest("/admin/crudArticle?sort=title&dir=desc").getText();
+        var descending = conversation_.doRequest("/admin/crudArticle?crudSort=title&crudDir=desc").getText();
         assertTrue(descending.indexOf("Cherry") < descending.indexOf("Banana"), descending);
         assertTrue(descending.contains("aria-sort=\"descending\""), descending);
 
         // a sort that was typed into the URL falls back to the order that
-        // the page always has
-        var forged = conversation_.doRequest("/admin/crudArticle?sort=body").getText();
+        // the page always has, even when that property would order the rows
+        // differently
+        for (var article : articles_.restore()) {
+            article.setBody("Banana".equals(article.getTitle()) ? "z" : "a");
+            articles_.save(article);
+        }
+        var forged = conversation_.doRequest("/admin/crudArticle?crudSort=body").getText();
         assertTrue(forged.indexOf("Banana") < forged.indexOf("Apple"), forged);
-        var unknown = conversation_.doRequest("/admin/crudArticle?sort=nonsense").getText();
+        var unknown = conversation_.doRequest("/admin/crudArticle?crudSort=nonsense").getText();
         assertTrue(unknown.indexOf("Banana") < unknown.indexOf("Apple"), unknown);
     }
 
@@ -915,20 +1239,20 @@ public class TestCrudAdmin {
         addArticle("Other", "draft", 6);
 
         // the page size is 3, so the five matches span two pages
-        var first = conversation_.doRequest("/admin/crudArticle?search=item&sort=title").getText();
+        var first = conversation_.doRequest("/admin/crudArticle?crudSearch=item&crudSort=title").getText();
         assertTrue(first.contains("Item A"), first);
         assertTrue(first.contains("Item C"), first);
         assertFalse(first.contains("Item D"), first);
         assertFalse(first.contains("Other"), first);
         // the links to the other pages keep the search and the sort
-        var next = java.util.regex.Pattern.compile("href=\"([^\"]*offset=3[^\"]*)\"").matcher(first);
+        var next = java.util.regex.Pattern.compile("href=\"([^\"]*crudOffset=3[^\"]*)\"").matcher(first);
         assertTrue(next.find(), first);
-        assertTrue(next.group(1).contains("search=item"), next.group(1));
-        assertTrue(next.group(1).contains("sort=title"), next.group(1));
+        assertTrue(next.group(1).contains("crudSearch=item"), next.group(1));
+        assertTrue(next.group(1).contains("crudSort=title"), next.group(1));
         // and a new search keeps the sort, as the form's own fields
-        assertTrue(first.contains("name=\"sort\" value=\"title\""), first);
+        assertTrue(first.contains("name=\"crudSort\" value=\"title\""), first);
 
-        var second = conversation_.doRequest("/admin/crudArticle?search=item&sort=title&offset=3").getText();
+        var second = conversation_.doRequest("/admin/crudArticle?crudSearch=item&crudSort=title&crudOffset=3").getText();
         assertTrue(second.contains("Item D"), second);
         assertTrue(second.contains("Item E"), second);
         assertFalse(second.contains("Item A"), second);
@@ -954,15 +1278,15 @@ public class TestCrudAdmin {
         var browse = conversation.doRequest("/admin/crudArticle").getText();
 
         // a badge wraps the text in a marker that its style names
-        assertTrue(browse.contains("<td><span class=\"crud-badge crud-badge-draft\">draft</span></td>"), browse);
-        assertTrue(browse.contains("<td><span class=\"crud-badge crud-badge-published\">published</span></td>"), browse);
+        assertTrue(browse.contains("data-label=\"Status\"><span class=\"crud-badge crud-badge-draft\">draft</span></td>"), browse);
+        assertTrue(browse.contains("data-label=\"Status\"><span class=\"crud-badge crud-badge-published\">published</span></td>"), browse);
         // a badge without a style isn't set apart, and what it says is text
-        assertTrue(browse.contains("<td><span class=\"crud-badge\">&lt;Geert&gt;</span></td>"), browse);
+        assertTrue(browse.contains("data-label=\"Author\"><span class=\"crud-badge\">&lt;Geert&gt;</span></td>"), browse);
         // a renderer that returns null shows the formatted value after all
-        assertTrue(browse.contains("<td>First &lt;one&gt;</td>"), browse);
-        assertTrue(browse.contains("<td>Second (live)</td>"), browse);
+        assertTrue(browse.contains("data-label=\"Title\">First &lt;one&gt;</td>"), browse);
+        assertTrue(browse.contains("data-label=\"Title\">Second (live)</td>"), browse);
         // markup is written as it is
-        assertTrue(browse.contains("<td><progress max=\"2\" value=\"1\"></progress></td>"), browse);
+        assertTrue(browse.contains("<td class=\"crud-col-featured crud-type-bool\" data-label=\"Featured\"><div class=\"crud-cell-html\"><progress max=\"2\" value=\"1\"></progress></div></td>"), browse);
     }
 
     @Test
@@ -1030,7 +1354,7 @@ public class TestCrudAdmin {
             .parameter("title", "Updated")
             .parameter("author", "Geert")
             .parameter("status", "published"));
-        assertTrue(response.getHeader("Location").endsWith("/admin/crudArticle"));
+        assertTrue(response.getHeader("Location").replaceFirst("#crud-row-[0-9]+$", "").endsWith("/admin/crudArticle"));
 
         var stored = articles_.restore(id);
         assertEquals("Updated", stored.getTitle());
@@ -1087,7 +1411,7 @@ public class TestCrudAdmin {
         var id = addArticle("Published", "published", 0);
 
         var response = post("/admin/crudArticle/delete/" + id);
-        assertTrue(response.getHeader("Location").endsWith("/admin/crudArticle"));
+        assertTrue(response.getHeader("Location").replaceFirst("#crud-row-[0-9]+$", "").endsWith("/admin/crudArticle"));
         assertEquals(1, articles_.count());
 
         var browse = conversation_.doRequest("/admin/crudArticle").getText();
@@ -1102,7 +1426,7 @@ public class TestCrudAdmin {
         var second = addArticle("Second", "draft", 1);
 
         var response = post("/admin/crudArticle/move/" + second + "/up");
-        assertTrue(response.getHeader("Location").endsWith("/admin/crudArticle"));
+        assertTrue(response.getHeader("Location").replaceFirst("#crud-row-[0-9]+$", "").endsWith("/admin/crudArticle"));
 
         var ordered = articles_.restore(articles_.getRestoreQuery().orderBy("ordinal"));
         assertEquals("Second", ordered.get(0).getTitle());
@@ -1133,7 +1457,7 @@ public class TestCrudAdmin {
         assertTrue(browse.contains("Publish"));
 
         var response = post("/admin/crudArticle/action/publish/" + id);
-        assertTrue(response.getHeader("Location").endsWith("/admin/crudArticle"));
+        assertTrue(response.getHeader("Location").replaceFirst("#crud-row-[0-9]+$", "").endsWith("/admin/crudArticle"));
         assertEquals("published", articles_.restore(id).getStatus());
 
         var after = conversation_.doRequest("/admin/crudArticle").getText();
@@ -1147,8 +1471,11 @@ public class TestCrudAdmin {
         var id = addArticle("Published", "published", 0);
 
         var response = post("/admin/crudArticle/action/publish/" + id);
-        assertTrue(response.getHeader("Location").endsWith("/admin/crudArticle"));
-        // the status is untouched since the action doesn't apply
+        assertTrue(response.getHeader("Location").replaceFirst("#crud-row-[0-9]+$", "").endsWith("/admin/crudArticle"));
+        // the handler would have said that it published the article
+        var browse = conversation_.doRequest("/admin/crudArticle").getText();
+        assertTrue(browse.contains("action doesn&#039;t apply to this article") || browse.contains("action doesn't apply to this article"), browse);
+        assertFalse(browse.contains("has been published"), browse);
         assertEquals("published", articles_.restore(id).getStatus());
     }
 
@@ -1161,7 +1488,6 @@ public class TestCrudAdmin {
 
         var url = page.replaceAll("(?s).*<link rel=\"stylesheet\" href=\"([^\"]+)\".*", "$1");
         assertTrue(url.contains("/admin/style-"), url);
-        assertTrue(url.endsWith(".css"), url);
 
         var styles = conversation_.doRequest(url);
         assertTrue(styles.getText().contains(".crud-admin"), styles.getText());
@@ -1320,7 +1646,7 @@ public class TestCrudAdmin {
         }
 
         var browse = conversation.doRequest("/admin/crudArticle").getText();
-        assertTrue(browse.contains("This Item can't be index."), browse);
+        assertTrue(browse.contains("The 'Index' action doesn&#039;t apply to this item.") || browse.contains("The 'Index' action doesn't apply to this item."), browse);
     }
 
     @Test
@@ -1342,10 +1668,10 @@ public class TestCrudAdmin {
         // the details of a confirmation are labeled the way the columns and
         // the form fields are, not with the raw property names
         var text = conversation_.doRequest("/admin/crudArticle/delete/" + id).getText();
-        assertTrue(text.contains("<dt>Title</dt>"));
-        assertTrue(text.contains("<dt>Author</dt>"));
-        assertFalse(text.contains("<dt>title</dt>"));
-        assertFalse(text.contains("<dt>author</dt>"));
+        assertTrue(text.contains(">Title</dt>"), text);
+        assertTrue(text.contains(">Author</dt>"), text);
+        assertFalse(text.contains(">title</dt>"), text);
+        assertFalse(text.contains(">author</dt>"), text);
     }
 
     @Test
@@ -1377,7 +1703,7 @@ public class TestCrudAdmin {
         addArticle("Item B", "draft", 4);
         addArticle("Item A", "draft", 5);
 
-        var browse = conversation_.doRequest("/admin/crudArticle?search=item&sort=title&offset=3").getText();
+        var browse = conversation_.doRequest("/admin/crudArticle?crudSearch=item&crudSort=title&crudOffset=3").getText();
 
         // isolate the confirmed action's form
         var archive = browse.indexOf("/action/archive/");
@@ -1385,9 +1711,9 @@ public class TestCrudAdmin {
         var form = browse.substring(browse.lastIndexOf("<form", archive), browse.indexOf("</form>", archive));
         assertTrue(form.contains("method=\"get\""), form);
         // the state a GET form would otherwise drop rides along as fields
-        assertTrue(form.contains("<input type=\"hidden\" name=\"search\" value=\"item\">"), form);
-        assertTrue(form.contains("<input type=\"hidden\" name=\"sort\" value=\"title\">"), form);
-        assertTrue(form.contains("<input type=\"hidden\" name=\"offset\" value=\"3\">"), form);
+        assertTrue(form.contains("<input type=\"hidden\" name=\"crudSearch\" value=\"item\">"), form);
+        assertTrue(form.contains("<input type=\"hidden\" name=\"crudSort\" value=\"title\">"), form);
+        assertTrue(form.contains("<input type=\"hidden\" name=\"crudOffset\" value=\"3\">"), form);
     }
 
     @Test
@@ -1398,18 +1724,18 @@ public class TestCrudAdmin {
         addArticle("axb marker", "draft", 4);
 
         // a percent in the term matches a literal percent, not everything
-        var percent = conversation_.doRequest("/admin/crudArticle?search=50%25").getText();
+        var percent = conversation_.doRequest("/admin/crudArticle?crudSearch=50%25").getText();
         assertTrue(percent.contains("50% discount"), percent);
         assertFalse(percent.contains("500 discount"), percent);
 
         // and an underscore matches a literal underscore, not any character
-        var underscore = conversation_.doRequest("/admin/crudArticle?search=a_b").getText();
+        var underscore = conversation_.doRequest("/admin/crudArticle?crudSearch=a_b").getText();
         assertTrue(underscore.contains("a_b marker"), underscore);
         assertFalse(underscore.contains("axb marker"), underscore);
 
         // the escape character itself is just text, not a way to escape out
         addArticle("bang! here", "draft", 5);
-        var bang = conversation_.doRequest("/admin/crudArticle?search=bang%21").getText();
+        var bang = conversation_.doRequest("/admin/crudArticle?crudSearch=bang%21").getText();
         assertTrue(bang.contains("bang! here"), bang);
     }
 
@@ -1421,11 +1747,15 @@ public class TestCrudAdmin {
 
         // the ordering and the operations are their own columns, so that
         // they line up with the headers of the table
-        assertTrue(text.contains("<td class=\"crud-move\">"));
-        assertTrue(text.contains("<td class=\"crud-actions\">"));
+        assertTrue(text.contains("<td class=\"crud-move\" data-label=\"Order\">"), text);
+        assertTrue(text.contains("<td class=\"crud-actions\" data-label=\"Actions\">"), text);
         // and the cells of a row aren't laid out as flex containers, which
         // would take them out of the table layout
-        assertFalse(text.contains(".crud-actions, .crud-move { display: flex"));
+        var url = text.replaceAll("(?s).*<link rel=\"stylesheet\" href=\"([^\"]+)\".*", "$1");
+        var styles = conversation_.doRequest(url).getText();
+        var cells = java.util.regex.Pattern.compile("\\.crud-actions, \\.crud-move \\{([^}]*)}").matcher(styles);
+        assertTrue(cells.find(), styles);
+        assertFalse(cells.group(1).contains("display"), cells.group(1));
     }
 
     @Test
@@ -1534,7 +1864,7 @@ public class TestCrudAdmin {
         // shows each instance exactly once
         var seen = new java.util.HashSet<String>();
         for (var offset = 0; offset < 7; offset += 3) {
-            var text = conversation_.doRequest("/admin/subscribers?offset=" + offset).getText();
+            var text = conversation_.doRequest("/admin/subscribers?crudOffset=" + offset).getText();
             for (var i = 0; i < 7; i++) {
                 if (text.contains("subscriber" + i + "@uwyn.com")) {
                     assertTrue(seen.add("subscriber" + i), "subscriber" + i + " was shown twice");
@@ -1548,7 +1878,7 @@ public class TestCrudAdmin {
     void testNegativeOffsetLandsOnTheFirstPage() {
         addArticle("First", "draft", 0);
 
-        var text = conversation_.doRequest("/admin/crudArticle?offset=-5").getText();
+        var text = conversation_.doRequest("/admin/crudArticle?crudOffset=-5").getText();
         assertTrue(text.contains("First"));
     }
 

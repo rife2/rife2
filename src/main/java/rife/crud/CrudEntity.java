@@ -40,7 +40,7 @@ import java.util.logging.Logger;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudAdmin
- * @since 1.10
+ * @since 1.11
  */
 public class CrudEntity<T> {
     private static final List<Class<?>> INTEGER_TYPES = List.of(int.class, Integer.class);
@@ -62,7 +62,7 @@ public class CrudEntity<T> {
      * The identifier that an instance carries while it's being added, which
      * is what says that it isn't stored yet.
      *
-     * @since 1.10
+     * @since 1.11
      */
     static final int NEW_IDENTIFIER = -1;
 
@@ -188,6 +188,13 @@ public class CrudEntity<T> {
                 }
             }
         }
+        // the same goes for a listed column, where a typo in the only one
+        // would leave the browse table without any
+        for (var constraint : constraints_.values()) {
+            if (constraint.isListed() && !properties.contains(constraint.getPropertyName())) {
+                throw new UnknownPropertyException(beanClass, constraint.getPropertyName(), "listed column");
+            }
+        }
 
         // a property that this has nothing to show is left out of every page,
         // which is nothing that anybody is able to look for without being
@@ -239,6 +246,21 @@ public class CrudEntity<T> {
             unedited.add(property);
         }
         uneditedSaved_ = Collections.unmodifiableList(unedited);
+
+        // help or a section for a property that exists but that no form
+        // enters would never render either
+        for (var helped : options_.getHelp().keySet()) {
+            if (!addable_.contains(helped) && !editable_.contains(helped)) {
+                throw new UnenteredPropertyException(beanClass, helped, "help");
+            }
+        }
+        for (var section : options_.getSections().values()) {
+            for (var sectioned : section) {
+                if (!addable_.contains(sectioned) && !editable_.contains(sectioned)) {
+                    throw new UnenteredPropertyException(beanClass, sectioned, "section");
+                }
+            }
+        }
 
         // a renderer for a column that the browse table doesn't show would
         // never run, which reads as a renderer that doesn't work rather than
@@ -377,8 +399,10 @@ public class CrudEntity<T> {
             var constraint = constraints_.get(property);
             if (any_listed) {
                 // a column that was asked for is shown whatever backs its
-                // value, a computed one reads just as well as a stored one
-                if (constraint != null && constraint.isListed()) {
+                // value, a computed one reads just as well as a stored one,
+                // as long as it's something that a cell can show, which the
+                // startup message already reports for the ones it can't
+                if (constraint != null && constraint.isListed() && isDisplayable(property)) {
                     result.add(property);
                 }
             } else if (isPersisted(property) && !property.equals(ordinal_) && isDisplayable(property)) {
@@ -414,7 +438,7 @@ public class CrudEntity<T> {
                 return "the content of a file needs a field that uploads one";
             }
             if (constraint.hasManyToOneAssociation()) {
-                return "a relationship to one instance needs a control that picks it";
+                return "the instances that point back at this one need a control that lists them";
             }
             if (constraint.hasManyToMany()) {
                 return "a relationship to several instances needs a control that picks them";
@@ -515,7 +539,7 @@ public class CrudEntity<T> {
      *
      * @return the properties that aren't shown, by the reason that they
      * aren't
-     * @since 1.10
+     * @since 1.11
      */
     public Map<String, String> getUndisplayableProperties() {
         return undisplayable_;
@@ -569,7 +593,7 @@ public class CrudEntity<T> {
      * Retrieves the bean class that is administered.
      *
      * @return the administered bean class
-     * @since 1.10
+     * @since 1.11
      */
     public Class<T> getBeanClass() {
         return beanClass_;
@@ -579,7 +603,7 @@ public class CrudEntity<T> {
      * Retrieves the URL slug that the routes of this entity are mounted on.
      *
      * @return the URL slug of this entity
-     * @since 1.10
+     * @since 1.11
      */
     public String getSlug() {
         return slug_;
@@ -589,7 +613,7 @@ public class CrudEntity<T> {
      * Retrieves the label that is displayed for this entity.
      *
      * @return the display label of this entity
-     * @since 1.10
+     * @since 1.11
      */
     public String getLabel() {
         if (options_.label() != null) {
@@ -607,7 +631,7 @@ public class CrudEntity<T> {
      *
      * @return the plural display label of this entity
      * @see #getLabel()
-     * @since 1.10
+     * @since 1.11
      */
     public String getLabelPlural() {
         if (options_.labelPlural() != null) {
@@ -622,7 +646,7 @@ public class CrudEntity<T> {
      * as the identifier.
      *
      * @return the name of the identifier property
-     * @since 1.10
+     * @since 1.11
      */
     public String getIdentifier() {
         return identifier_;
@@ -635,7 +659,7 @@ public class CrudEntity<T> {
      * persistent property is shown.
      *
      * @return the listed properties
-     * @since 1.10
+     * @since 1.11
      */
     public List<String> getListedProperties() {
         return listed_;
@@ -649,7 +673,7 @@ public class CrudEntity<T> {
      * table. When there are none, the browse page doesn't offer a search.
      *
      * @return the searchable properties
-     * @since 1.10
+     * @since 1.11
      */
     public List<String> getSearchableProperties() {
         return searchable_;
@@ -664,7 +688,7 @@ public class CrudEntity<T> {
      * @param property the name of the property
      * @return {@code true} when the browse table can be sorted by it; or
      * <p>{@code false} when it can't
-     * @since 1.10
+     * @since 1.11
      */
     public boolean isSortable(String property) {
         return listed_.contains(property) && isPersisted(property);
@@ -684,7 +708,7 @@ public class CrudEntity<T> {
      *
      * @return the editable properties
      * @see #getAddableProperties()
-     * @since 1.10
+     * @since 1.11
      */
     public List<String> getEditableProperties() {
         return editable_;
@@ -699,7 +723,7 @@ public class CrudEntity<T> {
      *
      * @return the addable properties
      * @see #getEditableProperties()
-     * @since 1.10
+     * @since 1.11
      */
     public List<String> getAddableProperties() {
         return addable_;
@@ -713,7 +737,7 @@ public class CrudEntity<T> {
      *
      * @param property the name of the property
      * @return the name of the database column
-     * @since 1.10
+     * @since 1.11
      */
     public String getColumnName(String property) {
         if (null == property) {
@@ -732,7 +756,7 @@ public class CrudEntity<T> {
      *
      * @return the name of the identifier column
      * @see #getIdentifier()
-     * @since 1.10
+     * @since 1.11
      */
     public String getIdentifierColumn() {
         return getColumnName(identifier_);
@@ -745,7 +769,7 @@ public class CrudEntity<T> {
      * @return the name of the ordinal column; or
      * <p>{@code null} when this entity isn't ordered manually
      * @see #getOrdinal()
-     * @since 1.10
+     * @since 1.11
      */
     public String getOrdinalColumn() {
         return getColumnName(ordinal_);
@@ -758,7 +782,7 @@ public class CrudEntity<T> {
      * @return the name of the ordinal restriction column; or
      * <p>{@code null} when the ordinal isn't restricted
      * @see #getOrdinalRestriction()
-     * @since 1.10
+     * @since 1.11
      */
     public String getOrdinalRestrictionColumn() {
         return getColumnName(ordinalRestriction_);
@@ -774,7 +798,7 @@ public class CrudEntity<T> {
      * @return the ordinal sequence of this entity; or
      * <p>{@code null} when this entity isn't ordered manually
      * @see #isOrdered()
-     * @since 1.10
+     * @since 1.11
      */
     public OrdinalSequence createOrdinalSequence(Datasource datasource) {
         if (null == ordinal_) {
@@ -791,7 +815,7 @@ public class CrudEntity<T> {
      * @return the name of the ordinal property; or
      * <p>{@code null} when this entity isn't ordered manually
      * @see #getOrdinalRestriction()
-     * @since 1.10
+     * @since 1.11
      */
     public String getOrdinal() {
         return ordinal_;
@@ -807,7 +831,7 @@ public class CrudEntity<T> {
      * @return the name of the ordinal restriction property; or
      * <p>{@code null} when the ordinal isn't restricted
      * @see #getOrdinal()
-     * @since 1.10
+     * @since 1.11
      */
     public String getOrdinalRestriction() {
         return ordinalRestriction_;
@@ -820,7 +844,7 @@ public class CrudEntity<T> {
      * @return {@code true} when this entity has an ordinal property; or
      * <p>{@code false} when it hasn't
      * @see #getOrdinal()
-     * @since 1.10
+     * @since 1.11
      */
     public boolean isOrdered() {
         return ordinal_ != null;
@@ -834,7 +858,7 @@ public class CrudEntity<T> {
      *
      * @param property the name of the property
      * @return the display label of the property
-     * @since 1.10
+     * @since 1.11
      */
     public String getPropertyLabel(String property) {
         var constraint = constraints_.get(property);
@@ -858,7 +882,7 @@ public class CrudEntity<T> {
      *
      * @param property the name of the property
      * @return the subject that its errors carry
-     * @since 1.10
+     * @since 1.11
      */
     public String subjectOfProperty(String property) {
         var constraint = constraints_.get(property);
@@ -875,7 +899,7 @@ public class CrudEntity<T> {
      * @param subject the subject that an error names
      * @return the name of the property that it belongs to; or
      * <p>the subject itself when no property claims it
-     * @since 1.10
+     * @since 1.11
      */
     public String propertyOfSubject(String subject) {
         if (null == subject) {
@@ -899,7 +923,7 @@ public class CrudEntity<T> {
      * @param property the name of the property
      * @return the constrained property; or
      * <p>{@code null} when the property isn't constrained
-     * @since 1.10
+     * @since 1.11
      */
     public ConstrainedProperty getConstraint(String property) {
         var constraint = constraints_.get(property);
@@ -910,7 +934,7 @@ public class CrudEntity<T> {
      * Retrieves the options that this entity was registered with.
      *
      * @return the options of this entity
-     * @since 1.10
+     * @since 1.11
      */
     public CrudEntityOptions<T> getOptions() {
         return options_;
@@ -921,7 +945,7 @@ public class CrudEntity<T> {
      *
      * @param datasource the datasource that the instances are stored in
      * @return the query manager of this entity
-     * @since 1.10
+     * @since 1.11
      */
     public GenericQueryManager<T> createManager(Datasource datasource) {
         if (options_.table() != null) {
@@ -935,7 +959,7 @@ public class CrudEntity<T> {
      *
      * @param instance the instance to retrieve the identifier of
      * @return the identifier value
-     * @since 1.10
+     * @since 1.11
      */
     public int identifierValue(T instance) {
         return numberValue(instance, identifier_).intValue();
@@ -948,7 +972,7 @@ public class CrudEntity<T> {
      * @return the ordinal value; or
      * <p>{@code -1} when this entity isn't ordered manually
      * @see #getOrdinal()
-     * @since 1.10
+     * @since 1.11
      */
     public int ordinalValue(T instance) {
         if (null == ordinal_) {
@@ -964,7 +988,7 @@ public class CrudEntity<T> {
      * @return the ordinal restriction value; or
      * <p>{@code -1} when the ordinal isn't restricted
      * @see #getOrdinalRestriction()
-     * @since 1.10
+     * @since 1.11
      */
     public long ordinalRestrictionValue(T instance) {
         if (null == ordinalRestriction_) {
@@ -1002,7 +1026,7 @@ public class CrudEntity<T> {
      * @param instance the instance to format a property value of
      * @param property the name of the property
      * @return the formatted value
-     * @since 1.10
+     * @since 1.11
      */
     public String formattedValue(T instance, String property) {
         try {
@@ -1017,6 +1041,44 @@ public class CrudEntity<T> {
             // what is actually stored
             throw new PropertyAccessException(beanClass_, property, e);
         }
+    }
+
+    // the kind of value that a property holds, which the styles of a page
+    // align and format its column by
+    String valueKind(String property) {
+        var type = propertyType(beanClass_, property);
+        if (null == type) {
+            return "text";
+        }
+        if (boolean.class == type || Boolean.class == type) {
+            return "bool";
+        }
+        if ((type.isPrimitive() && char.class != type) || Number.class.isAssignableFrom(type)) {
+            return "number";
+        }
+        if (java.util.Date.class.isAssignableFrom(type) || java.util.Calendar.class.isAssignableFrom(type) ||
+            java.time.temporal.Temporal.class.isAssignableFrom(type)) {
+            return "date";
+        }
+        return "text";
+    }
+
+    // the value of a property the way a page shows it, where a boolean reads
+    // as an answer instead of as the literal that stores it
+    String displayedValue(T instance, String property) {
+        return displayedAnswer(property, formattedValue(instance, property));
+    }
+
+    String displayedAnswer(String property, String value) {
+        if ("bool".equals(valueKind(property))) {
+            if ("true".equals(value)) {
+                return "Yes";
+            }
+            if ("false".equals(value)) {
+                return "No";
+            }
+        }
+        return value;
     }
 
     // the saved properties that the edit form doesn't enter, which an

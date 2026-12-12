@@ -15,7 +15,7 @@ import rife.engine.Context;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudAction
- * @since 1.10
+ * @since 1.11
  */
 @FunctionalInterface
 public interface CrudActionHandler<T> {
@@ -30,7 +30,7 @@ public interface CrudActionHandler<T> {
      * @param instance the instance to perform the action on
      * @return the message that confirms the action; or
      * <p>{@code null} when no message should be shown
-     * @since 1.10
+     * @since 1.11
      */
     String perform(Context context, T instance);
 }

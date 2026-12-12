@@ -71,7 +71,7 @@ public class TestCrudExtracted {
 
         var response = conversation_.doRequest("/admin/articles/action/publish/" + id,
             new MockRequest().method(RequestMethod.POST));
-        assertTrue(response.getHeader("Location").endsWith("/admin/articles"));
+        assertTrue(response.getHeader("Location").replaceFirst("#crud-row-[0-9]+$", "").endsWith("/admin/articles"));
         assertEquals("published", articles_.restore(id).getStatus());
 
         var browse = conversation_.doRequest("/admin/articles").getText();

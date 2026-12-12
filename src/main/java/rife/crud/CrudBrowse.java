@@ -39,7 +39,7 @@ import java.util.Map;
  * @see CrudAdmin
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.10
+ * @since 1.11
  */
 public class CrudBrowse<T> extends CrudElement<T> {
     CrudBrowse(CrudAdmin admin, CrudEntity<T> entity) {
@@ -55,20 +55,20 @@ public class CrudBrowse<T> extends CrudElement<T> {
         var manager = entity_.createManager(admin_.datasource());
         var routes = admin_.routes(entity_);
 
-        var search = c.parameter("search");
+        var search = c.parameter("crudSearch");
         if (search != null && (search.isBlank() || entity_.getSearchableProperties().isEmpty())) {
             search = null;
         }
         // a sort that was typed into the URL falls back to the order that
         // the page always has, instead of reaching the query
-        var sort = c.parameter("sort");
+        var sort = c.parameter("crudSort");
         if (sort != null && !entity_.isSortable(sort)) {
             sort = null;
         }
-        var descending = "desc".equals(c.parameter("dir"));
+        var descending = "desc".equals(c.parameter("crudDir"));
 
         var limit = entity_.getOptions().getPageSize();
-        var offset = Math.max(0, c.parameterInt("offset", 0));
+        var offset = Math.max(0, c.parameterInt("crudOffset", 0));
         int count;
         if (search != null) {
             var count_query = manager.getCountQuery();
@@ -80,10 +80,43 @@ public class CrudBrowse<T> extends CrudElement<T> {
         if (offset >= count) {
             offset = Math.max(0, ((count - 1) / limit) * limit);
         }
+        // a typed offset starts on a page the way the page links count them
+        offset = (offset / limit) * limit;
 
         t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
         t.setValueEncoded("crud:entityLabelPlural", entity_.getLabelPlural());
         t.setValueEncoded("crud:addUrl", c.urlFor(routes.add));
+        pageTitle(t, entity_.getLabelPlural());
+
+        var counted = count + " " + (1 == count ? entity_.getLabel() : entity_.getLabelPlural());
+        if (search != null) {
+            t.setValueEncoded("crud:countText", counted + (1 == count ? " matches '" : " match '") + search + "'.");
+            // showing everything again keeps the order it was shown in
+            var everything = c.urlFor(routes.browse);
+            if (sort != null) {
+                everything.param("crudSort", sort);
+                if (descending) {
+                    everything.param("crudDir", "desc");
+                }
+            }
+            t.setValueEncoded("crud:browseUrl", everything);
+            t.setBlock("crud:showAll", "crud:showAll:present");
+        } else {
+            t.setValueEncoded("crud:countText", counted + ".");
+            t.blankValue("crud:showAll");
+        }
+        // a sorted page of an ordered entity hides the order that its
+        // instances are moved in, so the way back to it is offered
+        if (entity_.isOrdered() && sort != null) {
+            var manual = c.urlFor(routes.browse);
+            if (search != null) {
+                manual.param("crudSearch", search);
+            }
+            t.setValueEncoded("crud:manualOrderUrl", manual);
+            t.setBlock("crud:manualOrder", "crud:manualOrder:present");
+        } else {
+            t.blankValue("crud:manualOrder");
+        }
 
         if (!entity_.getSearchableProperties().isEmpty()) {
             // an HTML form drops the query string of the URL it submits to,
@@ -105,14 +138,15 @@ public class CrudBrowse<T> extends CrudElement<T> {
 
         for (var property : entity_.getListedProperties()) {
             t.setValueEncoded("crud:columnLabel", entity_.getPropertyLabel(property));
+            t.setValueEncoded("crud:columnClass", columnClass(property));
             if (entity_.isSortable(property)) {
                 var active = property.equals(sort);
-                var url = c.urlFor(routes.browse).param("sort", property);
+                var url = c.urlFor(routes.browse).param("crudSort", property);
                 if (active && !descending) {
-                    url.param("dir", "desc");
+                    url.param("crudDir", "desc");
                 }
                 if (search != null) {
-                    url.param("search", search);
+                    url.param("crudSearch", search);
                 }
                 t.setValueEncoded("crud:sortUrl", url);
                 if (active) {
@@ -161,16 +195,16 @@ public class CrudBrowse<T> extends CrudElement<T> {
         // that finishing or cancelling one lands back on it
         var state = new LinkedHashMap<String, String[]>();
         if (search != null) {
-            state.put("search", new String[]{search});
+            state.put("crudSearch", new String[]{search});
         }
         if (sort != null) {
-            state.put("sort", new String[]{sort});
+            state.put("crudSort", new String[]{sort});
             if (descending) {
-                state.put("dir", new String[]{"desc"});
+                state.put("crudDir", new String[]{"desc"});
             }
         }
         if (offset > 0) {
-            state.put("offset", new String[]{String.valueOf(offset)});
+            state.put("crudOffset", new String[]{String.valueOf(offset)});
         }
 
         // a confirmed action reaches its confirmation page through a GET
@@ -191,13 +225,38 @@ public class CrudBrowse<T> extends CrudElement<T> {
         var lists = reorderable ? listBounds(instances) : new HashMap<Long, int[]>();
         for (var instance : instances) {
             var id = entity_.identifierValue(instance);
+            t.setValueEncoded("crud:rowId", id);
 
+            String row_name = null;
             t.blankValue("crud:cells");
             for (var property : entity_.getListedProperties()) {
                 var value = entity_.formattedValue(instance, property);
                 var renderer = entity_.getOptions().column(property);
                 var cell = renderer == null ? null : renderer.render(instance, value);
-                if (null == cell || CrudCell.Kind.TEXT == cell.kind()) {
+                // the row is named by the first text that it shows, as it shows
+                // it, since a number, an answer or a date doesn't say which row
+                // it is; the identifier is always a number
+                if (null == row_name && "text".equals(entity_.valueKind(property))) {
+                    String shown = null;
+                    if (null == cell) {
+                        shown = value;
+                    } else if (CrudCell.Kind.HTML != cell.kind()) {
+                        shown = cell.content();
+                    }
+                    // trimming also drops the control characters, like the
+                    // one that an unset char holds
+                    if (shown != null && !shown.trim().isEmpty()) {
+                        row_name = shown;
+                    }
+                }
+                t.setValueEncoded("crud:columnLabel", entity_.getPropertyLabel(property));
+                t.setValueEncoded("crud:columnClass", columnClass(property));
+                var answer = entity_.displayedValue(instance, property);
+                if (null == cell && "bool".equals(entity_.valueKind(property)) && !answer.equals(value)) {
+                    t.setValueEncoded("crud:cellValue", answer);
+                    t.setValue("crud:boolClass", "true".equals(value) ? "yes" : "no");
+                    t.appendBlock("crud:cells", "crud:cell:bool");
+                } else if (null == cell || CrudCell.Kind.TEXT == cell.kind()) {
                     t.setValueEncoded("crud:cellValue", cell == null ? value : cell.content());
                     t.appendBlock("crud:cells", "crud:cell");
                 } else if (CrudCell.Kind.BADGE == cell.kind()) {
@@ -216,6 +275,10 @@ public class CrudBrowse<T> extends CrudElement<T> {
                     t.appendBlock("crud:cells", "crud:cell:html");
                 }
             }
+
+            // the buttons of every row read the same, so the row they act on
+            // is named for those that can't see which row they're in
+            t.setValueEncoded("crud:rowName", null == row_name ? entity_.getLabel() + " " + id : row_name);
 
             t.blankValue("crud:rowActions");
             t.setValueEncoded("crud:editUrl", c.urlFor(routes.edit).pathInfo(String.valueOf(id)).params(state));
@@ -268,7 +331,6 @@ public class CrudBrowse<T> extends CrudElement<T> {
             if (search != null) {
                 // a search that matches nothing isn't an entity that has
                 // nothing, so it keeps its search box and offers the way back
-                t.setValueEncoded("crud:browseUrl", c.urlFor(routes.browse));
                 t.setBlock(CONTENT_VALUE, "crud:noresults");
             } else {
                 t.setBlock(CONTENT_VALUE, "crud:empty");
@@ -277,10 +339,11 @@ public class CrudBrowse<T> extends CrudElement<T> {
             if (count > limit) {
                 // every page link sets an offset of its own
                 var parameters = new LinkedHashMap<>(state);
-                parameters.remove("offset");
+                parameters.remove("crudOffset");
                 var navigation = c.template("crud.navigation");
-                PagedNavigation.generate(c, navigation, count, limit, offset, 3, "offset", parameters);
-                t.setValue("crud:navigation", navigation.getBlock("content"));
+                PagedNavigation.generate(c, navigation, count, limit, offset, 3, "crudOffset", parameters);
+                t.setValue("crud:pages", navigation.getBlock("content"));
+                t.setBlock("crud:navigation", "crud:navigation:present");
             }
             if (reorderable) {
                 t.setBlock("crud:moveHeader", "crud:moveHeader:present");

@@ -23,6 +23,7 @@ import rife.validation.ValidationError;
 import rife.validation.ValidationGroup;
 import rife.validation.ValidationRule;
 import rifetestmodels.CrudArticle;
+import rifetestmodels.CrudRetargeting;
 import rifetestmodels.CrudSubscriber;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -549,6 +550,20 @@ public class TestCrudEntity {
         new CrudAdmin(TestDatasources.H2).entity(CrudArticle.class).verifyTransactions();
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void testAnOrderedOperationRefusesADatasourceWithoutTransactionsTheSameWay() {
+        // the list of an ordered operation is held through a sequence that
+        // has an exception of its own for this, which an application that
+        // expects the one of the administration would miss
+        var admin = new CrudAdmin(transactionless(new int[]{0})).entity(CrudArticle.class);
+        var entity = (CrudEntity<CrudArticle>) admin.getEntities().get(0);
+        var article = new CrudArticle();
+        article.setTitle("Ordered");
+
+        assertThrows(TransactionsRequiredException.class, () -> new CrudAdd<>(admin, entity).saveOrdered(article));
+    }
+
     /**
      * A datasource of connections that say they have no transactions, which
      * none of the databases that these tests run against do, and that count
@@ -608,7 +623,7 @@ public class TestCrudEntity {
         var fields = builder.generateFields(new CrudArticle());
 
         // it sits with the field that enters it, and what it says is text
-        assertTrue(fields.contains("<p class=\"crud-help\">This is what the &lt;readers&gt; see first.</p>"), fields);
+        assertTrue(fields.contains("<p class=\"crud-help\" id=\"crud-title-help\">This is what the &lt;readers&gt; see first.</p>"), fields);
 
         // while the fields that nothing was said about say nothing
         var quiet = new CrudFormBuilder(entity(CrudArticle.class), TemplateFactory.HTML.get("crud.fields"), false)
@@ -619,6 +634,11 @@ public class TestCrudEntity {
         var e = assertThrows(UnknownPropertyException.class, () -> new CrudEntity<>(CrudArticle.class,
             new CrudEntityOptions<CrudArticle>().help("tilte", "This never renders.")));
         assertTrue(e.getMessage().contains("tilte"), e.getMessage());
+
+        // and so is help for a property that no form enters
+        var unentered = assertThrows(UnenteredPropertyException.class, () -> new CrudEntity<>(CrudArticle.class,
+            new CrudEntityOptions<CrudArticle>().help("id", "This never renders either.")));
+        assertTrue(unentered.getMessage().contains("'id'"), unentered.getMessage());
     }
 
     @Test
@@ -656,12 +676,22 @@ public class TestCrudEntity {
             new CrudEntityOptions<CrudArticle>().section("Content", "tilte")));
         assertTrue(e.getMessage().contains("tilte"), e.getMessage());
 
-        // while one whose properties the form keeps out isn't rendered at all
-        var placed = new CrudEntity<>(CrudArticle.class,
-            new CrudEntityOptions<CrudArticle>().section("Placement", "ordinal"));
+        // one whose properties only the add form enters isn't rendered on
+        // the edit form
+        var placed = new CrudEntity<>(CrudRetargeting.class,
+            new CrudEntityOptions<CrudRetargeting>().section("Placement", "section"));
+        var adding = new CrudFormBuilder(placed, TemplateFactory.HTML.get("crud.fields"), true)
+            .generateFields(new CrudRetargeting());
+        assertTrue(adding.contains("crud-section"), adding);
         var quiet = new CrudFormBuilder(placed, TemplateFactory.HTML.get("crud.fields"), false)
-            .generateFields(new CrudArticle());
+            .generateFields(new CrudRetargeting());
         assertFalse(quiet.contains("crud-section"), quiet);
+
+        // while one that names a property that no form enters would never
+        // render, which is refused just like the typo
+        var unentered = assertThrows(UnenteredPropertyException.class, () -> new CrudEntity<>(CrudArticle.class,
+            new CrudEntityOptions<CrudArticle>().section("Placement", "ordinal")));
+        assertTrue(unentered.getMessage().contains("ordinal"), unentered.getMessage());
     }
 
     @Test
@@ -828,7 +858,7 @@ public class TestCrudEntity {
 
         assertEquals(java.util.Set.of("avatar", "readers", "tags", "aliases"), undisplayable.keySet());
         assertTrue(undisplayable.get("avatar").contains("uploads"), undisplayable.get("avatar"));
-        assertTrue(undisplayable.get("readers").contains("picks it"), undisplayable.get("readers"));
+        assertTrue(undisplayable.get("readers").contains("point back"), undisplayable.get("readers"));
         assertTrue(undisplayable.get("tags").contains("picks them"), undisplayable.get("tags"));
         assertTrue(undisplayable.get("aliases").contains("several values"), undisplayable.get("aliases"));
 
@@ -847,6 +877,31 @@ public class TestCrudEntity {
         // while the ones it does show say nothing of the sort
         assertTrue(entity.getAddableProperties().contains("title"));
         assertTrue(entity(CrudArticle.class).getUndisplayableProperties().isEmpty());
+
+        // a column that is asked for but can't be shown is left out as well,
+        // the way the message says
+        var listed = entity(ListedRelated.class);
+        assertTrue(listed.getUndisplayableProperties().containsKey("aliases"));
+        assertEquals(List.of("title"), listed.getListedProperties());
+    }
+
+    public static class ListedRelated extends MetaData {
+        private int id_ = -1;
+        private String title_ = null;
+        private String[] aliases_ = null;
+
+        public void activateMetaData() {
+            addConstraint(new ConstrainedProperty("id").identifier(true).editable(false));
+            addConstraint(new ConstrainedProperty("title").listed(true));
+            addConstraint(new ConstrainedProperty("aliases").listed(true));
+        }
+
+        public void setId(int id) { id_ = id; }
+        public int getId() { return id_; }
+        public void setTitle(String title) { title_ = title; }
+        public String getTitle() { return title_; }
+        public void setAliases(String[] aliases) { aliases_ = aliases; }
+        public String[] getAliases() { return aliases_; }
     }
 
     public static class Related extends MetaData {
@@ -1410,6 +1465,29 @@ public class TestCrudEntity {
 
         var ordinals = assertThrows(DuplicateConstraintException.class, () -> entity(TwoOrdinals.class));
         assertTrue(ordinals.getMessage().contains("ordinal"));
+    }
+
+    @Test
+    void testRejectsAListedColumnThatTheBeanDoesntHave() {
+        // the only listed column is misspelled, which would otherwise leave
+        // the browse table without any column at all
+        var e = assertThrows(UnknownPropertyException.class, () -> entity(MisspelledListing.class));
+        assertTrue(e.getMessage().contains("titel"), e.getMessage());
+    }
+
+    public static class MisspelledListing extends MetaData {
+        private int id_ = -1;
+        private String title_ = null;
+
+        public void activateMetaData() {
+            addConstraint(new ConstrainedProperty("id").identifier(true).editable(false));
+            addConstraint(new ConstrainedProperty("titel").listed(true));
+        }
+
+        public void setId(int id) { id_ = id; }
+        public int getId() { return id_; }
+        public void setTitle(String title) { title_ = title; }
+        public String getTitle() { return title_; }
     }
 
     @Test

@@ -17,7 +17,6 @@ import rife.validation.Validated;
 
 import java.util.Locale;
 import java.util.Map;
-import rife.validation.ValidationError;
 
 /**
  * Edits an existing instance of an entity.
@@ -54,7 +53,7 @@ import rife.validation.ValidationError;
  * @see CrudAdmin
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.10
+ * @since 1.11
  */
 public class CrudEdit<T> extends CrudElement<T> {
     CrudEdit(CrudAdmin admin, CrudEntity<T> entity) {
@@ -108,7 +107,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                 // have given the instance different ones on the way out of the
                 // database, and they're put back on the instance so that the
                 // update stores what was actually there
-                var sequence = entity_.isOrdered() ? entity_.createOrdinalSequence(admin_.datasource()) : null;
+                var sequence = entity_.isOrdered() ? ordinalSequence() : null;
                 var restriction = -1L;
                 var ordinal = -1;
                 if (sequence != null) {
@@ -125,45 +124,40 @@ public class CrudEdit<T> extends CrudElement<T> {
                     }
                 }
 
-                if (validate(instance, manager)) {
-                    var refusal = checkHooks(c, "beforeUpdate", entity_.getOptions().getBeforeUpdateHooks(), instance);
-                    if (refusal != null) {
-                        refused(c, refusal);
-                    } else {
-                        var outcome = update(c, manager, instance, id, restriction, ordinal, submitted_baseline);
-                        if (outcome == Outcome.CONFLICT) {
-                            // somebody saved between the check above and the
-                            // transaction of the update, so what is stored
-                            // now is read again for the form to show
-                            var stored = manager.restore(id);
-                            if (null == stored) {
-                                missingInstance(c);
-                                return;
-                            }
-                            baseline = entity_.stateDigest(stored);
-                            conflicts = conflictHints(stored, instance);
-                            refused(c, conflictMessage());
-                        } else if (outcome != Outcome.INVALID) {
-                            switch (outcome) {
-                                case MISSING -> missingInstance(c);
-                                case UPDATED -> {
-                                    flash(c, entity_.getLabel() + " has been updated.");
-                                    redirectToBrowse(c);
-                                }
-                                case REFUSED -> {
-                                    flash(c, "This " + entity_.getLabel() + " hasn't been updated.");
-                                    redirectToBrowse(c);
-                                }
-                                case MOVED_AWAY -> {
-                                    flash(c, "This " + entity_.getLabel() + " was moved at the same time and hasn't been updated, try again.");
-                                    redirectToBrowse(c);
-                                }
-                                default -> {
-                                }
-                            }
-                            return;
+                // the validation and the hooks run inside the update,
+                // on the row as it's stored once that has started
+                var outcome = update(c, manager, instance, id, restriction, ordinal, submitted_baseline);
+                if (outcome == Outcome.CONFLICT) {
+                    // somebody saved between the check above and the
+                    // transaction of the update, so what is stored
+                    // now is read again for the form to show
+                    var stored = manager.restore(id);
+                    if (null == stored) {
+                        missingInstance(c);
+                        return;
+                    }
+                    baseline = entity_.stateDigest(stored);
+                    conflicts = conflictHints(stored, instance);
+                    refused(c, conflictMessage());
+                } else if (outcome != Outcome.INVALID) {
+                    switch (outcome) {
+                        case MISSING -> missingInstance(c);
+                        case UPDATED -> {
+                            flash(c, entity_.getLabel() + " has been updated.");
+                            redirectToBrowse(c);
+                        }
+                        case REFUSED -> {
+                            warn(c, "This " + entity_.getLabel() + " hasn't been updated.");
+                            redirectToBrowse(c);
+                        }
+                        case MOVED_AWAY -> {
+                            warn(c, "This " + entity_.getLabel() + " was moved at the same time and hasn't been updated, try again.");
+                            redirectToBrowse(c);
+                        }
+                        default -> {
                         }
                     }
+                    return;
                 }
             }
         }
@@ -171,6 +165,7 @@ public class CrudEdit<T> extends CrudElement<T> {
         var t = page(c);
         t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
         t.setValue(FORM_TITLE_VALUE, "Edit " + CrudAdd.escape(entity_.getLabel()));
+        pageTitle(t, "Edit " + entity_.getLabel());
         // the form posts to a URL that keeps the browse state, so that a
         // successful submission still lands back on the page it came from
         var state = browseState(c);
@@ -198,6 +193,10 @@ public class CrudEdit<T> extends CrudElement<T> {
         try {
             return updateWithin(c, manager, instance, id, restriction, ordinal, baseline);
         } catch (DatabaseException e) {
+            if (isTransactionConflict(e)) {
+                refused(c, "This " + entity_.getLabel() + " was changed at the same time and hasn't been updated, submit it again.");
+                return Outcome.INVALID;
+            }
             if (!isConstraintViolation(e)) {
                 throw e;
             }
@@ -227,7 +226,7 @@ public class CrudEdit<T> extends CrudElement<T> {
             return outcome[0];
         }
 
-        var sequence = entity_.createOrdinalSequence(admin_.datasource());
+        var sequence = ordinalSequence();
         var outcome = new Outcome[]{Outcome.INVALID};
         sequence.inList(restriction, () -> {
             // the row can have been moved or removed between reading where
@@ -289,13 +288,24 @@ public class CrudEdit<T> extends CrudElement<T> {
         // an update writes every saved column while the form only entered
         // the editable ones, so what it never asked about is written as the
         // row holds it right now, the way the identifier and the ordinal
-        // already are, instead of as this request found it
+        // already are, instead of as this request found it; that happens
+        // before the validation and the hooks, so that they decide on what
+        // is stored now and a value that a hook puts on the instance is kept
         for (var property : entity_.uneditedSavedProperties()) {
             try {
                 BeanUtils.setPropertyValue(instance, property, BeanUtils.getPropertyValue(current, property));
             } catch (BeanUtilsException e) {
                 throw new PropertyAccessException(entity_.getBeanClass(), property, e);
             }
+        }
+
+        if (!validate(instance, manager)) {
+            return Outcome.INVALID;
+        }
+        var refusal = checkHooks(c, "beforeUpdate", entity_.getOptions().getBeforeUpdateHooks(), instance);
+        if (refusal != null) {
+            refused(c, refusal);
+            return Outcome.INVALID;
         }
 
         // the identifier is put back right before the update, since a
@@ -342,7 +352,7 @@ public class CrudEdit<T> extends CrudElement<T> {
             var now = entity_.inputValue(stored, property);
             var submitted = entity_.inputValue(filled, property);
             if (!java.util.Objects.equals(now, submitted)) {
-                hints.put(property, now == null ? "" : now);
+                hints.put(property, now == null ? "" : entity_.displayedAnswer(property, now));
             }
         }
         return hints;

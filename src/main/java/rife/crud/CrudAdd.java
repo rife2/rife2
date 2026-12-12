@@ -31,7 +31,7 @@ import java.util.LinkedHashSet;
  * that happen at the same time are given the same one.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.10
+ * @since 1.11
  */
 public class CrudAdd<T> extends CrudElement<T> {
     CrudAdd(CrudAdmin admin, CrudEntity<T> entity) {
@@ -64,9 +64,11 @@ public class CrudAdd<T> extends CrudElement<T> {
             if (outcome != Outcome.INVALID) {
                 // a callback of the bean can refuse the addition, which
                 // isn't the same as it having been stored
-                flash(c, outcome == Outcome.ADDED
-                    ? entity_.getLabel() + " has been added."
-                    : "This " + entity_.getLabel() + " hasn't been added.");
+                if (outcome == Outcome.ADDED) {
+                    flash(c, entity_.getLabel() + " has been added.");
+                } else {
+                    warn(c, "This " + entity_.getLabel() + " hasn't been added.");
+                }
                 redirectToBrowse(c);
                 return;
             }
@@ -77,6 +79,7 @@ public class CrudAdd<T> extends CrudElement<T> {
         var t = page(c);
         t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
         t.setValue(FORM_TITLE_VALUE, "Add " + escape(entity_.getLabel()));
+        pageTitle(t, "Add " + entity_.getLabel());
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.add));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse));
         t.setValue(SUBMIT_LABEL_VALUE, "Add");
@@ -144,7 +147,7 @@ public class CrudAdd<T> extends CrudElement<T> {
     // callback of the bean is allowed to do work elsewhere and would do it
     // twice
     Outcome saveOrdered(Context c, T instance) {
-        var sequence = entity_.createOrdinalSequence(admin_.datasource());
+        var sequence = ordinalSequence();
         var restriction = entity_.ordinalRestrictionValue(instance);
         var outcome = new Outcome[]{Outcome.INVALID};
 
@@ -189,6 +192,11 @@ public class CrudAdd<T> extends CrudElement<T> {
                 }
             });
         } catch (DatabaseException e) {
+            if (isTransactionConflict(e)) {
+                refused(c, "Something else was changed at the same time and this " + entity_.getLabel().toLowerCase(Locale.ROOT) +
+                           " hasn't been added, submit it again.");
+                return Outcome.INVALID;
+            }
             if (!isConstraintViolation(e)) {
                 throw e;
             }
@@ -209,11 +217,6 @@ public class CrudAdd<T> extends CrudElement<T> {
         if (!validate(instance)) {
             return Outcome.INVALID;
         }
-        var refusal = checkHooks(c, "beforeAdd", entity_.getOptions().getBeforeAddHooks(), instance);
-        if (refusal != null) {
-            refused(c, refusal);
-            return Outcome.INVALID;
-        }
         return insert(c, manager, instance);
     }
 
@@ -224,6 +227,13 @@ public class CrudAdd<T> extends CrudElement<T> {
     private Outcome insert(Context c, GenericQueryManager<T> manager, T instance) {
         var outcome = new Outcome[]{Outcome.INVALID};
         try {
+            // the hooks run before the transaction, but a statement of theirs
+            // that the database refuses is still something to submit again
+            var refusal = checkHooks(c, "beforeAdd", entity_.getOptions().getBeforeAddHooks(), instance);
+            if (refusal != null) {
+                refused(c, refusal);
+                return Outcome.INVALID;
+            }
             inTransaction(() -> {
                 var stored_id = manager.insert(instance);
                 outcome[0] = stored_id != -1 ? Outcome.ADDED : Outcome.REFUSED;
@@ -234,6 +244,11 @@ public class CrudAdd<T> extends CrudElement<T> {
             });
             return outcome[0];
         } catch (DatabaseException e) {
+            if (isTransactionConflict(e)) {
+                refused(c, "Something else was changed at the same time and this " + entity_.getLabel().toLowerCase(Locale.ROOT) +
+                           " hasn't been added, submit it again.");
+                return Outcome.INVALID;
+            }
             if (!isConstraintViolation(e)) {
                 throw e;
             }

@@ -22,7 +22,7 @@ import rife.engine.Context;
  * in, whatever the distance between them is.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.10
+ * @since 1.11
  */
 public class CrudMove<T> extends CrudElement<T> {
     CrudMove(CrudAdmin admin, CrudEntity<T> entity) {
@@ -57,8 +57,8 @@ public class CrudMove<T> extends CrudElement<T> {
                 missingInstance(c);
                 return;
             }
-            case CONFLICT -> flash(c, "This " + entity_.getLabel() + " was changed at the same time and hasn't been moved, try again.");
-            case REFUSED -> flash(c, refusalMessage(c));
+            case CONFLICT -> warn(c, "This " + entity_.getLabel() + " was changed at the same time and hasn't been moved, try again.");
+            case REFUSED -> warn(c, refusalMessage(c));
             case MOVED, UNCHANGED -> {
             }
         }
@@ -73,7 +73,7 @@ public class CrudMove<T> extends CrudElement<T> {
         // the list comes from the stored row, and that read also says
         // whether the row is there at all, so nothing has to be restored to
         // find out
-        var sequence = entity_.createOrdinalSequence(admin_.datasource());
+        var sequence = ordinalSequence();
         var placement = sequence.storedPlacement(id);
         if (null == placement) {
             return Outcome.MISSING;

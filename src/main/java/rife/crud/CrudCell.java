@@ -14,7 +14,7 @@ package rife.crud;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#column(String, CrudColumnRenderer)
- * @since 1.10
+ * @since 1.11
  */
 public final class CrudCell {
     enum Kind {TEXT, BADGE, HTML}
@@ -37,7 +37,7 @@ public final class CrudCell {
      *
      * @param text the text to display
      * @return the cell
-     * @since 1.10
+     * @since 1.11
      */
     public static CrudCell text(String text) {
         if (null == text) throw new IllegalArgumentException("text can't be null.");
@@ -51,7 +51,7 @@ public final class CrudCell {
      * @param text the text of the badge
      * @return the cell
      * @see #badge(String, String)
-     * @since 1.10
+     * @since 1.11
      */
     public static CrudCell badge(String text) {
         return badge(text, null);
@@ -65,12 +65,17 @@ public final class CrudCell {
      * {@code <span class="crud-badge crud-badge-draft">}, which your own
      * stylesheet gives a color through {@link CrudAdmin#head(String)}:
      * <pre>.column("status", (article, value) -&gt; CrudCell.badge(value, article.getStatus()))</pre>
+     * <p>A style can only hold letters, digits, hyphens and underscores, and
+     * anything else throws an {@code IllegalArgumentException} while the
+     * browse page renders. A value of the instance therefore only makes a
+     * usable style when its constraints keep it to such names, the way the
+     * {@code inList} of a status does.
      *
      * @param text  the text of the badge
      * @param style the name that the badge can be styled by; or {@code null}
      *              for a badge without a style of its own
      * @return the cell
-     * @since 1.10
+     * @since 1.11
      */
     public static CrudCell badge(String text, String style) {
         if (null == text) throw new IllegalArgumentException("text can't be null.");
@@ -92,7 +97,7 @@ public final class CrudCell {
      *
      * @param html the markup of the cell
      * @return the cell
-     * @since 1.10
+     * @since 1.11
      */
     public static CrudCell html(String html) {
         if (null == html) throw new IllegalArgumentException("html can't be null.");
