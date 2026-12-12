@@ -310,9 +310,10 @@ public class SseBroadcaster implements AutoCloseable {
      * <p>The filter receives each connection and can inspect its
      * {@link SseConnection#context() context} to decide whether the event
      * should be sent to it, for instance based on the authenticated
-     * identity or on the request parameters:
+     * identity that the site's {@code AuthConfig} provides, or on the
+     * request parameters:
      * <pre>broadcaster.send(event, connection -&gt; {
-     *     var identity = Identified.getIdentity(connection.context());
+     *     var identity = config.identityAttribute(connection.context());
      *     return identity != null &amp;&amp; identity.getAttributes().isInRole("admin");
      * });</pre>
      * <p>The context of a connection is the request that established it,
@@ -634,7 +635,7 @@ public class SseBroadcaster implements AutoCloseable {
      * is no longer appropriate, for instance after the user that they
      * belong to logged out or lost a permission:
      * <pre>broadcaster.close(connection -&gt; {
-     *     var identity = Identified.getIdentity(connection.context());
+     *     var identity = config.identityAttribute(connection.context());
      *     return identity != null &amp;&amp; identity.getLogin().equals(login);
      * });</pre>
      * <p>The filter receives each connection like
