@@ -10,12 +10,15 @@ import rife.database.querymanagers.generic.GenericQueryManager;
 import rife.engine.Context;
 import rife.web.PagedNavigation;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Shows the instances of an entity in a paged table.
@@ -86,7 +89,23 @@ public class CrudBrowse<T> extends CrudElement<T> {
         t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
         t.setValueEncoded("crud:entityLabelPlural", entity_.getLabelPlural());
         t.setValueEncoded("crud:addUrl", c.urlFor(routes.add));
+        if (entity_.getOptions().isAddable()) {
+            t.setBlock("crud:addButton", "crud:addButton:present");
+            t.setBlock("crud:addFirst", "crud:addFirst:present");
+        } else {
+            t.blankValue("crud:addButton");
+            t.blankValue("crud:addFirst");
+        }
         pageTitle(t, entity_.getLabelPlural());
+
+        t.blankValue("crud:entityPages");
+        for (var page : entity_.getOptions().pages()) {
+            if (!page.row()) {
+                t.setValueEncoded("crud:entityPageUrl", c.urlFor(routes.pages.get(page.name())));
+                t.setValueEncoded("crud:entityPageLabel", page.label());
+                t.appendBlock("crud:entityPages", "crud:entityPage");
+            }
+        }
 
         var counted = count + " " + (1 == count ? entity_.getLabel() : entity_.getLabelPlural());
         if (search != null) {
@@ -189,7 +208,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
 
         // an instance is moved between the neighbours that its row sits
         // between, which a page that searches or sorts doesn't show
-        var reorderable = entity_.isOrdered() && null == search && null == sort;
+        var reorderable = entity_.isOrdered() && entity_.getOptions().isMovable() && null == search && null == sort;
 
         // the operations of a row carry the state of this page along, so
         // that finishing or cancelling one lands back on it
@@ -223,57 +242,19 @@ public class CrudBrowse<T> extends CrudElement<T> {
         // asking for each of them separately is two queries for every list
         // that the page happens to show
         var lists = reorderable ? listBounds(instances) : new HashMap<Long, int[]>();
+        var held = reorderable ? heldInPlace(c, instances) : null;
         for (var instance : instances) {
             var id = entity_.identifierValue(instance);
             t.setValueEncoded("crud:rowId", id);
 
-            String row_name = null;
+            var row_name = nameOf(instance);
             t.blankValue("crud:cells");
             for (var property : entity_.getListedProperties()) {
-                var value = entity_.formattedValue(instance, property);
-                var renderer = entity_.getOptions().column(property);
-                var cell = renderer == null ? null : renderer.render(instance, value);
-                // the row is named by the first text that it shows, as it shows
-                // it, since a number, an answer or a date doesn't say which row
-                // it is; the identifier is always a number
-                if (null == row_name && "text".equals(entity_.valueKind(property))) {
-                    String shown = null;
-                    if (null == cell) {
-                        shown = value;
-                    } else if (CrudCell.Kind.HTML != cell.kind()) {
-                        shown = cell.content();
-                    }
-                    // trimming also drops the control characters, like the
-                    // one that an unset char holds
-                    if (shown != null && !shown.trim().isEmpty()) {
-                        row_name = shown;
-                    }
-                }
+                var shown = shown(t, instance, property);
                 t.setValueEncoded("crud:columnLabel", entity_.getPropertyLabel(property));
                 t.setValueEncoded("crud:columnClass", columnClass(property));
-                var answer = entity_.displayedValue(instance, property);
-                if (null == cell && "bool".equals(entity_.valueKind(property)) && !answer.equals(value)) {
-                    t.setValueEncoded("crud:cellValue", answer);
-                    t.setValue("crud:boolClass", "true".equals(value) ? "yes" : "no");
-                    t.appendBlock("crud:cells", "crud:cell:bool");
-                } else if (null == cell || CrudCell.Kind.TEXT == cell.kind()) {
-                    t.setValueEncoded("crud:cellValue", cell == null ? value : cell.content());
-                    t.appendBlock("crud:cells", "crud:cell");
-                } else if (CrudCell.Kind.BADGE == cell.kind()) {
-                    t.setValueEncoded("crud:cellValue", cell.content());
-                    if (cell.style() != null) {
-                        t.setValueEncoded("crud:badgeStyleName", cell.style());
-                        t.setBlock("crud:badgeStyle", "crud:badgeStyle:present");
-                    } else {
-                        t.blankValue("crud:badgeStyle");
-                    }
-                    t.appendBlock("crud:cells", "crud:cell:badge");
-                } else {
-                    // markup renders as it is, encoding it is the renderer's
-                    // responsibility
-                    t.setValue("crud:cellHtml", cell.content());
-                    t.appendBlock("crud:cells", "crud:cell:html");
-                }
+                t.setValue("crud:cellContent", shown.markup());
+                t.appendBlock("crud:cells", "crud:cell");
             }
 
             // the buttons of every row read the same, so the row they act on
@@ -281,11 +262,22 @@ public class CrudBrowse<T> extends CrudElement<T> {
             t.setValueEncoded("crud:rowName", null == row_name ? entity_.getLabel() + " " + id : row_name);
 
             t.blankValue("crud:rowActions");
-            t.setValueEncoded("crud:editUrl", c.urlFor(routes.edit).pathInfo(String.valueOf(id)).params(state));
-            t.appendBlock("crud:rowActions", "crud:editAction");
+            if (entity_.getOptions().isEditable(c, instance)) {
+                t.setValueEncoded("crud:editUrl", c.urlFor(routes.edit).pathInfo(String.valueOf(id)).params(state));
+                t.appendBlock("crud:rowActions", "crud:editAction");
+            }
+
+            for (var page : entity_.getOptions().pages()) {
+                if (!page.row() || !page.isVisible(c, instance)) {
+                    continue;
+                }
+                t.setValueEncoded("crud:rowPageUrl", c.urlFor(routes.pages.get(page.name())).pathInfo(String.valueOf(id)).params(state));
+                t.setValueEncoded("crud:rowPageLabel", page.label());
+                t.appendBlock("crud:rowActions", "crud:rowPage");
+            }
 
             for (var action : entity_.getOptions().getActions()) {
-                if (!action.isVisible(instance)) {
+                if (!action.isVisible(c, instance)) {
                     continue;
                 }
                 t.setValueEncoded("crud:actionUrl", c.urlFor(routes.actions.get(action.getName())).pathInfo(String.valueOf(id)).params(state));
@@ -293,7 +285,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 t.appendBlock("crud:rowActions", action.isConfirmed() ? "crud:customAction:confirm" : "crud:customAction");
             }
 
-            if (entity_.getOptions().isDeletable(instance)) {
+            if (entity_.getOptions().isDeletable(c, instance)) {
                 t.setValueEncoded("crud:deleteUrl", c.urlFor(routes.delete).pathInfo(String.valueOf(id)).params(state));
                 t.appendBlock("crud:rowActions", "crud:deleteAction");
             }
@@ -307,13 +299,13 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 var ordinal = entity_.ordinalValue(instance);
                 var bounds = lists.getOrDefault(entity_.ordinalRestrictionValue(instance),
                     new int[]{Integer.MIN_VALUE, Integer.MAX_VALUE});
-                if (ordinal > bounds[0]) {
+                if (ordinal > bounds[0] && (null == held || !held.contains(id + "/up"))) {
                     t.setValueEncoded("crud:moveUrl", c.urlFor(routes.move).pathInfo(id + "/up").params(state));
                     t.appendBlock("crud:moveActions", "crud:moveUp");
                 } else {
                     t.appendBlock("crud:moveActions", "crud:moveUp:disabled");
                 }
-                if (ordinal < bounds[1]) {
+                if (ordinal < bounds[1] && (null == held || !held.contains(id + "/down"))) {
                     t.setValueEncoded("crud:moveUrl", c.urlFor(routes.move).pathInfo(id + "/down").params(state));
                     t.appendBlock("crud:moveActions", "crud:moveDown");
                 } else {
@@ -377,6 +369,49 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 query.whereOr(clause);
             }
         }
+    }
+
+    // the moves that a movable condition refuses, as "id/up" and "id/down":
+    // a row changes places with its neighbour, which is the next row of the
+    // page when that's in the same list, and is read for the rows at the
+    // edges of the page
+    private Set<String> heldInPlace(Context c, List<T> instances) {
+        if (!entity_.getOptions().hasMovableCondition()) {
+            return null;
+        }
+        var options = entity_.getOptions();
+        var movable = new ArrayList<Boolean>();
+        for (var instance : instances) {
+            movable.add(options.isMovable(c, instance));
+        }
+        var held = new HashSet<String>();
+        var sequence = ordinalSequence();
+        var manager = entity_.createManager(admin_.datasource());
+        for (var i = 0; i < instances.size(); i++) {
+            var instance = instances.get(i);
+            var id = entity_.identifierValue(instance);
+            var list = entity_.ordinalRestrictionValue(instance);
+            for (var upwards : new boolean[]{true, false}) {
+                var direction = upwards ? "/up" : "/down";
+                if (!movable.get(i)) {
+                    held.add(id + direction);
+                    continue;
+                }
+                var j = upwards ? i - 1 : i + 1;
+                boolean other_movable;
+                if (j >= 0 && j < instances.size() && entity_.ordinalRestrictionValue(instances.get(j)) == list) {
+                    other_movable = movable.get(j);
+                } else {
+                    var other_id = sequence.neighbour(id, list, upwards);
+                    var other = null == other_id ? null : manager.restore(other_id);
+                    other_movable = null == other || options.isMovable(c, other);
+                }
+                if (!other_movable) {
+                    held.add(id + direction);
+                }
+            }
+        }
+        return held;
     }
 
     // reads the lowest and the highest ordinal of every list that the

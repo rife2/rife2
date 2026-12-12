@@ -57,7 +57,7 @@ public class CrudExtractedSite extends Site {
      * Accepts the articles that haven't been published yet.
      */
     public static class Unpublished implements CrudCondition<CrudArticle> {
-        public boolean accepts(CrudArticle article) {
+        public boolean accepts(rife.engine.Context context, CrudArticle article) {
             return !"published".equals(article.getStatus());
         }
     }

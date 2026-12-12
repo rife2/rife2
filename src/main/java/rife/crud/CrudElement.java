@@ -10,6 +10,8 @@ import rife.crud.exceptions.*;
 import rife.database.DbQueryManager;
 import rife.database.exceptions.DatabaseException;
 import rife.database.TransactionUserWithoutResult;
+import rife.database.queries.Update;
+import rife.database.querymanagers.generic.GenericQueryManager;
 import rife.engine.Context;
 import rife.engine.Element;
 import rife.template.Template;
@@ -88,7 +90,7 @@ public abstract class CrudElement<T> implements Element {
         c.setStatus(403);
         var t = page(c);
         pageTitle(t, "Not allowed");
-        t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
+        t.setValueEncoded("crud:entityLabelPlural", entity_.getLabelPlural());
         t.setBlock(CONTENT_VALUE, "crud:forbidden");
         c.print(t);
     }
@@ -116,7 +118,7 @@ public abstract class CrudElement<T> implements Element {
         t.setValueEncoded("crud:styleUrl", c.urlFor(admin_.styleRoute()));
         // what an application adds is written as it stands, since it's the
         // application's own and not anything that arrived with a request
-        t.setValue("crud:head", admin_.head());
+        t.setValue("crud:head", admin_.head(c));
         // the slug lets the styles of an application reach one entity without
         // reaching the others, while the kind of page says which of them is
         // being looked at, since an addition and a change are the same form
@@ -138,9 +140,19 @@ public abstract class CrudElement<T> implements Element {
             }
             t.appendBlock("crud:menu", "crud:menuItem");
         }
+        for (var page : admin_.pages()) {
+            t.setValueEncoded("crud:menuLabel", page.label());
+            t.setValueEncoded("crud:menuUrl", c.urlFor(admin_.pageRoute(page.name())));
+            if (page.name().equals(currentPageName())) {
+                t.setBlock("crud:menuCurrent", "crud:menuCurrent:present");
+            } else {
+                t.blankValue("crud:menuCurrent");
+            }
+            t.appendBlock("crud:menu", "crud:menuItem");
+        }
         for (var link : admin_.links().entrySet()) {
             t.setValueEncoded("crud:menuLabel", link.getKey());
-            t.setValueEncoded("crud:menuUrl", link.getValue());
+            t.setValueEncoded("crud:menuUrl", link.getValue().apply(c));
             t.blankValue("crud:menuCurrent");
             t.appendBlock("crud:menu", "crud:menuItem");
         }
@@ -216,6 +228,97 @@ public abstract class CrudElement<T> implements Element {
     // the classes of a column, by property and by the kind of value it holds
     String columnClass(String property) {
         return "crud-col-" + property + " crud-type-" + entity_.valueKind(property);
+    }
+
+    // what a page shows for the value of a property, as markup, with the text
+    // that it reads as, which is null for markup that a renderer wrote
+    record Shown(String markup, String text) {
+    }
+
+    // a value reads the same in the table, in the details of a confirmation
+    // and above the edit form
+    Shown shown(Template t, T instance, String property) {
+        var value = entity_.formattedValue(instance, property);
+        var renderer = entity_.getOptions().column(property);
+        var cell = renderer == null ? null : renderer.render(instance, value);
+        if (null == cell) {
+            var displayed = entity_.displayedValue(instance, property);
+            t.setValueEncoded("crud:shownText", displayed);
+            if ("bool".equals(entity_.valueKind(property)) && !displayed.equals(value)) {
+                t.setValue("crud:boolClass", "true".equals(value) ? "yes" : "no");
+                return new Shown(t.getBlock("crud:shown:bool"), displayed);
+            }
+            return new Shown(t.getBlock("crud:shown:text"), displayed);
+        }
+        return switch (cell.kind()) {
+            case TEXT -> {
+                t.setValueEncoded("crud:shownText", cell.content());
+                yield new Shown(t.getBlock("crud:shown:text"), cell.content());
+            }
+            case BADGE -> {
+                t.setValueEncoded("crud:shownText", cell.content());
+                if (cell.style() != null) {
+                    t.setValueEncoded("crud:badgeStyleName", cell.style());
+                    t.setBlock("crud:badgeStyle", "crud:badgeStyle:present");
+                } else {
+                    t.blankValue("crud:badgeStyle");
+                }
+                yield new Shown(t.getBlock("crud:shown:badge"), cell.content());
+            }
+            // markup renders as it is, encoding it is the renderer's
+            // responsibility
+            case HTML -> {
+                t.setValue("crud:shownHtml", cell.content());
+                yield new Shown(t.getBlock("crud:shown:html"), null);
+            }
+        };
+    }
+
+    // the text that a value shows, without its markup, or null when a
+    // renderer writes markup that has no text to take from it
+    String shownText(T instance, String property) {
+        var value = entity_.formattedValue(instance, property);
+        var renderer = entity_.getOptions().column(property);
+        var cell = renderer == null ? null : renderer.render(instance, value);
+        if (null == cell) {
+            return entity_.displayedValue(instance, property);
+        }
+        return cell.kind() == CrudCell.Kind.HTML ? null : cell.content();
+    }
+
+    // the row is named by the first text that it shows, as it shows it,
+    // since a number, an answer or a date doesn't say which row it is; the
+    // identifier is always a number
+    // trimming also drops the control characters, like the one that an
+    // unset char holds
+    String nameOf(T instance) {
+        for (var property : entity_.getListedProperties()) {
+            if ("text".equals(entity_.valueKind(property))) {
+                var text = shownText(instance, property);
+                if (text != null && !text.trim().isEmpty()) {
+                    return text;
+                }
+            }
+        }
+        return null;
+    }
+
+    // names an instance for a message that is read on another page, where
+    // the row that it was about isn't in front of the reader anymore
+    String named(T instance) {
+        var name = nameOf(instance);
+        return entity_.getLabel() + (null == name ? " " + entity_.identifierValue(instance) : " \"" + name + "\"");
+    }
+
+    // the details of an instance, the way its row shows them
+    void appendDetails(Template t, T instance, List<String> properties) {
+        t.blankValue("crud:details");
+        for (var property : properties) {
+            t.setValueEncoded("crud:detailLabel", entity_.getPropertyLabel(property));
+            t.setValue("crud:detailValue", shown(t, instance, property).markup());
+            t.setValueEncoded("crud:columnClass", columnClass(property));
+            t.appendBlock("crud:details", "crud:detail");
+        }
     }
 
     /**
@@ -443,6 +546,11 @@ public abstract class CrudElement<T> implements Element {
      */
     protected abstract String pageKind();
 
+    // the name of the page of the administration itself that this is
+    String currentPageName() {
+        return null;
+    }
+
     String entitySlug() {
         return entity_ == null ? null : entity_.getSlug();
     }
@@ -646,6 +754,25 @@ public abstract class CrudElement<T> implements Element {
     // transaction, so that a hook that throws takes the operation back; a
     // datasource without transactions is refused here rather than letting
     // the operation promise something it can't provide
+    // writing the row onto itself takes the lock that the update would take,
+    // at the start of the transaction instead of at its end, so a save that
+    // arrives at the same moment waits here and then compares its digest
+    // with what the first one stored, and a deletion or an action decides
+    // on a row that nothing changes before it's done
+    void lockRow(GenericQueryManager<T> manager, int id) {
+        // a row that holds nothing but its identifier has nothing to lose
+        var column = entity_.lockColumn();
+        if (null == column) {
+            return;
+        }
+        var identifier = entity_.getIdentifierColumn();
+        var take = new Update(admin_.datasource())
+            .table(manager.getTable())
+            .fieldCustom(column, column)
+            .whereParameter(identifier, "=");
+        new DbQueryManager(admin_.datasource()).executeUpdate(take, statement -> statement.setInt(identifier, id));
+    }
+
     void inTransaction(TransactionUserWithoutResult user) {
         admin_.verifyTransactions();
         new DbQueryManager(admin_.datasource()).inTransaction(user);

@@ -25,6 +25,9 @@ public interface CrudActionHandler<T> {
      * method returns. Producing your own response therefore means printing
      * it and interrupting the request with {@link Context#respond()}, since
      * printing by itself doesn't stop the redirect that follows.
+     * <p>Throwing an {@link rife.crud.exceptions.ActionRefusedException}
+     * refuses the action instead: its message is shown as a warning and the
+     * transaction that the handler runs in is rolled back.
      *
      * @param context  the context of the request that triggered the action
      * @param instance the instance to perform the action on

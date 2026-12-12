@@ -16,10 +16,11 @@ import rife.engine.RequestMethod;
  * would break a constraint, like a record that still refers to this one,
  * is reported with a message instead of an exception page, while the
  * failures that aren't about that are reported like any other.
- * <p>On an entity that is ordered manually, the instance is read again once
- * the list that it sits in is held, and that is the instance that decides
- * whether it can be deleted and that the hooks receive, so a change that
- * finished in the meantime is taken into account.
+ * <p>The instance is read again once the deletion holds its row, or the
+ * list that it sits in on an entity that is ordered manually, and that is
+ * the instance that decides whether it can be deleted and that the hooks
+ * receive, so a change that finished in the meantime is taken into account
+ * and one that arrives meanwhile waits for the deletion.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @since 1.11
@@ -47,8 +48,8 @@ public class CrudDelete<T> extends CrudElement<T> {
 
         // the same check that decides whether the button is shown, so that
         // a forged request can't delete what the browse page refused
-        if (!entity_.getOptions().isDeletable(instance)) {
-            warn(c, "This " + entity_.getLabel() + " can't be deleted.");
+        if (!entity_.getOptions().isDeletable(c, instance)) {
+            warn(c, named(instance) + " can't be deleted.");
             redirectToBrowse(c);
             return;
         }
@@ -59,7 +60,7 @@ public class CrudDelete<T> extends CrudElement<T> {
         if (c.method() == RequestMethod.POST) {
             Result result;
             try {
-                result = delete(c, instance, id);
+                result = delete(c, id);
             } catch (DatabaseException e) {
                 if (isTransactionConflict(e)) {
                     result = new Result(Outcome.CONFLICT, null);
@@ -75,7 +76,7 @@ public class CrudDelete<T> extends CrudElement<T> {
             }
             switch (result.outcome()) {
                 case DELETED -> {
-                    flash(c, entity_.getLabel() + " has been deleted.");
+                    flash(c, named(instance) + " has been deleted.");
                     redirectToBrowseWithoutRow(c);
                     return;
                 }
@@ -85,11 +86,11 @@ public class CrudDelete<T> extends CrudElement<T> {
                     missingInstance(c);
                     return;
                 }
-                case NOT_DELETABLE -> warn(c, "This " + entity_.getLabel() + " can't be deleted.");
+                case NOT_DELETABLE -> warn(c, named(instance) + " can't be deleted.");
                 case REFUSED -> warn(c, result.message());
-                case NOT_DELETED -> warn(c, "This " + entity_.getLabel() + " hasn't been deleted.");
-                case CONFLICT -> warn(c, "This " + entity_.getLabel() + " was changed at the same time and hasn't been deleted, try again.");
-                case CONSTRAINED -> flash(c, FLASH_ERROR, "This " + entity_.getLabel() + " can't be deleted, since a constraint in the database doesn't allow it.");
+                case NOT_DELETED -> warn(c, named(instance) + " hasn't been deleted.");
+                case CONFLICT -> warn(c, named(instance) + " was changed at the same time and hasn't been deleted, try again.");
+                case CONSTRAINED -> flash(c, FLASH_ERROR, named(instance) + " can't be deleted, since a constraint in the database doesn't allow it.");
             }
             redirectToBrowse(c);
             return;
@@ -102,12 +103,7 @@ public class CrudDelete<T> extends CrudElement<T> {
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.delete).pathInfo(String.valueOf(id)).params(state));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
 
-        for (var property : entity_.getListedProperties()) {
-            t.setValueEncoded("crud:detailLabel", entity_.getPropertyLabel(property));
-            t.setValueEncoded("crud:detailValue", entity_.displayedValue(instance, property));
-            t.setValueEncoded("crud:columnClass", columnClass(property));
-            t.appendBlock("crud:details", "crud:detail");
-        }
+        appendDetails(t, instance, entity_.getListedProperties());
 
         t.setBlock(CONTENT_VALUE, "crud:delete");
         c.print(t);
@@ -117,15 +113,32 @@ public class CrudDelete<T> extends CrudElement<T> {
     // the order that they were already in; the deletion and the hooks that
     // follow a successful one share a single transaction, so that a hook
     // which throws takes the deletion back
-    Result delete(Context c, T instance, int id) {
+    Result delete(Context c, int id) {
         var manager = entity_.createManager(admin_.datasource());
         if (!entity_.isOrdered()) {
-            var refusal = checkHooks(c, "beforeDelete", entity_.getOptions().getBeforeDeleteHooks(), instance);
-            if (refusal != null) {
-                return new Result(Outcome.REFUSED, refusal);
-            }
             var result = new Result[1];
-            inTransaction(() -> result[0] = deleteOnce(c, manager, instance, id));
+            inTransaction(() -> {
+                // the decision is taken again on the row as it's stored once
+                // the transaction holds it, the way an ordered deletion takes
+                // it once its list is held
+                lockRow(manager, id);
+                var current = manager.restore(id);
+                if (null == current) {
+                    result[0] = new Result(Outcome.MISSING, null);
+                    return;
+                }
+                forceRequestedIdentifier(current, id);
+                if (!entity_.getOptions().isDeletable(c, current)) {
+                    result[0] = new Result(Outcome.NOT_DELETABLE, null);
+                    return;
+                }
+                var refusal = checkHooks(c, "beforeDelete", entity_.getOptions().getBeforeDeleteHooks(), current);
+                if (refusal != null) {
+                    result[0] = new Result(Outcome.REFUSED, refusal);
+                    return;
+                }
+                result[0] = deleteOnce(c, manager, current, id);
+            });
             return result[0];
         }
 
@@ -159,7 +172,7 @@ public class CrudDelete<T> extends CrudElement<T> {
                 return;
             }
             forceRequestedIdentifier(held, id);
-            if (!entity_.getOptions().isDeletable(held)) {
+            if (!entity_.getOptions().isDeletable(c, held)) {
                 result[0] = new Result(Outcome.NOT_DELETABLE, null);
                 return;
             }

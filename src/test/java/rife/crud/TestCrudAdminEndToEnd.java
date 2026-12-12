@@ -120,7 +120,7 @@ public class TestCrudAdminEndToEnd {
             page = form.getButtonByName("").click();
 
             var text = page.asNormalizedText();
-            assertTrue(text.contains("Article has been added."));
+            assertTrue(text.contains("Article \"Hypermedia rediscovered\" has been added."), text);
             assertTrue(text.contains("Hypermedia rediscovered"));
             assertEquals(1, articles_.count());
 
@@ -142,7 +142,7 @@ public class TestCrudAdminEndToEnd {
             page = edit.getButtonByName("").click();
 
             text = page.asNormalizedText();
-            assertTrue(text.contains("Article has been updated."));
+            assertTrue(text.contains("Article \"Hypermedia, rediscovered\" has been updated."), text);
             assertTrue(text.contains("Hypermedia, rediscovered"));
 
             // publish it through the custom action
@@ -207,7 +207,7 @@ public class TestCrudAdminEndToEnd {
             assertEquals(1, subscribers_.count());
 
             page = page.getForms().get(0).getButtonByName("").click();
-            assertTrue(page.asNormalizedText().contains("Subscriber has been deleted."));
+            assertTrue(page.asNormalizedText().contains("Subscriber \"gbevin@uwyn.com\" has been deleted."), page.asNormalizedText());
             assertEquals(0, subscribers_.count());
         }
     }

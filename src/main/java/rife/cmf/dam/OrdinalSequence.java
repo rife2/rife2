@@ -626,6 +626,30 @@ public class OrdinalSequence {
         return found == null ? null : Integer.valueOf(found);
     }
 
+    /**
+     * Retrieves the row that a move would exchange a row with.
+     * <p>Call this while the list is held with {@link #inList(long, Runnable)}
+     * when the answer has to stay true until the move.
+     *
+     * @param id          the identifier of the row
+     * @param restriction the value of the restricting column that names the
+     *                    list, which is ignored when the rows aren't
+     *                    partitioned
+     * @param upwards     {@code true} for the row right before it; or
+     *                    <p>{@code false} for the row right after it
+     * @return the identifier of that row; or
+     * <p>{@code null} when the row is at that end of its list, or when it
+     * isn't in the list
+     * @since 1.11
+     */
+    public Integer neighbour(int id, long restriction, boolean upwards) {
+        var ordinal = ordinalOf(id, restriction);
+        if (null == ordinal) {
+            return null;
+        }
+        return neighbourOf(ordinal, restriction, upwards);
+    }
+
     private Integer neighbourOf(int ordinal, long restriction, boolean upwards) {
         var query = new Select(datasource_)
             .field(identifierColumn_)

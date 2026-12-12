@@ -4,6 +4,7 @@
  */
 package rife.crud;
 
+import rife.crud.exceptions.ActionRefusedException;
 import rife.database.exceptions.DatabaseException;
 import rife.engine.Context;
 
@@ -24,9 +25,13 @@ import rife.engine.RequestMethod;
  * the instance sits in is held, so that a handler which stores or deletes the
  * instance can't interleave with a move that is renumbering that list. The
  * instance is read again once the list is held, so that the handler works
- * with what a move that finished in the meantime left behind. Holding the
- * list also runs the handler inside a transaction: an exception takes back
- * what it did, while producing its own response commits it.
+ * with what a move that finished in the meantime left behind. On an entity
+ * that isn't ordered, the row itself is held instead before the instance is
+ * read again, so that a save which arrives meanwhile waits for the action.
+ * <p>The handler always runs inside a transaction. An exception takes back
+ * what it did, while producing its own response commits it. A handler that
+ * throws an {@link rife.crud.exceptions.ActionRefusedException} refuses the
+ * action, its message is shown as a warning and what it did is taken back.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudAction
@@ -58,8 +63,8 @@ public class CrudPerform<T> extends CrudElement<T> {
 
         // the same check that decides whether the button is shown, so that
         // a forged request can't act on what the browse page refused
-        if (!action_.isVisible(instance)) {
-            notApplicable(c);
+        if (!action_.isVisible(c, instance)) {
+            notApplicable(c, instance);
             return;
         }
 
@@ -71,7 +76,39 @@ public class CrudPerform<T> extends CrudElement<T> {
         if (c.method() == RequestMethod.POST) {
             String message;
             if (!entity_.isOrdered()) {
-                message = action_.getHandler().perform(c, instance);
+                // a refusal takes back what the handler already stored, the
+                // way it does for an ordered entity
+                var performed = new Held[1];
+                try {
+                    inTransaction(() -> {
+                        lockRow(entity_.createManager(admin_.datasource()), id);
+                        performed[0] = performCurrent(c, id);
+                    });
+                } catch (ActionRefusedException e) {
+                    warn(c, e.getMessage());
+                    redirectToBrowse(c);
+                    return;
+                } catch (DatabaseException e) {
+                    if (!isTransactionConflict(e)) {
+                        throw e;
+                    }
+                    warn(c, named(instance) + " was changed at the same time and the '" + action_.getLabel() + "' action wasn't performed, try again.");
+                    redirectToBrowse(c);
+                    return;
+                }
+                switch (performed[0].outcome()) {
+                    case MISSING -> {
+                        missingInstance(c);
+                        return;
+                    }
+                    case NOT_APPLICABLE -> {
+                        notApplicable(c, instance);
+                        return;
+                    }
+                    default -> {
+                    }
+                }
+                message = performed[0].message();
             } else {
                 // the list comes from the stored row, so that the one that
                 // is held is the one that the row actually sits in
@@ -83,6 +120,10 @@ public class CrudPerform<T> extends CrudElement<T> {
                 Held held;
                 try {
                     held = performHeld(c, id, placement.restriction());
+                } catch (ActionRefusedException e) {
+                    warn(c, e.getMessage());
+                    redirectToBrowse(c);
+                    return;
                 } catch (DatabaseException e) {
                     if (!isTransactionConflict(e)) {
                         throw e;
@@ -95,12 +136,12 @@ public class CrudPerform<T> extends CrudElement<T> {
                         return;
                     }
                     case CONFLICT -> {
-                        warn(c, "This " + entity_.getLabel() + " was changed at the same time and the '" + action_.getLabel() + "' action wasn't performed, try again.");
+                        warn(c, named(instance) + " was changed at the same time and the '" + action_.getLabel() + "' action wasn't performed, try again.");
                         redirectToBrowse(c);
                         return;
                     }
                     case NOT_APPLICABLE -> {
-                        notApplicable(c);
+                        notApplicable(c, instance);
                         return;
                     }
                     case PERFORMED -> {
@@ -125,19 +166,14 @@ public class CrudPerform<T> extends CrudElement<T> {
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.actions.get(action_.getName())).pathInfo(String.valueOf(id)).params(state));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
 
-        for (var property : entity_.getListedProperties()) {
-            t.setValueEncoded("crud:detailLabel", entity_.getPropertyLabel(property));
-            t.setValueEncoded("crud:detailValue", entity_.displayedValue(instance, property));
-            t.setValueEncoded("crud:columnClass", columnClass(property));
-            t.appendBlock("crud:details", "crud:detail");
-        }
+        appendDetails(t, instance, entity_.getListedProperties());
 
         t.setBlock(CONTENT_VALUE, "crud:confirm");
         c.print(t);
     }
 
-    private void notApplicable(Context c) {
-        warn(c, "The '" + action_.getLabel() + "' action doesn't apply to this " + entity_.getLabel().toLowerCase(Locale.ROOT) + ".");
+    private void notApplicable(Context c, T instance) {
+        warn(c, "The '" + action_.getLabel() + "' action doesn't apply to " + named(instance) + ".");
         redirectToBrowse(c);
     }
 
@@ -161,19 +197,23 @@ public class CrudPerform<T> extends CrudElement<T> {
                 held[0] = new Held(Outcome.CONFLICT, null);
                 return;
             }
-            var instance = entity_.createManager(admin_.datasource()).restore(id);
-            if (null == instance) {
-                held[0] = new Held(Outcome.MISSING, null);
-                return;
-            }
-            forceRequestedIdentifier(instance, id);
-            if (!action_.isVisible(instance)) {
-                held[0] = new Held(Outcome.NOT_APPLICABLE, null);
-                return;
-            }
-            held[0] = new Held(Outcome.PERFORMED, action_.getHandler().perform(c, instance));
+            held[0] = performCurrent(c, id);
         });
         return held[0];
+    }
+
+    // the instance is read again where the action is performed, so that the
+    // handler gets what is stored then and visibleWhen decides on that
+    private Held performCurrent(Context c, int id) {
+        var instance = entity_.createManager(admin_.datasource()).restore(id);
+        if (null == instance) {
+            return new Held(Outcome.MISSING, null);
+        }
+        forceRequestedIdentifier(instance, id);
+        if (!action_.isVisible(c, instance)) {
+            return new Held(Outcome.NOT_APPLICABLE, null);
+        }
+        return new Held(Outcome.PERFORMED, action_.getHandler().perform(c, instance));
     }
 
     enum Outcome {

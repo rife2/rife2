@@ -86,6 +86,31 @@ public class TestCrudAdmin {
         return conversation_.doRequest(url, new MockRequest().method(RequestMethod.POST));
     }
 
+    // waits until the thread is parked where a list or a row is held, which
+    // is the lock of the list inside this application or a lock that
+    // another transaction holds in the database; a thread that doesn't
+    // have to wait finishes instead
+    static void awaitWaitingForLock(Thread thread)
+    throws InterruptedException {
+        var deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+        while (System.nanoTime() < deadline) {
+            var state = thread.getState();
+            if (state == Thread.State.TERMINATED) {
+                return;
+            }
+            if (state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING || state == Thread.State.BLOCKED) {
+                for (var frame : thread.getStackTrace()) {
+                    if (frame.getClassName().startsWith("rife.database.") ||
+                        frame.getClassName().equals("rife.cmf.dam.OrdinalSequence")) {
+                        return;
+                    }
+                }
+            }
+            Thread.sleep(5);
+        }
+        fail("the thread never waited for a list or a row: " + thread.getState() + " " + java.util.Arrays.toString(thread.getStackTrace()));
+    }
+
     @Test
     void testAValueOfATypeThatConvertsFromTextIsStored() {
         var keyed = GenericQueryManagerFactory.instance(datasource_, CrudKeyed.class);
@@ -303,9 +328,9 @@ public class TestCrudAdmin {
             var outcome = new CrudMove.Outcome[1];
             var mover = new Thread(() -> outcome[0] = move.moveCurrent(null, id, false));
             mover.start();
-            // long enough for the move to have read where the row sat and to
+            // waits for the move to have read where the row sat and to
             // be waiting for the list that it's about to lose
-            Thread.sleep(500);
+            awaitWaitingForLock(mover);
             proceed.countDown();
 
             holder.join(30_000);
@@ -591,9 +616,9 @@ public class TestCrudAdmin {
         var response = new MockResponse[1];
         var waiting = new Thread(() -> response[0] = conversation.doRequest(url, request));
         waiting.start();
-        // long enough for the request to wait for the list that the action
+        // waits for the request to wait for the list that the action
         // is holding, after it read the instance as it was before
-        Thread.sleep(500);
+        awaitWaitingForLock(waiting);
         assertTrue(waiting.isAlive());
 
         proceed.countDown();
@@ -747,9 +772,9 @@ public class TestCrudAdmin {
         var outcome = new CrudMove.Outcome[1];
         var mover = new Thread(() -> outcome[0] = move.moveCurrent(null, first, false));
         mover.start();
-        // long enough for the move to have reached the list that the action
+        // waits for the move to have reached the list that the action
         // is holding
-        Thread.sleep(500);
+        awaitWaitingForLock(mover);
         // the move waits for the action instead of interleaving with it
         assertTrue(mover.isAlive());
         assertNull(outcome[0]);
@@ -811,9 +836,9 @@ public class TestCrudAdmin {
         var toucher = new Thread(() -> touched[0] = conversation.doRequest("/admin/crudArticle/action/touch/" + first,
             new MockRequest().method(RequestMethod.POST)));
         toucher.start();
-        // long enough for the second action to wait for the list that the
+        // waits for the second action to wait for the list that the
         // first one is holding
-        Thread.sleep(500);
+        awaitWaitingForLock(toucher);
         assertTrue(toucher.isAlive());
 
         proceed.countDown();
@@ -828,6 +853,65 @@ public class TestCrudAdmin {
         assertEquals("touched", articles_.restore(first).getAuthor());
         assertEquals(1, articles_.restore(first).getOrdinal());
         assertEquals(0, articles_.restore(second).getOrdinal());
+    }
+
+    @Test
+    void testAnEditOfARowThatWasMovedWhileItWaitedIsNamedByWhatIsStored() throws Exception {
+        var first = addArticle("First", "draft", 0);
+        var second = addArticle("Second", "draft", 1);
+
+        var entered = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
+                    .action("swap", "Swap", (c, article) -> {
+                        entered.countDown();
+                        try {
+                            proceed.await();
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                        }
+                        var moved_first = articles_.restore(first);
+                        var moved_second = articles_.restore(second);
+                        moved_first.setOrdinal(99);
+                        articles_.save(moved_first);
+                        moved_second.setOrdinal(0);
+                        articles_.save(moved_second);
+                        moved_first.setOrdinal(1);
+                        articles_.save(moved_first);
+                        return null;
+                    })));
+            }
+        });
+        var form = conversation.doRequest("/admin/crudArticle/edit/" + first).getText();
+        var baseline = java.util.regex.Pattern.compile("name=\"crudBaseline\" value=\"([0-9a-f]+)\"").matcher(form);
+        assertTrue(baseline.find(), form);
+
+        var swapper = new Thread(() -> conversation.doRequest("/admin/crudArticle/action/swap/" + first,
+            new MockRequest().method(RequestMethod.POST)));
+        swapper.start();
+        entered.await();
+
+        var edited = new MockResponse[1];
+        var editor = new Thread(() -> edited[0] = conversation.doRequest("/admin/crudArticle/edit/" + first, new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("crudBaseline", baseline.group(1))
+            .parameter("title", "Typed")
+            .parameter("author", "Somebody")
+            .parameter("status", "draft")));
+        editor.start();
+        awaitWaitingForLock(editor);
+
+        proceed.countDown();
+        swapper.join(30_000);
+        editor.join(30_000);
+        assertFalse(swapper.isAlive());
+        assertFalse(editor.isAlive());
+
+        var list = conversation.doRequest(edited[0].getHeader("Location").replaceFirst("#.*$", "")).getText();
+        assertTrue(list.contains("CrudArticle &quot;First&quot; was moved at the same time"), list);
+        assertEquals("First", articles_.restore(first).getTitle());
     }
 
     @Test
@@ -854,7 +938,7 @@ public class TestCrudAdmin {
                     .action("publish", "Publish", (c, article) -> {
                         published[0]++;
                         return null;
-                    }, a -> a.visibleWhen(article -> !"published".equals(article.getStatus())))));
+                    }, a -> a.visibleWhen((c, article) -> !"published".equals(article.getStatus())))));
             }
         });
 
@@ -866,9 +950,9 @@ public class TestCrudAdmin {
         var publisher = new Thread(() -> conversation.doRequest("/admin/crudArticle/action/publish/" + id,
             new MockRequest().method(RequestMethod.POST)));
         publisher.start();
-        // long enough for the publish to wait for the list that the hold is
+        // waits for the publish to wait for the list that the hold is
         // holding, after it found the article still a draft
-        Thread.sleep(500);
+        awaitWaitingForLock(publisher);
         assertTrue(publisher.isAlive());
 
         proceed.countDown();
@@ -890,7 +974,7 @@ public class TestCrudAdmin {
         var conversation = new MockConversation(new Site() {
             public void setup() {
                 group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> {
-                    e.deletable(article -> !"published".equals(article.getStatus()))
+                    e.deletable((c, article) -> !"published".equals(article.getStatus()))
                         .action("hold", "Hold", (c, article) -> {
                             entered.countDown();
                             try {
@@ -915,9 +999,9 @@ public class TestCrudAdmin {
         var deleter = new Thread(() -> conversation.doRequest("/admin/crudArticle/delete/" + id,
             new MockRequest().method(RequestMethod.POST)));
         deleter.start();
-        // long enough for the deletion to wait for the list that the action
+        // waits for the deletion to wait for the list that the action
         // is holding, after it found the article as it was before
-        Thread.sleep(500);
+        awaitWaitingForLock(deleter);
         assertTrue(deleter.isAlive());
 
         proceed.countDown();
@@ -997,9 +1081,9 @@ public class TestCrudAdmin {
             var editor = new Thread(() -> edited[0] = conversation.doRequest("/admin/crudOrderedModerated/edit/" + id,
                 new MockRequest().method(RequestMethod.POST).parameter("title", "Retitled")));
             editor.start();
-            // long enough for the edit to wait for the list that the action
+            // waits for the edit to wait for the list that the action
             // is holding, after it found the row still pending
-            Thread.sleep(500);
+            awaitWaitingForLock(editor);
             assertTrue(editor.isAlive());
 
             proceed.countDown();
@@ -1298,16 +1382,15 @@ public class TestCrudAdmin {
             .parameter("status", "draft");
         var response = conversation_.doRequest("/admin/crudArticle/add", request);
 
-        // the response of a successful submission is a redirect
-        assertTrue(response.getHeader("Location").endsWith("/admin/crudArticle"));
-
         var stored = articles_.restore();
         assertEquals(1, stored.size());
+        // the response of a successful submission is a redirect to its row
+        assertTrue(response.getHeader("Location").endsWith("/admin/crudArticle#crud-row-" + stored.get(0).getId()), response.getHeader("Location"));
         assertEquals("A brand new article", stored.get(0).getTitle());
 
         // the confirmation is shown on the page that follows
         var browse = conversation_.doRequest("/admin/crudArticle").getText();
-        assertTrue(browse.contains("Article has been added."));
+        assertTrue(browse.contains("Article &quot;A brand new article&quot; has been added."), browse);
     }
 
     @Test
@@ -1474,7 +1557,7 @@ public class TestCrudAdmin {
         assertTrue(response.getHeader("Location").replaceFirst("#crud-row-[0-9]+$", "").endsWith("/admin/crudArticle"));
         // the handler would have said that it published the article
         var browse = conversation_.doRequest("/admin/crudArticle").getText();
-        assertTrue(browse.contains("action doesn&#039;t apply to this article") || browse.contains("action doesn't apply to this article"), browse);
+        assertTrue(browse.contains("action doesn't apply to Article &quot;Published&quot;."), browse);
         assertFalse(browse.contains("has been published"), browse);
         assertEquals("published", articles_.restore(id).getStatus());
     }
@@ -1630,7 +1713,7 @@ public class TestCrudAdmin {
                     .entity(CrudArticle.class, e -> e
                         .label("Item")
                         .action("index", "Index", (c, article) -> "Indexed.",
-                            a -> a.visibleWhen(article -> false))));
+                            a -> a.visibleWhen((c, article) -> false))));
             }
         });
 
@@ -1646,7 +1729,7 @@ public class TestCrudAdmin {
         }
 
         var browse = conversation.doRequest("/admin/crudArticle").getText();
-        assertTrue(browse.contains("The 'Index' action doesn&#039;t apply to this item.") || browse.contains("The 'Index' action doesn't apply to this item."), browse);
+        assertTrue(browse.contains("The 'Index' action doesn't apply to Item &quot;Geert&quot;."), browse);
     }
 
     @Test

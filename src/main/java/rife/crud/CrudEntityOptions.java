@@ -5,6 +5,7 @@
 package rife.crud;
 
 import rife.crud.exceptions.*;
+import rife.engine.Context;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -34,7 +35,13 @@ public class CrudEntityOptions<T> {
     private String role_ = null;
     private int pageSize_ = 20;
     private CrudCondition<T> deletable_ = null;
+    private CrudCondition<T> editable_ = null;
+    private boolean addable_ = true;
+    private boolean movable_ = true;
+    private CrudCondition<T> movableCondition_ = null;
+    private final Map<String, Map<String, String>> valueLabels_ = new LinkedHashMap<>();
     private final List<CrudAction<T>> actions_ = new ArrayList<>();
+    private final List<CrudPageEntry<T>> pages_ = new ArrayList<>();
     private final List<CrudBeforeHook<T>> beforeAdds_ = new ArrayList<>();
     private final List<CrudAfterHook<T>> afterAdds_ = new ArrayList<>();
     private final List<CrudBeforeHook<T>> beforeUpdates_ = new ArrayList<>();
@@ -65,11 +72,17 @@ public class CrudEntityOptions<T> {
         role_ = other.role_;
         pageSize_ = other.pageSize_;
         deletable_ = other.deletable_;
+        editable_ = other.editable_;
+        addable_ = other.addable_;
+        movable_ = other.movable_;
+        movableCondition_ = other.movableCondition_;
+        other.valueLabels_.forEach((property, labels) -> valueLabels_.put(property, new LinkedHashMap<>(labels)));
         // the actions themselves are kept, since an action is allowed to be
         // a class of its own and copying one into a plain action would leave
         // whatever it does behind
         // changing one afterwards is refused by the registration instead
         actions_.addAll(other.actions_);
+        pages_.addAll(other.pages_);
         beforeAdds_.addAll(other.beforeAdds_);
         afterAdds_.addAll(other.afterAdds_);
         beforeUpdates_.addAll(other.beforeUpdates_);
@@ -218,7 +231,9 @@ public class CrudEntityOptions<T> {
      * <pre>.entity(Article.class, e -&gt; e
      *    .column("status", (article, value) -&gt; CrudCell.badge(value, article.getStatus())))</pre>
      * <p>Only what the cell shows changes, the header and the place of the
-     * column stay what the constraints made them.
+     * column stay what the constraints made them. The value shows the same
+     * way in the details on the pages that ask before a deletion or an
+     * action, and above the edit form.
      *
      * @param property the property whose column is rendered
      * @param renderer the renderer that decides what its cells show
@@ -345,9 +360,9 @@ public class CrudEntityOptions<T> {
      * <p>The delete button is only shown for the instances that the
      * condition accepts, and the condition is evaluated again when the
      * deletion is submitted, so that a refused instance can't be deleted
-     * through a forged request. On an entity that is ordered manually, that
-     * happens once the list of the instance is held, on the instance as it
-     * is stored at that moment.
+     * through a forged request. That happens once the deletion holds the row
+     * of the instance, or its list on an entity that is ordered manually, on
+     * the instance as it is stored at that moment.
      *
      * @param deletable the condition that accepts the deletable instances
      * @return this options instance
@@ -358,6 +373,137 @@ public class CrudEntityOptions<T> {
         verifyChangeable();
 
         deletable_ = deletable;
+        return this;
+    }
+
+    /**
+     * Sets the condition that decides whether an instance can be edited.
+     * <p>The edit button is only shown for the instances that the condition
+     * accepts, and the condition is evaluated again when the edit form is
+     * opened and when it's submitted, so that a refused instance can't be
+     * changed through a forged request. The submission is evaluated once the
+     * update holds the row of the instance, or its list on an entity that is
+     * ordered manually, on the instance as it is stored at that moment.
+     *
+     * @param editable the condition that accepts the editable instances
+     * @return this options instance
+     * @see CrudCondition
+     * @since 1.11
+     */
+    public CrudEntityOptions<T> editable(CrudCondition<T> editable) {
+        verifyChangeable();
+
+        editable_ = editable;
+        return this;
+    }
+
+    /**
+     * Sets whether instances can be added.
+     * <p>When they can't, the add button isn't shown and the add route
+     * refuses every request.
+     *
+     * @param addable {@code true} when instances can be added; or
+     *                <p>{@code false} when they can't
+     * @return this options instance
+     * @since 1.11
+     */
+    public CrudEntityOptions<T> addable(boolean addable) {
+        verifyChangeable();
+
+        addable_ = addable;
+        return this;
+    }
+
+    /**
+     * Sets whether the instances of an entity that is ordered manually can
+     * be moved.
+     * <p>When they can't, the move buttons aren't shown and the move route
+     * refuses every request.
+     *
+     * @param movable {@code true} when instances can be moved; or
+     *                <p>{@code false} when they can't
+     * @return this options instance
+     * @since 1.11
+     */
+    public CrudEntityOptions<T> movable(boolean movable) {
+        verifyChangeable();
+
+        movable_ = movable;
+        return this;
+    }
+
+    /**
+     * Sets the condition that decides whether an instance of an entity that
+     * is ordered manually can change places.
+     * <p>A move exchanges an instance with its neighbour, so both have to be
+     * accepted: an instance that the condition refuses stays where it is,
+     * and its neighbours can't be moved past it either. The move buttons
+     * that would do that aren't offered, and the condition is evaluated
+     * again on both instances once the move holds their list.
+     *
+     * @param movable the condition that accepts the instances that can change
+     *                places
+     * @return this options instance
+     * @see CrudCondition
+     * @since 1.11
+     */
+    public CrudEntityOptions<T> movable(CrudCondition<T> movable) {
+        verifyChangeable();
+
+        movableCondition_ = movable;
+        return this;
+    }
+
+    /**
+     * Makes the instances of this entity readable only.
+     * <p>Nothing can be added, edited, deleted or moved anymore, while the
+     * custom actions of the entity remain available, since they're declared
+     * one by one.
+     *
+     * @return this options instance
+     * @see #addable(boolean)
+     * @see #editable(CrudCondition)
+     * @see #deletable(CrudCondition)
+     * @see #movable(boolean)
+     * @since 1.11
+     */
+    public CrudEntityOptions<T> readOnly() {
+        verifyChangeable();
+
+        addable_ = false;
+        movable_ = false;
+        editable_ = (c, instance) -> false;
+        deletable_ = (c, instance) -> false;
+        return this;
+    }
+
+    /**
+     * Gives the values of a property the labels that the pages show for
+     * them.
+     * <p>This applies to a property whose values are fixed, which is one
+     * that is constrained to a list or that holds an enum. The select of its
+     * field offers the labels while it still submits the values, and the
+     * table, the details and the hints about simultaneous changes show the
+     * labels too. The labels of an enum go by the names of its constants. A
+     * value without a label is shown as it is. Searching and sorting still go
+     * by the values that the database holds.
+     *
+     * @param property the name of the property
+     * @param labels   the labels, by the value that each of them stands for
+     * @return this options instance
+     * @since 1.11
+     */
+    public CrudEntityOptions<T> valueLabels(String property, Map<String, String> labels) {
+        verifyChangeable();
+        if (null == property) throw new IllegalArgumentException("property can't be null.");
+        if (null == labels) throw new IllegalArgumentException("labels can't be null.");
+        for (var entry : labels.entrySet()) {
+            if (null == entry.getKey() || null == entry.getValue() || entry.getValue().isBlank()) {
+                throw new IllegalArgumentException("The labels of the '" + property + "' property can't hold a null value or a blank label.");
+            }
+        }
+
+        valueLabels_.put(property, new LinkedHashMap<>(labels));
         return this;
     }
 
@@ -423,6 +569,84 @@ public class CrudEntityOptions<T> {
 
         actions_.add(action);
         return this;
+    }
+
+    /**
+     * Adds a page of your own to this entity, which a button next to the
+     * one that adds an instance opens.
+     * <p>The page is shown inside the administration and restricted to the
+     * role of the entity, so the handler only decides its title and its
+     * content:
+     * <pre>.entity(Article.class, e -&gt; e
+     *    .page("stats", "Statistics", (c, page) -&gt; page.content(statsHtml())))</pre>
+     * <p>It answers both {@code GET} and {@code POST}, so it can show a form
+     * of its own that is submitted to it again.
+     *
+     * @param name    the name of the page, which is used in its URL
+     * @param label   the label of its button, and its title by default
+     * @param handler the handler that decides what the page shows
+     * @return this options instance
+     * @see CrudPage
+     * @since 1.11
+     */
+    public CrudEntityOptions<T> page(String name, String label, CrudPageHandler<T> handler) {
+        return page(new CrudPageEntry<>(name, label, handler, null, false));
+    }
+
+    /**
+     * Adds a page of your own about a single instance of this entity, which
+     * a button on every row opens.
+     * <p>{@link CrudPage#instance()} provides the instance as it's stored:
+     * <pre>.entity(Article.class, e -&gt; e
+     *    .rowPage("history", "History", (c, page) -&gt; page
+     *        .title("History of " + page.instance().getTitle())
+     *        .content(historyHtml(page.instance()))))</pre>
+     *
+     * @param name    the name of the page, which is used in its URL
+     * @param label   the label of its button, and its title by default
+     * @param handler the handler that decides what the page shows
+     * @return this options instance
+     * @see CrudPage
+     * @since 1.11
+     */
+    public CrudEntityOptions<T> rowPage(String name, String label, CrudPageHandler<T> handler) {
+        return page(new CrudPageEntry<>(name, label, handler, null, true));
+    }
+
+    /**
+     * Adds a page of your own about a single instance of this entity, which
+     * a button opens on the rows that the condition accepts.
+     * <p>The page refuses the instances that the condition doesn't accept,
+     * so that typing its URL doesn't reach them either.
+     *
+     * @param name        the name of the page, which is used in its URL
+     * @param label       the label of its button, and its title by default
+     * @param visibleWhen the condition that decides which rows get the page
+     * @param handler     the handler that decides what the page shows
+     * @return this options instance
+     * @see #rowPage(String, String, CrudPageHandler)
+     * @since 1.11
+     */
+    public CrudEntityOptions<T> rowPage(String name, String label, CrudCondition<T> visibleWhen, CrudPageHandler<T> handler) {
+        if (null == visibleWhen) throw new IllegalArgumentException("visibleWhen can't be null.");
+        return page(new CrudPageEntry<>(name, label, handler, visibleWhen, true));
+    }
+
+    private CrudEntityOptions<T> page(CrudPageEntry<T> page) {
+        verifyChangeable();
+        // a page of the entity and a page of a row share their URL, which
+        // the identifier of the row only follows
+        for (var registered : pages_) {
+            if (registered.name().equals(page.name())) {
+                throw new DuplicatePageNameException(page.name());
+            }
+        }
+        pages_.add(page);
+        return this;
+    }
+
+    List<CrudPageEntry<T>> pages() {
+        return Collections.unmodifiableList(pages_);
     }
 
     /**
@@ -627,13 +851,86 @@ public class CrudEntityOptions<T> {
     /**
      * Indicates whether an instance can be deleted.
      *
+     * @param context  the context of the current request
      * @param instance the instance to evaluate
      * @return {@code true} when the instance can be deleted; or
      * <p>{@code false} when it can't
      * @since 1.11
      */
-    public boolean isDeletable(T instance) {
-        return deletable_ == null || deletable_.accepts(instance);
+    public boolean isDeletable(Context context, T instance) {
+        return deletable_ == null || deletable_.accepts(context, instance);
+    }
+
+    /**
+     * Indicates whether an instance can be edited.
+     *
+     * @param context  the context of the current request
+     * @param instance the instance to evaluate
+     * @return {@code true} when the instance can be edited; or
+     * <p>{@code false} when it can't
+     * @since 1.11
+     */
+    public boolean isEditable(Context context, T instance) {
+        return editable_ == null || editable_.accepts(context, instance);
+    }
+
+    /**
+     * Indicates whether instances can be added.
+     *
+     * @return {@code true} when instances can be added; or
+     * <p>{@code false} when they can't
+     * @since 1.11
+     */
+    public boolean isAddable() {
+        return addable_;
+    }
+
+    /**
+     * Indicates whether the instances of an entity that is ordered manually
+     * can be moved.
+     *
+     * @return {@code true} when instances can be moved; or
+     * <p>{@code false} when they can't
+     * @since 1.11
+     */
+    public boolean isMovable() {
+        return movable_;
+    }
+
+    /**
+     * Indicates whether an instance of an entity that is ordered manually
+     * can change places.
+     *
+     * @param context  the context of the current request
+     * @param instance the instance to evaluate
+     * @return {@code true} when the instance can change places; or
+     * <p>{@code false} when it can't
+     * @since 1.11
+     */
+    public boolean isMovable(Context context, T instance) {
+        return movable_ && (movableCondition_ == null || movableCondition_.accepts(context, instance));
+    }
+
+    boolean hasMovableCondition() {
+        return movableCondition_ != null;
+    }
+
+    /**
+     * Retrieves the labels of the values of a property.
+     *
+     * @param property the name of the property
+     * @return the labels, by the value that each of them stands for; or
+     * <p>an empty map when the values of the property have no labels
+     * @see #valueLabels(String, Map)
+     * @since 1.11
+     */
+    public Map<String, String> getValueLabels(String property) {
+        var labels = valueLabels_.get(property);
+        return labels == null ? Map.of() : Collections.unmodifiableMap(labels);
+    }
+
+    Map<String, Map<String, String>> valueLabels() {
+        return valueLabels_;
     }
 
     /**

@@ -17,6 +17,7 @@ import rife.engine.Site;
 import rife.test.MockConversation;
 import rife.test.MockRequest;
 import rifetestmodels.CrudArticle;
+import rifetestmodels.CrudChapter;
 import rifetestmodels.CrudSubscriber;
 import rifetestmodels.CrudNumbered;
 import rifetestmodels.CrudUnlisted;
@@ -84,7 +85,7 @@ public class TestCrudInterface {
         // what didn't happen interrupts, since it has to be acted on
         conversation_.doRequest("/admin/crudArticle/action/publish/" + id, new MockRequest().method(RequestMethod.POST));
         var warned = get("/admin/crudArticle");
-        assertTrue(warned.contains("<p class=\"crud-flash crud-flash-warn\" role=\"alert\">The 'Publish' action doesn't apply to this article.</p>"), warned);
+        assertTrue(warned.contains("<p class=\"crud-flash crud-flash-warn\" role=\"alert\">The 'Publish' action doesn't apply to Article &quot;Draft&quot;.</p>"), warned);
 
         conversation_.doRequest("/admin/crudArticle/edit/9999");
         var missing = get("/admin/crudArticle");
@@ -106,7 +107,7 @@ public class TestCrudInterface {
             conversation_.doRequest("/admin/crudArticle/delete/" + id, new MockRequest().method(RequestMethod.POST));
             assertEquals(1, articles_.count());
             var browse = get("/admin/crudArticle");
-            assertTrue(browse.contains("<p class=\"crud-flash crud-flash-error\" role=\"alert\">This Article can't be deleted, since a constraint in the database doesn't allow it.</p>"), browse);
+            assertTrue(browse.contains("<p class=\"crud-flash crud-flash-error\" role=\"alert\">Article &quot;Referenced&quot; can't be deleted, since a constraint in the database doesn't allow it.</p>"), browse);
         } finally {
             manager.executeUpdate("DROP TABLE CrudReference");
         }
@@ -187,7 +188,7 @@ public class TestCrudInterface {
 
         // the details before a deletion read the same
         var delete = get("/admin/crudArticle/delete/" + featured);
-        assertTrue(delete.contains("<dt class=\"crud-col-featured crud-type-bool\">Featured</dt><dd class=\"crud-col-featured crud-type-bool\">Yes</dd>"), delete);
+        assertTrue(delete.contains("<dt class=\"crud-col-featured crud-type-bool\">Featured</dt><dd class=\"crud-col-featured crud-type-bool\"><span class=\"crud-bool crud-bool-yes\">Yes</span></dd>"), delete);
         assertTrue(delete.contains("<button class=\"crud-button crud-danger crud-confirm\" type=\"submit\">Delete</button>"), delete);
     }
 
@@ -307,6 +308,93 @@ public class TestCrudInterface {
         } finally {
             manager.remove();
         }
+    }
+
+    @Test
+    void testAnAdditionOpensTheListWhereItsRowIs() {
+        // three rows to a page, so a fifth one is on the second page
+        for (var i = 0; i < 4; i++) {
+            addArticle("Article " + i, "draft", false, i);
+            var subscriber = new rifetestmodels.CrudSubscriber();
+            subscriber.setEmail("reader" + i + "@example.com");
+            subscribers_.save(subscriber);
+        }
+
+        var article = conversation_.doRequest("/admin/crudArticle/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Added")
+            .parameter("status", "draft"));
+        var article_id = articles_.restoreFirst(articles_.getRestoreQuery().where("title", "=", "Added")).getId();
+        assertTrue(article.getHeader("Location").endsWith("/admin/crudArticle?crudOffset=3#crud-row-" + article_id), article.getHeader("Location"));
+
+        var subscriber = conversation_.doRequest("/admin/subscribers/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("email", "added@example.com"));
+        var subscriber_id = subscribers_.restoreFirst(subscribers_.getRestoreQuery().where("email", "=", "added@example.com")).getId();
+        assertTrue(subscriber.getHeader("Location").endsWith("/admin/subscribers?crudOffset=3#crud-row-" + subscriber_id), subscriber.getHeader("Location"));
+
+        // and the page it names is the one that shows it
+        var browse = get("/admin/crudArticle?crudOffset=3");
+        assertTrue(browse.contains("id=\"crud-row-" + article_id + "\""), browse);
+    }
+
+    @Test
+    void testAnAdditionToAListOpensThePageOfThatList() {
+        var manager = GenericQueryManagerFactory.instance(datasource_, CrudChapter.class);
+        try {
+            manager.remove();
+        } catch (Exception e) {
+            // nothing to remove
+        }
+        manager.install();
+        try {
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    group("/admin", new CrudAdmin(datasource_).entity(CrudChapter.class, e -> e.pageSize(3)));
+                }
+            });
+            // book 1 holds two chapters and book 2 four, shown book by book
+            for (var book = 1; book <= 2; book++) {
+                for (var i = 0; i < book * 2; i++) {
+                    var chapter = new CrudChapter();
+                    chapter.setBookId(book);
+                    chapter.setTitle("Book " + book + " chapter " + i);
+                    chapter.setPosition(i);
+                    manager.save(chapter);
+                }
+            }
+
+            // the third chapter of book 1 is the third row of all of them
+            var first = conversation.doRequest("/admin/crudChapter/add", new MockRequest()
+                .method(RequestMethod.POST)
+                .parameter("bookId", "1")
+                .parameter("title", "Book 1 added"));
+            var first_id = manager.restoreFirst(manager.getRestoreQuery().where("title", "=", "Book 1 added")).getId();
+            assertTrue(first.getHeader("Location").endsWith("/admin/crudChapter#crud-row-" + first_id), first.getHeader("Location"));
+
+            // while the fifth chapter of book 2 comes after all of book 1
+            var second = conversation.doRequest("/admin/crudChapter/add", new MockRequest()
+                .method(RequestMethod.POST)
+                .parameter("bookId", "2")
+                .parameter("title", "Book 2 added"));
+            var second_id = manager.restoreFirst(manager.getRestoreQuery().where("title", "=", "Book 2 added")).getId();
+            assertTrue(second.getHeader("Location").endsWith("/admin/crudChapter?crudOffset=6#crud-row-" + second_id), second.getHeader("Location"));
+            assertTrue(conversation.doRequest("/admin/crudChapter?crudOffset=6").getText().contains("id=\"crud-row-" + second_id + "\""));
+        } finally {
+            manager.remove();
+        }
+    }
+
+    @Test
+    void testARefusalNamesWhatIsRefused() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.role("editors")));
+            }
+        });
+        var refused = conversation.doRequest("/admin/crudArticle");
+        assertEquals(403, refused.getStatus());
+        assertTrue(refused.getText().contains("You don't have access to the CrudArticles."), refused.getText());
     }
 
     @Test

@@ -27,16 +27,26 @@ public class CrudDashboard extends CrudElement<Object> {
         var t = page(c);
         pageTitle(t, "Overview");
 
+        var visible = false;
         for (var entity : admin_.getEntities()) {
             if (!isVisible(c, entity)) {
                 continue;
             }
+            visible = true;
             t.setValueEncoded("crud:cardLabel", entity.getLabelPlural());
             t.setValueEncoded("crud:cardUrl", c.urlFor(admin_.routes(entity).browse));
             t.setValue("crud:cardCount", entity.createManager(admin_.datasource()).count());
             t.appendBlock("crud:cards", "crud:card");
         }
 
+        if (visible) {
+            t.setBlock("crud:cardList", "crud:cardList:present");
+        } else if (admin_.getEntities().isEmpty()) {
+            // an administration of pages alone has no entities to explain
+            t.blankValue("crud:cardList");
+        } else {
+            t.setBlock("crud:cardList", "crud:cardList:empty");
+        }
         t.setBlock(CONTENT_VALUE, "crud:dashboard");
         c.print(t);
     }

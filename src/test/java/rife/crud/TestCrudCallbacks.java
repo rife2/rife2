@@ -34,6 +34,7 @@ public class TestCrudCallbacks {
         CrudRetargeting.scopeTo = -1;
         CrudRetargeting.retargetAfterStoring = -1;
         CrudRetargeting.scopeAfterStoring = -1;
+        CrudRetargeting.refuseUpdate = false;
 
         manager_ = GenericQueryManagerFactory.instance(datasource_, CrudRetargeting.class);
         var admin = new CrudAdmin(datasource_).entity(CrudRetargeting.class);
@@ -57,6 +58,7 @@ public class TestCrudCallbacks {
         CrudRetargeting.scopeTo = -1;
         CrudRetargeting.retargetAfterStoring = -1;
         CrudRetargeting.scopeAfterStoring = -1;
+        CrudRetargeting.refuseUpdate = false;
         try {
             new CrudAdmin(datasource_).entity(CrudRetargeting.class).remove();
         } catch (Exception e) {
@@ -215,5 +217,17 @@ public class TestCrudCallbacks {
         // the row keeps the list that the database holds
         assertEquals(1, manager_.restore(first).getSection());
         assertEquals(0, manager_.restore(first).getOrdinal());
+    }
+
+    @Test
+    void testAnEditThatACallbackRefusesIsNamedByWhatIsStored() {
+        var first = add("First", 1, 0);
+        CrudRetargeting.refuseUpdate = true;
+        var response = conversation_.doRequest("/admin/crudRetargeting/edit/" + first, new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Edited"));
+        var list = conversation_.doRequest(response.getHeader("Location").replaceFirst("#.*$", "")).getText();
+        assertTrue(list.contains("CrudRetargeting &quot;First&quot; hasn't been updated."), list);
+        assertEquals("First", manager_.restore(first).getTitle());
     }
 }

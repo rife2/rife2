@@ -6,7 +6,9 @@ package rife.crud;
 
 /**
  * The method of a {@code CrudColumnRenderer} will be executed for every cell
- * of its column, to decide what the browse table shows there.
+ * of its column, to decide what the browse table shows there. The same
+ * value shows the same way in the details on the pages that ask before a
+ * deletion or an action, and above the edit form.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#column(String, CrudColumnRenderer)

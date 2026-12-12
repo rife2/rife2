@@ -68,6 +68,7 @@
 .crud-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--crud-gap); margin-bottom: .5rem; }
 .crud-toolbar h1 { margin: 0; }
 .crud-toolbar > .crud-button { margin-inline-start: auto; }
+.crud-toolbar > .crud-button ~ .crud-button { margin-inline-start: 0; }
 .crud-summary { margin: 0 0 .75rem; color: var(--crud-muted); font-size: .9rem; }
 .crud-summary a { color: var(--crud-accent); margin-inline-start: .4rem; }
 .crud-search { display: flex; gap: .4rem; }
@@ -177,5 +178,6 @@ a.crud-page:hover, a.crud-page:focus-visible { border-color: var(--crud-accent);
   }
   .crud-table .crud-type-number { text-align: start; }
   .crud-actions > *, .crud-move > * { margin-inline-end: 0; }
+  .crud-move button { font-size: 1rem; min-width: 2.75rem; min-height: 2.75rem; border: 1px solid var(--crud-border); border-radius: var(--crud-radius); }
 }
 }

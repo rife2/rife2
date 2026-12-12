@@ -12,19 +12,15 @@ import rife.tools.ClassUtils;
 import rife.tools.Convert;
 import rife.tools.exceptions.ConversionException;
 import rife.tools.exceptions.BeanUtilsException;
-import rife.validation.ConstrainedProperty;
-import rife.validation.Validated;
-import rife.validation.ValidationError;
+import rife.validation.*;
 
+import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Generates the form fields of an entity from the constraints of its
@@ -126,8 +122,15 @@ class CrudFormBuilder {
         }
         if (errors != null) {
             var properties = adding_ ? entity_.getAddableProperties() : entity_.getEditableProperties();
-            for (var error : errors) {
-                fields_.setValueEncoded("crud:message", message(error));
+            var reported = new HashSet<String>();
+            for (var error : inFormOrder(errors)) {
+                // a uniqueness of several properties together is one
+                // problem, which every one of them reports
+                var group = uniqueGroup(instance, error);
+                if (group != null && !reported.add(String.join(",", group))) {
+                    continue;
+                }
+                fields_.setValueEncoded("crud:message", message(instance, error));
                 // an error about a field leads to it, the others can only be
                 // read
                 var property = entity_.propertyOfSubject(error.getSubject());
@@ -144,6 +147,41 @@ class CrudFormBuilder {
         return result;
     }
 
+    // the summary follows the fields down the form, and what isn't about a
+    // field comes after them
+    private List<ValidationError> inFormOrder(Collection<ValidationError> errors) {
+        var order = formOrder();
+        var result = new ArrayList<>(errors);
+        result.sort(Comparator.comparingInt(error -> {
+            var index = order.indexOf(entity_.propertyOfSubject(error.getSubject()));
+            return index < 0 ? Integer.MAX_VALUE : index;
+        }));
+        return result;
+    }
+
+    private List<String> formOrder() {
+        var properties = adding_ ? entity_.getAddableProperties() : entity_.getEditableProperties();
+        var sections = entity_.getOptions().getSections();
+        var sectioned = new HashSet<String>();
+        for (var section : sections.values()) {
+            sectioned.addAll(section);
+        }
+        var result = new ArrayList<String>();
+        for (var property : properties) {
+            if (!sectioned.contains(property)) {
+                result.add(property);
+            }
+        }
+        for (var section : sections.values()) {
+            for (var property : section) {
+                if (properties.contains(property)) {
+                    result.add(property);
+                }
+            }
+        }
+        return result;
+    }
+
     // an error names its subject, which is the name of a property unless
     // the constraints gave it one of its own, so the subjects are translated
     // back before a field is looked up by them
@@ -157,17 +195,224 @@ class CrudFormBuilder {
         return result;
     }
 
-    private String message(ValidationError error) {
-        var subject = label(entity_.propertyOfSubject(error.getSubject()));
+    // a message says what the value has to be, which the constraints of
+    // its property describe, rather than only that it's wrong
+    private String message(Object instance, ValidationError error) {
+        var property = entity_.propertyOfSubject(error.getSubject());
+        var subject = label(property);
+        var constraint = entity_.getConstraint(property);
+        // a rule of the bean can report under a subject that no property
+        // answers to, like one that compares two of them
+        Class<?> type;
+        try {
+            type = propertyType(property);
+        } catch (PropertyAccessException | IllegalArgumentException e) {
+            type = null;
+        }
         return switch (error.getIdentifier()) {
             case ValidationError.IDENTIFIER_MANDATORY -> subject + " is required.";
-            case ValidationError.IDENTIFIER_UNIQUENESS -> subject + " is already taken.";
-            case ValidationError.IDENTIFIER_WRONG_LENGTH -> subject + " has the wrong length.";
+            case ValidationError.IDENTIFIER_UNIQUENESS -> {
+                var group = uniqueGroup(instance, error);
+                if (null == group) {
+                    yield subject + " is already taken.";
+                }
+                var labels = new ArrayList<String>();
+                for (var member : group) {
+                    labels.add(label(member));
+                }
+                yield String.join(", ", labels.subList(0, labels.size() - 1)) + " and " + labels.get(labels.size() - 1) + " are already taken together.";
+            }
+            case ValidationError.IDENTIFIER_WRONG_LENGTH -> lengthMessage(subject, constraint, type);
             case ValidationError.IDENTIFIER_WRONG_FORMAT -> subject + " has the wrong format.";
-            case ValidationError.IDENTIFIER_INVALID -> subject + " isn't valid.";
-            case ValidationError.IDENTIFIER_NOT_NUMERIC -> subject + " has to be a number.";
+            case ValidationError.IDENTIFIER_INVALID -> invalidMessage(instance, property, subject, constraint, type, error);
+            case ValidationError.IDENTIFIER_NOT_NUMERIC -> subject + " has to be " + kindOf(type, constraint) + ".";
+            case ValidationError.IDENTIFIER_DIFFERENT -> constraint != null && constraint.isSameAs() ?
+                subject + " has to be the same as " + label(constraint.getSameAs()) + "." :
+                subject + " isn't accepted.";
             default -> subject + " isn't accepted.";
         };
+    }
+
+    // the properties that are only unique together and that are all
+    // reported as taken, when this error is one of them
+    private String[] uniqueGroup(Object instance, ValidationError error) {
+        if (!ValidationError.IDENTIFIER_UNIQUENESS.equals(error.getIdentifier()) ||
+            !(instance instanceof Constrained constrained) ||
+            !(instance instanceof Validated validated)) {
+            return null;
+        }
+        var bean = constrained.getConstrainedBean();
+        if (null == bean || !bean.hasUniques()) {
+            return null;
+        }
+        var property = entity_.propertyOfSubject(error.getSubject());
+        for (var group : bean.getUniques()) {
+            if (group.length < 2 || !Arrays.asList(group).contains(property)) {
+                continue;
+            }
+            var all = true;
+            for (var member : group) {
+                var taken = false;
+                for (var other : validated.getValidationErrors()) {
+                    if (ValidationError.IDENTIFIER_UNIQUENESS.equals(other.getIdentifier()) &&
+                        member.equals(entity_.propertyOfSubject(other.getSubject()))) {
+                        taken = true;
+                        break;
+                    }
+                }
+                if (!taken) {
+                    all = false;
+                    break;
+                }
+            }
+            if (all) {
+                return group;
+            }
+        }
+        return null;
+    }
+
+    private static String kindOf(Class<?> type, ConstrainedProperty constraint) {
+        // a format can keep only the date or only the time of a type that
+        // holds both
+        var kind = formatKind(constraint);
+        if ((type != null && LocalDate.class == type) || "date".equals(kind)) {
+            return "a date";
+        }
+        if ((type != null && LocalTime.class == type) || "time".equals(kind)) {
+            return "a time";
+        }
+        if (isDateType(type)) {
+            return "a date and time";
+        }
+        return "a number";
+    }
+
+    private static String formatKind(ConstrainedProperty constraint) {
+        if (null == constraint || !constraint.isFormatted() ||
+            !(constraint.getFormat() instanceof SimpleDateFormat format)) {
+            return null;
+        }
+        // the letters of a pattern, without the text that it quotes
+        var letters = format.toPattern().replaceAll("'[^']*'", "");
+        var time = letters.matches(".*[HhKkmsSa].*");
+        var date = letters.matches(".*[yYuMLdDEFwWG].*");
+        if (date && !time) {
+            return "date";
+        }
+        if (time && !date) {
+            return "time";
+        }
+        return null;
+    }
+
+    private static String characters(int count) {
+        return count + (count == 1 ? " character" : " characters");
+    }
+
+    private static String digits(int count) {
+        return count + (count == 1 ? " digit" : " digits");
+    }
+
+    private static String lengthMessage(String subject, ConstrainedProperty constraint, Class<?> type) {
+        if (null == constraint) {
+            return subject + " has the wrong length.";
+        }
+        var min = constraint.getMinLength();
+        var max = constraint.getMaxLength();
+        if (type != null && Number.class.isAssignableFrom(wrap(type))) {
+            var scale = constraint.getScale();
+            if (max >= 0 && scale > 0 && min <= 0) {
+                return subject + " can have at most " + digits(Math.max(0, max - scale)) + " before the decimal point and " + digits(scale) + " after it.";
+            }
+            if (min > 0 && max >= 0) {
+                return subject + " has to have between " + min + " and " + digits(max) + ".";
+            }
+            if (max >= 0) {
+                return subject + " can have at most " + digits(max) + ".";
+            }
+            return subject + " needs at least " + digits(min) + ".";
+        }
+        if (min > 0 && max >= 0) {
+            return subject + " has to be between " + min + " and " + characters(max) + " long.";
+        }
+        if (max >= 0) {
+            return subject + " can be at most " + characters(max) + " long.";
+        }
+        return subject + " has to be at least " + characters(min) + " long.";
+    }
+
+    // the error doesn't say which rule refused the value, so the rules that
+    // report it this way are tried again in the order that the validation
+    // runs them, and the first one that refuses it is the one to explain
+    private String invalidMessage(Object instance, String property, String subject, ConstrainedProperty constraint, Class<?> type, ValidationError error) {
+        if (constraint != null && error.getErroneousValue() == null) {
+            if (constraint.isNotEqual() && refuses(instance, new ValidationRuleNotEqual(property, constraint.getNotEqual()))) {
+                return subject + " can't be " + written(constraint, constraint.getNotEqual()) + ".";
+            }
+            if (constraint.isEmail() && refuses(instance, new ValidationRuleEmail(property))) {
+                return subject + " has to be an email address.";
+            }
+            if (constraint.isUrl() && refuses(instance, new ValidationRuleUrl(property))) {
+                return subject + " has to be a web address.";
+            }
+            if (constraint.matchesRegexp() && refuses(instance, new ValidationRuleRegexp(property, constraint.getRegexp()))) {
+                return subject + " isn't written the way it has to be.";
+            }
+            if (constraint.isLimitedDate() && refuses(instance, new ValidationRuleLimitedDate(property, constraint.getMinDate(), constraint.getMaxDate()))) {
+                return bounded(subject, constraint, constraint.getMinDate(), constraint.getMaxDate(), "on or after", "on or before");
+            }
+            if (constraint.isInList() && refuses(instance, new ValidationRuleInList(property, constraint.getInList()))) {
+                return subject + " has to be one of " + choices(property, constraint, type) + ".";
+            }
+            if (constraint.isRange() && refuses(instance, new ValidationRuleRange(property, constraint.getRangeBegin(), constraint.getRangeEnd()))) {
+                return bounded(subject, constraint, constraint.getRangeBegin(), constraint.getRangeEnd(), "at least", "at most");
+            }
+        }
+        // the query manager checks that a reference leads to a row
+        if (constraint != null && constraint.hasManyToOne()) {
+            return "There's no " + subject + " with that " + (type != null && Number.class.isAssignableFrom(wrap(type)) ? "number." : "value.");
+        }
+        // what couldn't be converted at all is explained by what its type
+        // holds
+        if (type != null && type.isEnum()) {
+            return subject + " has to be one of " + choices(property, constraint, type) + ".";
+        }
+        if (isDateType(type)) {
+            return subject + " has to be " + kindOf(type, constraint) + ".";
+        }
+        return subject + " isn't valid.";
+    }
+
+    private static boolean refuses(Object instance, PropertyValidationRule rule) {
+        rule.setBean(instance);
+        return !rule.validate();
+    }
+
+    private static String bounded(String subject, ConstrainedProperty constraint, Object begin, Object end, String atLeast, String atMost) {
+        if (begin != null && end != null) {
+            return subject + " has to be between " + written(constraint, begin) + " and " + written(constraint, end) + ".";
+        }
+        if (begin != null) {
+            return subject + " has to be " + atLeast + " " + written(constraint, begin) + ".";
+        }
+        return subject + " has to be " + atMost + " " + written(constraint, end) + ".";
+    }
+
+    private static String written(ConstrainedProperty constraint, Object value) {
+        return BeanUtils.formatPropertyValue(value, constraint);
+    }
+
+    private String choices(String property, ConstrainedProperty constraint, Class<?> type) {
+        var options = constraint != null && constraint.isInList() ? constraint.getInList() : ClassUtils.getEnumClassValues(type);
+        var result = new ArrayList<String>();
+        for (var option : options) {
+            if (option != null) {
+                var label = optionLabel(property, type, option);
+                result.add(label != null ? label : writtenOption(constraint, type, option));
+            }
+        }
+        return String.join(", ", result);
     }
 
     private String field(Object instance, String property, ValidationError error) {
@@ -201,7 +446,7 @@ class CrudFormBuilder {
 
         if (error != null) {
             fields_.setBlock("crud:invalid", "invalid");
-            fields_.setValueEncoded("crud:message", message(error));
+            fields_.setValueEncoded("crud:message", message(instance, error));
             fields_.setBlock("crud:error", "error");
         } else {
             fields_.blankValue("crud:invalid");
@@ -245,11 +490,11 @@ class CrudFormBuilder {
         fields_.blankValue("crud:fieldKind");
 
         if (constraint != null && constraint.isInList()) {
-            fields_.setValue("crud:control", select(constraint, type, value, constraint.getInList()));
+            fields_.setValue("crud:control", select(property, constraint, type, value, constraint.getInList()));
         } else if (type != null && type.isEnum()) {
             // an enum property can only hold its own constants, so they're
             // offered instead of being typed out
-            fields_.setValue("crud:control", select(constraint, type, value, ClassUtils.getEnumClassValues(type)));
+            fields_.setValue("crud:control", select(property, constraint, type, value, ClassUtils.getEnumClassValues(type)));
         } else if (boolean.class == type || (Boolean.class == type && constraint != null && constraint.isNotNull())) {
             fields_.setValue("crud:control", checkbox(value));
             fields_.setBlock("crud:fieldKind", "fieldKind:check");
@@ -279,7 +524,10 @@ class CrudFormBuilder {
         Integer maxlength = null;
         if (char.class == type || Character.class == type) {
             maxlength = 1;
-        } else if (constraint != null && constraint.hasMaxLength()) {
+        } else if (constraint != null && constraint.hasMaxLength() &&
+                   !(type != null && Number.class.isAssignableFrom(wrap(type)))) {
+            // the length of a number is its digits, which the sign and the
+            // decimal point aren't
             maxlength = constraint.getMaxLength();
         }
         if (maxlength != null) {
@@ -292,7 +540,7 @@ class CrudFormBuilder {
         return result.toString();
     }
 
-    private String select(ConstrainedProperty constraint, Class<?> type, String value, String[] options) {
+    private String select(String property, ConstrainedProperty constraint, Class<?> type, String value, String[] options) {
         fields_.blankValue("crud:options");
         var mandatory = constraint != null && constraint.isNotNull();
         var empty = false;
@@ -316,11 +564,28 @@ class CrudFormBuilder {
             // are read from their own literal
             var written = writtenOption(constraint, type, option);
             var submitted = BeanUtils.parsesWithFormat(type) ? written : option;
+            var label = optionLabel(property, type, option);
             fields_.setValueEncoded("crud:optionValue", submitted);
-            fields_.setValueEncoded("crud:optionLabel", written);
+            fields_.setValueEncoded("crud:optionLabel", label != null ? label : written);
             fields_.appendBlock("crud:options", submitted.equals(value) ? "option:selected" : "option");
         }
         return fields_.getBlock("select");
+    }
+
+    // an enum offers the text of its constants, while its labels go by
+    // their names
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private String optionLabel(String property, Class<?> type, String option) {
+        Object value = option;
+        if (type != null && type.isEnum()) {
+            for (var constant : type.getEnumConstants()) {
+                if (constant.toString().equals(option)) {
+                    value = constant;
+                    break;
+                }
+            }
+        }
+        return ((CrudEntity) entity_).valueLabel(property, value);
     }
 
     // generates the control of a boolean that can also hold nothing
@@ -380,15 +645,45 @@ class CrudFormBuilder {
     private String input(ConstrainedProperty constraint, Class<?> type, String value) {
         var attributes = attributes(constraint, type);
         var input_type = inputType(constraint, type);
-        // a number input only accepts whole numbers unless it's told which
-        // steps it takes
-        if ("number".equals(input_type) && isFractional(type)) {
-            attributes += fields_.getBlock("attribute:step");
+        if ("number".equals(input_type)) {
+            attributes += numberAttributes(constraint, type);
         }
         fields_.setValue("crud:attributes", attributes);
         fields_.setValueEncoded("crud:value", value);
         fields_.setValue("crud:type", input_type);
         return fields_.getBlock("input");
+    }
+
+    // the browser is told the range and the steps of a number, so that it
+    // refuses what the validation would refuse
+    private String numberAttributes(ConstrainedProperty constraint, Class<?> type) {
+        var result = new StringBuilder();
+        if (constraint != null && constraint.isRange()) {
+            if (constraint.getRangeBegin() instanceof Number begin) {
+                fields_.setValue("crud:min", plain(begin));
+                result.append(fields_.getBlock("attribute:min"));
+            }
+            if (constraint.getRangeEnd() instanceof Number end) {
+                fields_.setValue("crud:max", plain(end));
+                result.append(fields_.getBlock("attribute:max"));
+            }
+        }
+        // a number input only accepts whole numbers unless it's told which
+        // steps it takes
+        if (isFractional(type)) {
+            var scale = constraint == null ? -1 : constraint.getScale();
+            fields_.setValue("crud:step", scale >= 0 ? BigDecimal.ONE.movePointLeft(scale).toPlainString() : "any");
+            result.append(fields_.getBlock("attribute:step"));
+        }
+        return result.toString();
+    }
+
+    private static String plain(Number number) {
+        try {
+            return new BigDecimal(number.toString()).stripTrailingZeros().toPlainString();
+        } catch (NumberFormatException e) {
+            return number.toString();
+        }
     }
 
     private String inputType(ConstrainedProperty constraint, Class<?> type) {

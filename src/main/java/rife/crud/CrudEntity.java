@@ -273,6 +273,23 @@ public class CrudEntity<T> {
                 throw new UnlistedColumnException(beanClass, column);
             }
         }
+        // a label for a value that the property can't hold would never show
+        for (var entry : options_.valueLabels().entrySet()) {
+            var property = entry.getKey();
+            if (!properties.contains(property)) {
+                throw new UnknownPropertyException(beanClass, property, "value labels");
+            }
+            var values = fixedValues(property);
+            if (null == values) {
+                throw new InvalidValueLabelsException(beanClass, property, null);
+            }
+            for (var value : entry.getValue().keySet()) {
+                if (!values.contains(value)) {
+                    throw new InvalidValueLabelsException(beanClass, property, value);
+                }
+            }
+        }
+
         // the instance that the constraints were read from is the pristine
         // one, since nothing was stored on it and it isn't kept afterwards
         verifyAddable(beanClass, properties, instance);
@@ -452,6 +469,9 @@ public class CrudEntity<T> {
         if (Collection.class.isAssignableFrom(type) || Map.class.isAssignableFrom(type) || type.isArray()) {
             return "a property that holds several values needs a control that enters them";
         }
+        if (constraint != null && constraint.hasManyToOne() && !INTEGRAL_TYPES.contains(type)) {
+            return "a relationship that holds the other instance itself needs a control that picks one";
+        }
 
         return null;
     }
@@ -468,6 +488,11 @@ public class CrudEntity<T> {
                 identifier_subject.equals(subjectOfProperty(property))) {
                 throw new DuplicateSubjectException(beanClass, identifier_subject, identifier_, property);
             }
+        }
+
+        // an entity that nothing is added to has nothing to provide
+        if (!options_.isAddable()) {
+            return;
         }
 
         // the validation of an addition runs the callbacks of the bean
@@ -1066,7 +1091,47 @@ public class CrudEntity<T> {
     // the value of a property the way a page shows it, where a boolean reads
     // as an answer instead of as the literal that stores it
     String displayedValue(T instance, String property) {
+        var label = valueLabel(property, rawValue(instance, property));
+        if (label != null) {
+            return label;
+        }
         return displayedAnswer(property, formattedValue(instance, property));
+    }
+
+    // the label of a value goes by the value itself, since its format, its
+    // input form and the text of an enum constant can all read differently
+    String valueLabel(String property, Object value) {
+        var labels = options_.getValueLabels(property);
+        if (labels.isEmpty() || null == value) {
+            return null;
+        }
+        return labels.get(value instanceof Enum<?> constant ? constant.name() : String.valueOf(value));
+    }
+
+    Object rawValue(T instance, String property) {
+        try {
+            return BeanUtils.getPropertyValue(instance, property);
+        } catch (BeanUtilsException e) {
+            throw new PropertyAccessException(beanClass_, property, e);
+        }
+    }
+
+    // the values that a property is able to hold, as a submission writes
+    // them, or null when they aren't fixed
+    List<String> fixedValues(String property) {
+        var constraint = constraints_.get(property);
+        if (constraint != null && constraint.getInList() != null) {
+            return List.of(constraint.getInList());
+        }
+        var type = propertyType(beanClass_, property);
+        if (type != null && type.isEnum()) {
+            var values = new ArrayList<String>();
+            for (var constant : type.getEnumConstants()) {
+                values.add(((Enum<?>) constant).name());
+            }
+            return values;
+        }
+        return null;
     }
 
     String displayedAnswer(String property, String value) {
@@ -1079,6 +1144,21 @@ public class CrudEntity<T> {
             }
         }
         return value;
+    }
+
+    // a column that an update writes and that a statement can write onto
+    // itself, which the identifier isn't on every database, or null when
+    // the row holds nothing else
+    String lockColumn() {
+        for (var property : editable_) {
+            if (isSaved(property) && !property.equals(identifier_)) {
+                return getColumnName(property);
+            }
+        }
+        for (var property : uneditedSaved_) {
+            return getColumnName(property);
+        }
+        return null;
     }
 
     // the saved properties that the edit form doesn't enter, which an

@@ -30,12 +30,12 @@ public class CrudAdminSite extends Site {
             .entity(CrudArticle.class, e -> e
                 .label("Article")
                 .pageSize(3)
-                .deletable(article -> !"published".equals(article.getStatus()))
+                .deletable((c, article) -> !"published".equals(article.getStatus()))
                 .action("publish", "Publish", (c, article) -> {
                     article.setStatus("published");
                     GenericQueryManagerFactory.instance(datasource_, CrudArticle.class).save(article);
                     return "The article has been published.";
-                }, a -> a.visibleWhen(article -> !"published".equals(article.getStatus())))
+                }, a -> a.visibleWhen((c, article) -> !"published".equals(article.getStatus())))
                 .action("archive", "Archive", (c, article) -> {
                     article.setStatus("archived");
                     GenericQueryManagerFactory.instance(datasource_, CrudArticle.class).save(article);

@@ -17,6 +17,7 @@ public class CrudRetargeting extends MetaData implements Callbacks<CrudRetargeti
     public static int scopeTo = -1;
     public static int retargetAfterStoring = -1;
     public static int scopeAfterStoring = -1;
+    public static boolean refuseUpdate = false;
 
     private int id_ = -1;
     private String title_ = null;
@@ -53,7 +54,7 @@ public class CrudRetargeting extends MetaData implements Callbacks<CrudRetargeti
     public boolean beforeInsert(CrudRetargeting object) { return true; }
     public boolean beforeDelete(int objectId) { return true; }
     public boolean beforeSave(CrudRetargeting object) { return true; }
-    public boolean beforeUpdate(CrudRetargeting object) { return true; }
+    public boolean beforeUpdate(CrudRetargeting object) { return !refuseUpdate; }
     public boolean afterValidate(CrudRetargeting object) { return true; }
     public boolean afterInsert(CrudRetargeting object, boolean success) {
         if (retargetAfterStoring >= 0) {

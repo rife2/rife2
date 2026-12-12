@@ -8,6 +8,8 @@ import rife.crud.exceptions.*;
 import rife.database.Datasource;
 import rife.database.exceptions.DatabaseException;
 import rife.database.querymanagers.generic.GenericQueryManager;
+import rife.engine.Context;
+import rife.engine.elements.CsrfProtected;
 import rife.engine.PathInfoHandling;
 import rife.engine.Route;
 import rife.engine.Router;
@@ -16,6 +18,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.logging.Logger;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -145,14 +148,16 @@ import java.util.Map;
 public class CrudAdmin extends Router {
     private final Datasource datasource_;
     private final List<CrudEntity<?>> entities_ = new ArrayList<>();
-    private final Map<String, String> links_ = new LinkedHashMap<>();
+    private final Map<String, java.util.function.Function<Context, String>> links_ = new LinkedHashMap<>();
+    private final List<CrudPageEntry<Void>> pages_ = new ArrayList<>();
+    private final Map<String, Route> pageRoutes_ = new LinkedHashMap<>();
     private final Map<String, CrudRoutes> routes_ = new LinkedHashMap<>();
     private String title_ = "Administration";
     private String environment_ = null;
     private volatile Boolean transactional_ = null;
     private Route dashboardRoute_ = null;
     private Route styleRoute_ = null;
-    private final List<String> head_ = new ArrayList<>();
+    private final List<java.util.function.Function<Context, String>> head_ = new ArrayList<>();
     private boolean setup_ = false;
 
     /**
@@ -258,6 +263,11 @@ public class CrudAdmin extends Router {
                 throw new DuplicateSlugException(entity.getSlug(), beanClass, registered.getBeanClass());
             }
         }
+        for (var page : pages_) {
+            if (page.name().equals(entity.getSlug())) {
+                throw new DuplicatePageNameException(page.name());
+            }
+        }
 
         // the configuration is only frozen once it has actually been
         // accepted, so that a registration that was refused leaves what it
@@ -293,8 +303,73 @@ public class CrudAdmin extends Router {
         if (null == url) throw new IllegalArgumentException("url can't be null.");
         if (url.isBlank()) throw new IllegalArgumentException("url can't be blank.");
 
-        links_.put(label, url);
+        links_.put(label, c -> url);
         return this;
+    }
+
+    /**
+     * Adds a link to a route of your site to the navigation of this
+     * administration.
+     * <p>The URL is built for every request, so it follows the context path
+     * that the site is deployed under.
+     *
+     * @param label the label of the link
+     * @param route the route that the link points to
+     * @return this administration instance
+     * @since 1.11
+     */
+    public CrudAdmin link(String label, Route route) {
+        verifyChangeable();
+        if (null == label) throw new IllegalArgumentException("label can't be null.");
+        if (label.isBlank()) throw new IllegalArgumentException("label can't be blank.");
+        if (null == route) throw new IllegalArgumentException("route can't be null.");
+
+        links_.put(label, c -> c.urlFor(route).toString());
+        return this;
+    }
+
+    /**
+     * Adds a page of your own to this administration, which its menu
+     * links to after the entities.
+     * <p>The page is shown inside the administration, so the handler only
+     * decides its title and its content:
+     * <pre>new CrudAdmin(datasource)
+     *    .page("reports", "Reports", (c, page) -&gt; page.content(reportsHtml()))</pre>
+     * <p>It answers both {@code GET} and {@code POST}, so it can show a form
+     * of its own that is submitted to it again. It isn't restricted to a
+     * role, so a page that only some users may see checks that itself.
+     *
+     * @param name    the name of the page, which is its URL below the
+     *                administration and can't be the slug of an entity
+     * @param label   the label of its menu entry, and its title by default
+     * @param handler the handler that decides what the page shows
+     * @return this administration instance
+     * @see CrudPage
+     * @since 1.11
+     */
+    public CrudAdmin page(String name, String label, CrudPageHandler<Void> handler) {
+        verifyChangeable();
+        var page = new CrudPageEntry<>(name, label, handler, null, false);
+        for (var registered : pages_) {
+            if (registered.name().equals(name)) {
+                throw new DuplicatePageNameException(name);
+            }
+        }
+        for (var entity : entities_) {
+            if (entity.getSlug().equals(name)) {
+                throw new DuplicatePageNameException(name);
+            }
+        }
+        pages_.add(page);
+        return this;
+    }
+
+    List<CrudPageEntry<Void>> pages() {
+        return pages_;
+    }
+
+    Route pageRoute(String name) {
+        return pageRoutes_.get(name);
     }
 
     /**
@@ -457,6 +532,13 @@ public class CrudAdmin extends Router {
 
     public void setup() {
         setup_ = true;
+        // every operation is a form that changes something, which another
+        // site can submit in the name of somebody who is logged in
+        if (!isPrecededBy(CsrfProtected.class)) {
+            Logger.getLogger("rife.crud").warning("The administration isn't preceded by a CsrfProtected element, " +
+                "so another site can submit its forms in the name of a user who is logged in. " +
+                "Add before(new CsrfProtected()) to the router that it's grouped in, or ignore this when it's protected another way.");
+        }
         var styles = styles();
         // the styles aren't restricted to the role that the operations are,
         // so that a page which says something isn't yours to see still looks
@@ -477,6 +559,9 @@ public class CrudAdmin extends Router {
         for (var entity : entities_) {
             routes_.put(entity.getSlug(), setupEntity(entity));
         }
+        for (var page : pages_) {
+            pageRoutes_.put(page.name(), route("/" + page.name(), new CrudCustomPage<>(this, null, page)));
+        }
     }
 
     private <T> CrudRoutes setupEntity(CrudEntity<T> entity) {
@@ -496,6 +581,12 @@ public class CrudAdmin extends Router {
         for (var action : entity.getOptions().getActions()) {
             routes.actions.put(action.getName(),
                 route("/" + slug + "/action/" + action.getName(), identifier, new CrudPerform<>(this, entity, action)));
+        }
+        for (var page : entity.getOptions().pages()) {
+            var element = new CrudCustomPage<>(this, entity, page);
+            routes.pages.put(page.name(), page.row() ?
+                route("/" + slug + "/page/" + page.name(), identifier, element) :
+                route("/" + slug + "/page/" + page.name(), element));
         }
         return routes;
     }
@@ -520,12 +611,46 @@ public class CrudAdmin extends Router {
 
         verifyChangeable();
 
+        head_.add(c -> content);
+        return this;
+    }
+
+    /**
+     * Adds content to the head of every page of this administration, written
+     * for each request.
+     * <p>The content can then use the context of the request, for instance to
+     * build the URL of a stylesheet that a route of your own serves, which
+     * keeps working under any context path:
+     * <pre>.head(c -&gt; "&lt;link rel=\"stylesheet\" href=\"" + c.urlFor(adminStyles) + "\"&gt;")</pre>
+     * <p>The content is written into the page as it stands, so it's yours to
+     * make sure that it holds what you mean it to hold.
+     *
+     * @param content the function that writes the content for a request
+     * @return this administration instance
+     * @see #head(String)
+     * @since 1.11
+     */
+    public CrudAdmin head(java.util.function.Function<Context, String> content) {
+        if (null == content) throw new IllegalArgumentException("content can't be null.");
+
+        verifyChangeable();
+
         head_.add(content);
         return this;
     }
 
-    String head() {
-        return String.join("\n", head_);
+    String head(Context c) {
+        var head = new StringBuilder();
+        for (var content : head_) {
+            var written = content.apply(c);
+            if (written != null) {
+                if (!head.isEmpty()) {
+                    head.append("\n");
+                }
+                head.append(written);
+            }
+        }
+        return head.toString();
     }
 
     Route styleRoute() {
@@ -598,7 +723,7 @@ public class CrudAdmin extends Router {
         return environment_;
     }
 
-    Map<String, String> links() {
+    Map<String, java.util.function.Function<Context, String>> links() {
         return links_;
     }
 
@@ -633,5 +758,6 @@ public class CrudAdmin extends Router {
         Route delete;
         Route move;
         final Map<String, Route> actions = new LinkedHashMap<>();
+        final Map<String, Route> pages = new LinkedHashMap<>();
     }
 }

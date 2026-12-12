@@ -382,7 +382,7 @@ public class TestOrdinalSequence {
                 assertFalse(thread.isAlive(), "an addition was still waiting after 30 seconds");
             }
 
-            assertTrue(errors.isEmpty(), String.valueOf(errors));
+            assertTrue(errors.isEmpty(), () -> describe(errors));
             var ordinals = new ArrayList<Integer>();
             for (var id = 100; id < 104; id++) {
                 ordinals.add(ordinalOf(datasource, manager, id));
@@ -447,10 +447,26 @@ public class TestOrdinalSequence {
                 assertFalse(thread.isAlive(), "an append was still waiting after 30 seconds");
             }
 
-            assertTrue(errors.isEmpty(), String.valueOf(errors));
+            assertTrue(errors.isEmpty(), () -> describe(errors));
             assertEquals(5, order(datasource, manager, 1).size());
         } finally {
             tearDown(datasource, manager);
         }
+    }
+
+    // a failure on a database that only runs in CI has to say all of what
+    // went wrong, since the outer exception only names the statement
+    private static String describe(List<Throwable> errors) {
+        var description = new StringBuilder();
+        for (var error : errors) {
+            for (var cause = error; cause != null; cause = cause.getCause()) {
+                description.append(cause);
+                if (cause instanceof java.sql.SQLException sql) {
+                    description.append(" [SQLState ").append(sql.getSQLState()).append(", code ").append(sql.getErrorCode()).append("]");
+                }
+                description.append(cause.getCause() != null ? " caused by " : "\n");
+            }
+        }
+        return description.toString();
     }
 }

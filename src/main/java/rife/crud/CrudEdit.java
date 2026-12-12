@@ -15,6 +15,7 @@ import rife.tools.Convert;
 import rife.tools.exceptions.BeanUtilsException;
 import rife.validation.Validated;
 
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Map;
 
@@ -41,14 +42,11 @@ import java.util.Map;
  * meantime. The form comes back with what was typed kept in its fields,
  * each field that differs from what is stored now saying so underneath, and
  * a fresh digest, so that submitting again overwrites knowingly. The digest
- * is checked once more inside the transaction of the update. For an entity
- * that is ordered manually this closes the window between the check and the
- * write, since the update already holds the whole list while it runs; for
- * one that isn't, the read that this recheck makes takes no lock that
- * survives to the write, so it only narrows the window rather than closing
- * it, and two submissions that both read before either commits can still
- * let the second overwrite the first. A stored version column is what would
- * close that last gap.
+ * is checked once more inside the transaction of the update, which first
+ * holds what it updates: the whole list for an entity that is ordered
+ * manually, and the row itself for one that isn't. Two submissions that
+ * arrive at the same moment therefore follow each other, and the second one
+ * notices what the first one saved.
  *
  * @see CrudAdmin
  *
@@ -68,6 +66,18 @@ public class CrudEdit<T> extends CrudElement<T> {
         var instance = restoreInstance(c);
         if (null == instance) {
             missingInstance(c);
+            return;
+        }
+
+        // the instance is made the one that the URL asked for before
+        // anything decides about it, since a callback of the restore can
+        // have pointed it at another row
+        forceRequestedIdentifier(instance, requestedIdentifier(c));
+
+        // the same check that decides whether the button is shown, so that
+        // a forged request can't change what the browse page refused
+        if (!entity_.getOptions().isEditable(c, instance)) {
+            notEditable(c, instance);
             return;
         }
 
@@ -143,15 +153,16 @@ public class CrudEdit<T> extends CrudElement<T> {
                     switch (outcome) {
                         case MISSING -> missingInstance(c);
                         case UPDATED -> {
-                            flash(c, entity_.getLabel() + " has been updated.");
+                            flash(c, named(instance) + " has been updated.");
                             redirectToBrowse(c);
                         }
                         case REFUSED -> {
-                            warn(c, "This " + entity_.getLabel() + " hasn't been updated.");
+                            warn(c, named(storedOr(manager, id, instance)) + " hasn't been updated.");
                             redirectToBrowse(c);
                         }
+                        case NOT_EDITABLE -> notEditable(c, storedOr(manager, id, instance));
                         case MOVED_AWAY -> {
-                            warn(c, "This " + entity_.getLabel() + " was moved at the same time and hasn't been updated, try again.");
+                            warn(c, named(storedOr(manager, id, instance)) + " was moved at the same time and hasn't been updated, try again.");
                             redirectToBrowse(c);
                         }
                         default -> {
@@ -180,8 +191,34 @@ public class CrudEdit<T> extends CrudElement<T> {
         }
         t.setValue("errors", form.generateErrors(instance, refusalMessage(c)));
         t.setValue("crud:fields", form.generateFields(instance));
+        // what the row shows that the form doesn't enter still says which
+        // instance this is, like the list that it belongs to or its status
+        var unentered = new ArrayList<String>();
+        for (var property : entity_.getListedProperties()) {
+            if (!entity_.getEditableProperties().contains(property)) {
+                unentered.add(property);
+            }
+        }
+        if (unentered.isEmpty()) {
+            t.blankValue("crud:formDetails");
+        } else {
+            appendDetails(t, instance, unentered);
+            t.setBlock("crud:formDetails", "crud:formDetails:present");
+        }
         t.setBlock(CONTENT_VALUE, "crud:form");
         c.print(t);
+    }
+
+    // what wasn't saved is named the way the list still shows it, rather
+    // than by what was typed into the form
+    private T storedOr(GenericQueryManager<T> manager, int id, T submitted) {
+        var stored = manager.restore(id);
+        return null == stored ? submitted : stored;
+    }
+
+    private void notEditable(Context c, T instance) {
+        warn(c, named(instance) + " can't be edited.");
+        redirectToBrowse(c);
     }
 
     // updates an instance, holding the whole list that it sits in when the
@@ -214,6 +251,7 @@ public class CrudEdit<T> extends CrudElement<T> {
             // to be something that can still be taken back
             var outcome = new Outcome[]{Outcome.INVALID};
             inTransaction(() -> {
+                lockRow(manager, id);
                 outcome[0] = updateOnce(c, manager, instance, id, baseline);
                 if (outcome[0] == Outcome.UPDATED) {
                     // a callback of the update can have put another identifier
@@ -279,6 +317,10 @@ public class CrudEdit<T> extends CrudElement<T> {
         if (null == current) {
             return Outcome.MISSING;
         }
+        forceRequestedIdentifier(current, id);
+        if (!entity_.getOptions().isEditable(c, current)) {
+            return Outcome.NOT_EDITABLE;
+        }
         // the form's own check runs before anything else, so this one only
         // catches a save that landed between that check and this transaction
         if (baseline != null && !entity_.stateDigest(current).equals(baseline)) {
@@ -338,6 +380,7 @@ public class CrudEdit<T> extends CrudElement<T> {
         MOVED_AWAY,
         REFUSED,
         MISSING,
+        NOT_EDITABLE,
         INVALID,
         CONFLICT
     }
@@ -352,7 +395,8 @@ public class CrudEdit<T> extends CrudElement<T> {
             var now = entity_.inputValue(stored, property);
             var submitted = entity_.inputValue(filled, property);
             if (!java.util.Objects.equals(now, submitted)) {
-                hints.put(property, now == null ? "" : entity_.displayedAnswer(property, now));
+                var label = entity_.valueLabel(property, entity_.rawValue(stored, property));
+                hints.put(property, now == null ? "" : label != null ? label : entity_.displayedAnswer(property, now));
             }
         }
         return hints;

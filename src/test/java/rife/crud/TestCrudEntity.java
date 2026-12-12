@@ -148,7 +148,7 @@ public class TestCrudEntity {
             () -> entity.getOptions().action("archive", "Archive", (c, article) -> null));
         assertThrows(ConfigurationRegisteredException.class, () -> options.pageSize(50));
         assertThrows(ConfigurationRegisteredException.class, () -> action.confirm());
-        assertThrows(ConfigurationRegisteredException.class, () -> action.visibleWhen(article -> false));
+        assertThrows(ConfigurationRegisteredException.class, () -> action.visibleWhen((c, article) -> false));
     }
 
     @Test
@@ -201,8 +201,8 @@ public class TestCrudEntity {
         draft.setStatus("draft");
         var published = new CrudArticle();
         published.setStatus("published");
-        assertTrue(registered.isVisible(draft));
-        assertFalse(registered.isVisible(published));
+        assertTrue(registered.isVisible(null, draft));
+        assertFalse(registered.isVisible(null, published));
 
         // what it describes stays what was registered, since changing it
         // afterwards is refused rather than copied away
@@ -215,7 +215,7 @@ public class TestCrudEntity {
             super("publish", "Publish", (c, article) -> null);
         }
 
-        public boolean isVisible(CrudArticle instance) {
+        public boolean isVisible(rife.engine.Context context, CrudArticle instance) {
             return "draft".equals(instance.getStatus());
         }
     }
@@ -856,11 +856,12 @@ public class TestCrudEntity {
         var entity = entity(Related.class);
         var undisplayable = entity.getUndisplayableProperties();
 
-        assertEquals(java.util.Set.of("avatar", "readers", "tags", "aliases"), undisplayable.keySet());
+        assertEquals(java.util.Set.of("avatar", "readers", "tags", "aliases", "editor"), undisplayable.keySet());
         assertTrue(undisplayable.get("avatar").contains("uploads"), undisplayable.get("avatar"));
         assertTrue(undisplayable.get("readers").contains("point back"), undisplayable.get("readers"));
         assertTrue(undisplayable.get("tags").contains("picks them"), undisplayable.get("tags"));
         assertTrue(undisplayable.get("aliases").contains("several values"), undisplayable.get("aliases"));
+        assertTrue(undisplayable.get("editor").contains("picks one"), undisplayable.get("editor"));
 
         // a relationship that points at one other instance is stored as the
         // identifier of it, so it shows and enters as the number that it is
@@ -912,9 +913,11 @@ public class TestCrudEntity {
         private int readers_ = -1;
         private java.util.List<String> tags_ = null;
         private String[] aliases_ = null;
+        private CrudArticle editor_ = null;
 
         public void activateMetaData() {
             addConstraint(new ConstrainedProperty("id").identifier(true).editable(false));
+            addConstraint(new ConstrainedProperty("editor").manyToOne().listed(true));
             addConstraint(new ConstrainedProperty("avatar").file(true));
             addConstraint(new ConstrainedProperty("author").manyToOne(CrudArticle.class));
             addConstraint(new ConstrainedProperty("readers").manyToOneAssociation());
@@ -935,6 +938,8 @@ public class TestCrudEntity {
         public java.util.List<String> getTags() { return tags_; }
         public void setAliases(String[] aliases) { aliases_ = aliases; }
         public String[] getAliases() { return aliases_; }
+        public void setEditor(CrudArticle editor) { editor_ = editor; }
+        public CrudArticle getEditor() { return editor_; }
     }
 
     @Test
@@ -1890,7 +1895,7 @@ public class TestCrudEntity {
         assertEquals(20, options.getPageSize());
         assertNull(options.getRole());
         assertTrue(options.getActions().isEmpty());
-        assertTrue(options.isDeletable(new CrudArticle()));
+        assertTrue(options.isDeletable(null, new CrudArticle()));
 
         assertThrows(IllegalArgumentException.class, () -> options.pageSize(0));
     }
@@ -1899,7 +1904,7 @@ public class TestCrudEntity {
     void testActionVisibilityAndConfirmation() {
         var options = new CrudEntityOptions<CrudArticle>();
         options.action("publish", "Publish", (c, a) -> null,
-            a -> a.visibleWhen(article -> !"published".equals(article.getStatus())).confirm());
+            a -> a.visibleWhen((c, article) -> !"published".equals(article.getStatus())).confirm());
 
         var action = options.getActions().get(0);
         assertEquals("publish", action.getName());
@@ -1908,11 +1913,11 @@ public class TestCrudEntity {
 
         var draft = new CrudArticle();
         draft.setStatus("draft");
-        assertTrue(action.isVisible(draft));
+        assertTrue(action.isVisible(null, draft));
 
         var published = new CrudArticle();
         published.setStatus("published");
-        assertFalse(action.isVisible(published));
+        assertFalse(action.isVisible(null, published));
     }
 
     @Test

@@ -5,6 +5,7 @@
 package rife.crud;
 
 import rife.crud.exceptions.*;
+import rife.engine.Context;
 
 
 /**
@@ -158,13 +159,14 @@ public class CrudAction<T> {
     /**
      * Indicates whether this action applies to an instance.
      *
+     * @param context  the context of the current request
      * @param instance the instance to evaluate
      * @return {@code true} when this action applies; or
      * <p>{@code false} when it doesn't
      * @see #visibleWhen(CrudCondition)
      * @since 1.11
      */
-    public boolean isVisible(T instance) {
-        return visibleWhen_ == null || visibleWhen_.accepts(instance);
+    public boolean isVisible(Context context, T instance) {
+        return visibleWhen_ == null || visibleWhen_.accepts(context, instance);
     }
 }

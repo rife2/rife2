@@ -141,6 +141,31 @@ public class Router {
     }
 
     /**
+     * Indicates whether an element of the provided class, or of a class
+     * that extends it, is processed before the routes of this router,
+     * because it was added to this router or to one of the routers that
+     * this one is grouped in.
+     * <p>Only the elements that were added so far are known, so a router
+     * that is set up as a group sees the ones that its parents added before
+     * they added the group.
+     *
+     * @param elementClass the class of the element to look for
+     * @return {@code true} when such an element precedes the routes; or
+     * <p>{@code false} otherwise
+     * @since 1.11
+     */
+    protected final boolean isPrecededBy(Class<? extends Element> elementClass) {
+        for (var router = this; router != null; router = router.parent_) {
+            for (var route : router.before_) {
+                if (elementClass.isAssignableFrom(route.getElementClass())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Adds lambda elements that will be processed in order before any
      * routes in this router.
      *

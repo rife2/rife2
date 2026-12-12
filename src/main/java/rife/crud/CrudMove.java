@@ -38,6 +38,11 @@ public class CrudMove<T> extends CrudElement<T> {
         // where the row sits, and that read also says whether it's there
         var upwards = "up".equals(c.parameter("crudDirection"));
         var id = requestedIdentifier(c);
+        if (!entity_.getOptions().isMovable()) {
+            warn(c, entity_.getLabelPlural() + " can't be moved.");
+            redirectToBrowse(c);
+            return;
+        }
 
         Outcome outcome;
         try {
@@ -97,6 +102,27 @@ public class CrudMove<T> extends CrudElement<T> {
             // the hooks only see a row that is still there and still in the
             // list that is being held, so a stale request doesn't run them
             // and can't be refused by one either
+            // both instances that change places have to be allowed to,
+            // judged on what is stored once the list is held
+            if (entity_.getOptions().hasMovableCondition()) {
+                var manager = entity_.createManager(admin_.datasource());
+                var moving = manager.restore(id);
+                if (moving != null) {
+                    forceRequestedIdentifier(moving, id);
+                    if (!entity_.getOptions().isMovable(c, moving)) {
+                        refused(c, named(moving) + " stays where it is.");
+                        outcome[0] = Outcome.REFUSED;
+                        return;
+                    }
+                    var other_id = sequence.neighbour(id, restriction, upwards);
+                    var other = null == other_id ? null : manager.restore(other_id);
+                    if (other != null && !entity_.getOptions().isMovable(c, other)) {
+                        refused(c, named(other) + " stays where it is, so " + named(moving) + " can't be moved past it.");
+                        outcome[0] = Outcome.REFUSED;
+                        return;
+                    }
+                }
+            }
             var refusal = checkMoveHooks(c, entity_.getOptions().getBeforeMoveHooks(), id, upwards);
             if (refusal != null) {
                 refused(c, refusal);

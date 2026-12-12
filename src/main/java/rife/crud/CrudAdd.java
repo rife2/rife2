@@ -43,6 +43,12 @@ public class CrudAdd<T> extends CrudElement<T> {
     }
 
     protected void perform(Context c) {
+        if (!entity_.getOptions().isAddable()) {
+            warn(c, entity_.getLabelPlural() + " can't be added.");
+            redirectToBrowseWithoutRow(c);
+            return;
+        }
+
         var manager = entity_.createManager(admin_.datasource());
         var routes = admin_.routes(entity_);
 
@@ -65,11 +71,12 @@ public class CrudAdd<T> extends CrudElement<T> {
                 // a callback of the bean can refuse the addition, which
                 // isn't the same as it having been stored
                 if (outcome == Outcome.ADDED) {
-                    flash(c, entity_.getLabel() + " has been added.");
+                    flash(c, named(instance) + " has been added.");
+                    redirectToAdded(c, instance);
                 } else {
                     warn(c, "This " + entity_.getLabel() + " hasn't been added.");
+                    redirectToBrowse(c);
                 }
-                redirectToBrowse(c);
                 return;
             }
         } else {
@@ -86,6 +93,7 @@ public class CrudAdd<T> extends CrudElement<T> {
         var form = new CrudFormBuilder(entity_, c.template("crud.fields"), true, c.method() == RequestMethod.POST ? c : null);
         t.setValue("errors", form.generateErrors(instance, refusalMessage(c)));
         t.setValue("crud:fields", form.generateFields(instance));
+        t.blankValue("crud:formDetails");
         t.setBlock(CONTENT_VALUE, "crud:form");
         c.print(t);
     }
@@ -205,6 +213,40 @@ public class CrudAdd<T> extends CrudElement<T> {
             return Outcome.INVALID;
         }
         return outcome[0];
+    }
+
+    // a new row usually ends up on the last page rather than the first, so
+    // the list opens on the page that shows it, in the order it has without
+    // a sort
+    private void redirectToAdded(Context c, T instance) {
+        var manager = entity_.createManager(admin_.datasource());
+        var id = entity_.identifierValue(instance);
+        int before;
+        if (entity_.isOrdered()) {
+            var ordinal = entity_.ordinalValue(instance);
+            if (entity_.getOrdinalRestriction() != null) {
+                var restriction = entity_.ordinalRestrictionValue(instance);
+                before = manager.count(manager.getCountQuery()
+                        .where(entity_.getOrdinalRestrictionColumn(), "<", restriction)) +
+                         manager.count(manager.getCountQuery()
+                        .where(entity_.getOrdinalRestrictionColumn(), "=", restriction)
+                        .whereAnd(entity_.getOrdinalColumn(), "<", ordinal));
+            } else {
+                before = manager.count(manager.getCountQuery()
+                    .where(entity_.getOrdinalColumn(), "<", ordinal));
+            }
+        } else {
+            before = manager.count(manager.getCountQuery()
+                .where(entity_.getIdentifierColumn(), "<", id));
+        }
+
+        var limit = entity_.getOptions().getPageSize();
+        var offset = (before / limit) * limit;
+        var url = c.urlFor(admin_.routes(entity_).browse);
+        if (offset > 0) {
+            url.param("crudOffset", String.valueOf(offset));
+        }
+        c.redirect(url.fragment("crud-row-" + id));
     }
 
     private void verifyPlacement(OrdinalSequence sequence, int id, long restriction, int ordinal) {
