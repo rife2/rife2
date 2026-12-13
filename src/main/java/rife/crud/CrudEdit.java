@@ -81,6 +81,8 @@ public class CrudEdit<T> extends CrudElement<T> {
             return;
         }
 
+        // the page is titled by what is stored, not by what was typed
+        var title = "Edit " + named(instance);
         var manager = entity_.createManager(admin_.datasource());
         var routes = admin_.routes(entity_);
         var id = requestedIdentifier(c);
@@ -136,7 +138,11 @@ public class CrudEdit<T> extends CrudElement<T> {
 
                 // the validation and the hooks run inside the update,
                 // on the row as it's stored once that has started
+                var unprepared = beforePrepare(instance);
                 var outcome = update(c, manager, instance, id, restriction, ordinal, submitted_baseline);
+                if (outcome == Outcome.CONFLICT || outcome == Outcome.INVALID) {
+                    undoPrepare(instance, unprepared);
+                }
                 if (outcome == Outcome.CONFLICT) {
                     // somebody saved between the check above and the
                     // transaction of the update, so what is stored
@@ -153,7 +159,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                     switch (outcome) {
                         case MISSING -> missingInstance(c);
                         case UPDATED -> {
-                            flash(c, named(instance) + " has been updated.");
+                            committed(c, "afterUpdateCommit", entity_.getOptions().getAfterUpdateCommitHooks(), instance, named(instance) + " has been updated");
                             redirectToBrowse(c);
                         }
                         case REFUSED -> {
@@ -175,8 +181,8 @@ public class CrudEdit<T> extends CrudElement<T> {
 
         var t = page(c);
         t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
-        t.setValue(FORM_TITLE_VALUE, "Edit " + CrudAdd.escape(entity_.getLabel()));
-        pageTitle(t, "Edit " + entity_.getLabel());
+        t.setValueEncoded(FORM_TITLE_VALUE, title);
+        pageTitle(t, title);
         // the form posts to a URL that keeps the browse state, so that a
         // successful submission still lands back on the page it came from
         var state = browseState(c);
@@ -290,9 +296,11 @@ public class CrudEdit<T> extends CrudElement<T> {
             // afterwards is still noticed
             verifyPlacement(sequence, id, restriction, ordinal);
 
+            // the hooks, the commit hooks and the message all name the row
+            // that was written
+            forceStoredPlacement(instance, id, restriction, ordinal);
             var hooks = entity_.getOptions().getAfterUpdateHooks();
             if (!hooks.isEmpty()) {
-                forceStoredPlacement(instance, id, restriction, ordinal);
                 performHooks(c, "afterUpdate", hooks, instance);
                 // a hook that stored the instance again can have moved it
                 // out of the list that is being held, which the ordinals of
@@ -341,6 +349,8 @@ public class CrudEdit<T> extends CrudElement<T> {
             }
         }
 
+        prepare(c, instance);
+        forceIdentifier(instance, id);
         if (!validate(instance, manager)) {
             return Outcome.INVALID;
         }

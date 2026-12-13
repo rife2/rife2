@@ -116,7 +116,7 @@ class CrudBrowserTest {
 
             // shipping asks first, through a GET form that carries the state along
             page = press(row(page, "CS-1002"), "Ship");
-            assertEquals("Ship Order · Corner Shop", page.getTitleText());
+            assertEquals("Ship Order \"CS-1002\" · Corner Shop", page.getTitleText());
             assertTrue(page.getUrl().getPath().endsWith("/shop/orders/action/ship/2"));
             for (var part : state.split("&")) {
                 assertTrue(page.getUrl().getQuery().contains(part), page.getUrl().getQuery() + " lost " + part);
@@ -169,7 +169,7 @@ class CrudBrowserTest {
             assertEquals("'Rowing club takes the regional cup' is waiting for review.", flash(page));
             assertEquals("crud-row-4", page.getUrl().getRef());
             page = press(row(page, "Rowing club takes the regional cup"), "Publish");
-            assertEquals("Publish Article", page.<HtmlElement>getFirstByXPath("//h1").getTextContent());
+            assertEquals("Publish Article \"Rowing club takes the regional cup\"", page.<HtmlElement>getFirstByXPath("//h1").getTextContent());
             // cancelling goes back without publishing
             page = page.getAnchorByText("Cancel").click();
             assertEquals("review", site_.newsroom.stories.restore(4).getStatus());

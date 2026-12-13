@@ -257,6 +257,15 @@ public class TestReloader {
         return class_file;
     }
 
+    // a compilation that changed something, a class file that's only written
+    // again with the same bytes isn't a change
+    static Path compiled(Path classes)
+    throws Exception {
+        var class_file = classes.resolve("Compiled.class");
+        Files.writeString(class_file, "compiled " + System.nanoTime());
+        return class_file;
+    }
+
     // the processes hold the log file open, Windows won't let the temporary
     // directory be removed until they're really gone
     static void stopReloader(Process reloader, ProcessHandle application, Path output)
@@ -317,7 +326,7 @@ public class TestReloader {
     @Timeout(value = 180, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void testRestartsOnClassChanges(@TempDir Path classes)
     throws Exception {
-        var class_file = copySiteClass(classes);
+        copySiteClass(classes);
         var output = Files.createTempFile("rife2-reloader", ".log");
 
         var reloader = startReloader(classes, output);
@@ -325,10 +334,9 @@ public class TestReloader {
         try {
             var first = awaitInstanceOtherThan(null);
 
-            // the size stays the same, so this only moves the modification time
-            Files.setLastModifiedTime(class_file, FileTime.fromMillis(System.currentTimeMillis() + 5000));
+            var compiled = compiled(classes);
             awaitInstanceOtherThan(first);
-            awaitOutput(output, "Restarting the application after class changes: " + class_file.getFileName());
+            awaitOutput(output, "Restarting the application after class changes: " + compiled.getFileName());
 
             application = awaitJavaChild(reloader.toHandle());
             reloader.destroyForcibly();
@@ -427,15 +435,15 @@ public class TestReloader {
     @Timeout(value = 180, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void testReportsAnExitAndKeepsWatching(@TempDir Path classes)
     throws Exception {
-        var class_file = copySiteClass(classes);
+        copySiteClass(classes);
         var output = Files.createTempFile("rife2-reloader", ".log");
 
         var reloader = startReloader(classes, output, "exit");
         try {
             awaitOutput(output, "The application exited with code 3, it will be started again after the next class change.");
 
-            Files.setLastModifiedTime(class_file, FileTime.fromMillis(System.currentTimeMillis() + 5000));
-            awaitOutput(output, "Restarting the application after class changes: " + class_file.getFileName());
+            var compiled = compiled(classes);
+            awaitOutput(output, "Restarting the application after class changes: " + compiled.getFileName());
         } finally {
             stopReloader(reloader, null, output);
         }
@@ -462,7 +470,7 @@ public class TestReloader {
     @Timeout(value = 180, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void testRestartsOnlyWhenTheTriggerChanges(@TempDir Path classes)
     throws Exception {
-        var class_file = copySiteClass(classes);
+        copySiteClass(classes);
         var trigger = classes.resolve("reload-trigger");
         var output = Files.createTempFile("rife2-reloader", ".log");
 
@@ -471,13 +479,13 @@ public class TestReloader {
             var first = awaitInstanceOtherThan(null);
             awaitOutput(output, "Restarting the application each time this file changes: " + trigger);
 
-            Files.setLastModifiedTime(class_file, FileTime.fromMillis(System.currentTimeMillis() + 5000));
+            var compiled = compiled(classes);
             Thread.sleep(1500);
             assertEquals(first, awaitInstanceOtherThan(null));
 
             Files.writeString(trigger, "");
             var second = awaitInstanceOtherThan(first);
-            awaitOutput(output, "Restarting the application after class changes: " + class_file.getFileName());
+            awaitOutput(output, "Restarting the application after class changes: " + compiled.getFileName());
 
             Files.setLastModifiedTime(trigger, FileTime.fromMillis(System.currentTimeMillis() + 10000));
             awaitInstanceOtherThan(second);

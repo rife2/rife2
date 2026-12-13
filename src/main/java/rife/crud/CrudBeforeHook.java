@@ -17,8 +17,8 @@ import rife.engine.Context;
  * <p>A hook is meant to decide, not to change the instance. The instance
  * was validated before this runs and isn't validated again afterwards, so a
  * value that a hook puts on it is stored without anything having checked
- * it. Corrections to the instance belong in the constraints or in the
- * callbacks of the bean instead.
+ * it. Values that are worked out from what was entered belong in a
+ * {@link CrudPrepareHook prepare hook} instead.
  * <p>Storing something of your own belongs in a
  * {@link CrudAfterHook after hook}, which runs inside the transaction of
  * the operation. Whether the transaction is already open when this runs

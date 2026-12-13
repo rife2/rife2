@@ -6,11 +6,13 @@ package rife.authentication.sessionvalidators;
 
 import rife.authentication.RememberManager;
 import rife.authentication.credentialsmanagers.MemoryUsers;
+import rife.authentication.remembermanagers.MemoryRemember;
 import rife.authentication.sessionmanagers.MemorySessions;
 
 public class MemorySessionValidator extends BasicSessionValidator<MemoryUsers, MemorySessions, RememberManager> {
     public MemorySessionValidator() {
         setCredentialsManager(new MemoryUsers());
         setSessionManager(new MemorySessions());
+        setRememberManager(new MemoryRemember());
     }
 }

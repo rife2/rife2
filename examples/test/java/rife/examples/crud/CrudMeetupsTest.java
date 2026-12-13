@@ -179,7 +179,7 @@ class CrudMeetupsTest {
         assertTrue(site_.attendees.restore(1).isCheckedIn());
 
         page = admin_.press(row(admin_.open("/meetups/attendees"), "Noor El-Haddad"), "Undo check-in");
-        assertEquals("Undo check-in Attendee · Meetups", page.title());
+        assertEquals("Undo check-in Attendee \"Noor El-Haddad\" · Meetups", page.title());
         assertEquals("Yes", page.selectFirst("dd.crud-col-checkedIn").text());
         assertTrue(site_.attendees.restore(1).isCheckedIn());
         page = admin_.submit(page, "form.crud-form");
@@ -199,7 +199,7 @@ class CrudMeetupsTest {
     @Test
     void attendeesAreSearchedByNameAndAddressAndSortedByMeetup() {
         var page = admin_.submit(admin_.open("/meetups/attendees"), "form.crud-search", "crudSearch", "tom@");
-        assertEquals("2 Attendees match 'tom@'.", page.selectFirst(".crud-count").text());
+        assertEquals("Attendees matching 'tom@': 2", page.selectFirst(".crud-count").text());
         assertEquals(List.of("Winter Meetup", "Spring Meetup"), column(page, "meetupId"));
 
         page = admin_.open(page.selectFirst("th.crud-col-meetupId a").attr("href"));

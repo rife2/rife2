@@ -22,6 +22,7 @@ import rifetestmodels.CrudSubscriber;
 import rifetestmodels.CrudNumbered;
 import rifetestmodels.CrudUnlisted;
 
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -119,9 +120,16 @@ public class TestCrudInterface {
         assertTrue(get("/admin/").contains("<title>Overview &middot; Test Administration</title>"));
         assertTrue(get("/admin/crudArticle").contains("<title>Articles &middot; Test Administration</title>"));
         assertTrue(get("/admin/crudArticle/add").contains("<title>Add Article &middot; Test Administration</title>"));
-        assertTrue(get("/admin/crudArticle/edit/" + id).contains("<title>Edit Article &middot; Test Administration</title>"));
-        assertTrue(get("/admin/crudArticle/delete/" + id).contains("<title>Delete Article &middot; Test Administration</title>"));
-        assertTrue(get("/admin/crudArticle/action/archive/" + id).contains("<title>Archive Article &middot; Test Administration</title>"));
+        // a page about one instance names it, the way the messages do
+        var edit = get("/admin/crudArticle/edit/" + id);
+        assertTrue(edit.contains("<title>Edit Article &quot;Named&quot; &middot; Test Administration</title>"), edit);
+        assertTrue(edit.contains("<h1>Edit Article &quot;Named&quot;</h1>"), edit);
+        var delete = get("/admin/crudArticle/delete/" + id);
+        assertTrue(delete.contains("<title>Delete Article &quot;Named&quot; &middot; Test Administration</title>"), delete);
+        assertTrue(delete.contains("<h1>Delete Article &quot;Named&quot;</h1>"), delete);
+        var archive = get("/admin/crudArticle/action/archive/" + id);
+        assertTrue(archive.contains("<title>Archive Article &quot;Named&quot; &middot; Test Administration</title>"), archive);
+        assertTrue(archive.contains("<h1>Archive Article &quot;Named&quot;</h1>"), archive);
         // while the header keeps the name of the administration
         assertTrue(get("/admin/crudArticle").contains(">Test Administration</a>"));
     }
@@ -283,6 +291,69 @@ public class TestCrudInterface {
     }
 
     @Test
+    void testARendererGetsTheValueAsTheCellWouldShowIt() {
+        addArticle("Labelled", "published", true, 0);
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
+                    .valueLabels("status", Map.of("published", "On the site"))
+                    .column("status", (article, value) -> CrudCell.badge(value, article.getStatus()))
+                    .column("featured", (article, value) -> CrudCell.text("[" + value + "]"))));
+            }
+        });
+        var browse = conversation.doRequest("/admin/crudArticle").getText();
+        assertTrue(browse.contains("crud-badge-published\">On the site</span>"), browse);
+        assertTrue(browse.contains(">[Yes]<"), browse);
+    }
+
+    @Test
+    void testARowLinkLeadsWhereItSaysOnTheRowsItAppliesTo() {
+        addArticle("Public", "published", false, 0);
+        addArticle("Hidden", "draft", false, 1);
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
+                    .rowLink("View", (c, article) -> "published".equals(article.getStatus()) ? "/articles?t=" + article.getTitle() + "&x=1" : null)));
+            }
+        });
+        var browse = conversation.doRequest("/admin/crudArticle").getText();
+        assertTrue(browse.contains("<a class=\"crud-button\" href=\"/articles?t=Public&amp;x=1\">View<span class=\"crud-hidden\"> Public</span></a>"), browse);
+        assertEquals(1, browse.split(">View<", -1).length - 1, browse);
+    }
+
+    @Test
+    void testTheOverviewShowsYourOwnContentAndSummaries() {
+        addArticle("Draft", "draft", false, 0);
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_)
+                    .dashboard(c -> "<p class=\"waiting\">2 wait for a review.</p>")
+                    .dashboard(c -> null)
+                    .entity(CrudArticle.class, e -> e.summary(c -> "1 <draft>"))
+                    .entity(CrudSubscriber.class));
+            }
+        });
+        var overview = conversation.doRequest("/admin/").getText();
+        assertTrue(overview.contains("<h1>Overview</h1>\n<p class=\"waiting\">2 wait for a review.</p>"), overview);
+        assertTrue(overview.contains("<span class=\"crud-card-count\">1</span><span class=\"crud-card-summary\">1 &lt;draft&gt;</span></a>"), overview);
+        assertEquals(1, overview.split("crud-card-summary", -1).length - 1, overview);
+    }
+
+    @Test
+    void testMarkupWithTextNamesItsRow() {
+        addArticle("Breath", "draft", false, 0);
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
+                    .column("title", (article, value) -> CrudCell.html("<a href=\"/articles/1\">" + value + "</a>", value))));
+            }
+        });
+        var browse = conversation.doRequest("/admin/crudArticle").getText();
+        assertTrue(browse.contains("<a href=\"/articles/1\">Breath</a>"), browse);
+        assertTrue(browse.contains(">Edit<span class=\"crud-hidden\"> Breath</span></a>"), browse);
+    }
+
+    @Test
     void testARowIsntNamedByItsIdentifierAlone() {
         var manager = GenericQueryManagerFactory.instance(datasource_, CrudUnlisted.class);
         try {
@@ -440,12 +511,12 @@ public class TestCrudInterface {
         addArticle("Beta", "draft", false, 1);
 
         var all = get("/admin/crudArticle");
-        assertTrue(all.contains("<span class=\"crud-count\">2 Articles.</span>"), all);
+        assertTrue(all.contains("<span class=\"crud-count\">Articles: 2</span>"), all);
         assertFalse(all.contains("Show all"), all);
         assertFalse(all.contains("manual order"), all);
 
         var searched = get("/admin/crudArticle?crudSearch=alp");
-        assertTrue(searched.contains("<span class=\"crud-count\">1 Article matches 'alp'.</span> <a href=\"http://localhost/admin/crudArticle\">Show all</a>"), searched);
+        assertTrue(searched.contains("<span class=\"crud-count\">Articles matching 'alp': 1</span> <a href=\"http://localhost/admin/crudArticle\">Show all</a>"), searched);
         // showing everything again keeps the order that was chosen
         var sortedSearch = get("/admin/crudArticle?crudSearch=alp&crudSort=title&crudDir=desc");
         assertTrue(sortedSearch.contains("<a href=\"http://localhost/admin/crudArticle?crudSort=title&amp;crudDir=desc\">Show all</a>"), sortedSearch);
@@ -454,7 +525,7 @@ public class TestCrudInterface {
 
         // a sort hides the order that the articles are moved in
         var sorted = get("/admin/crudArticle?crudSort=title&crudSearch=a");
-        assertTrue(sorted.contains("2 Articles match 'a'."), sorted);
+        assertTrue(sorted.contains("Articles matching 'a': 2"), sorted);
         assertTrue(sorted.contains("<a href=\"http://localhost/admin/crudArticle?crudSearch=a\">Back to the manual order</a>"), sorted);
         // which an entity without one doesn't have
         subscribers_.save(subscriber("a@example.com"));

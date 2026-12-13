@@ -49,11 +49,11 @@ public class HelloAuthentication extends Site {
             .addRole("admin")
             .addRole("editor")
             .addUser("testUser1", new RoleUserAttributes()
-                .password("SHA:HN1CttNGdVN90QMCSJLYWCgNfCM=")) // testPassword1
+                .password("PBKDF2:600000:roZlScz9Pr5yssl1IeiGTg==:FRo1/be77KSeJqoLf6Cs/yNUyZG0Z6zCu+I1NyGr3c4=")) // testPassword1
             .addUser("testUser2", new RoleUserAttributes()
-                .password("SHA:urlTD8iRgLJuY6il1vRTXDdhSIo=")  // testPassword2
+                .password("PBKDF2:600000:1x1WByoObjzPN2ir6nHZbA==:fPwHM4gzoDy+xsyEW65LAiMiPELWrpc9tFkzek5cH0E=")  // testPassword2
                 .roles("admin", "editor"))
-            .setPasswordEncryptor(StringEncryptor.SHA);
+            .setPasswordEncryptor(StringEncryptor.PBKDF2);
     }
 
     public static void main(String[] args) {

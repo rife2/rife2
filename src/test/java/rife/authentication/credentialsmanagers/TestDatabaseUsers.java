@@ -567,6 +567,30 @@ public class TestDatabaseUsers {
 
     @ParameterizedTest
     @ArgumentsSource(TestDatasources.class)
+    void testValidUsersPbkdf2(Datasource datasource)
+    throws CredentialsManagerException {
+        var users = DatabaseUsersFactory.instance(datasource);
+        users.setPasswordEncryptor(StringEncryptor.PBKDF2);
+        try {
+            users.install();
+            users.addRole("role1");
+
+            // few iterations keep this quick, the stored value says how many
+            users.addUser("login2", new RoleUserAttributes(1, "PBKDF2:1000:c2FsdHNhbHRzYWx0c2FsdA==:2k+fJxLYpLu+IByXYf6Z317gg556PB9HYErpvyzp18w=", new String[]{"role1"}));
+            users.addUser("unreadable", new RoleUserAttributes(2, "PBKDF2:thepassword2"));
+
+            assertEquals(1, users.verifyCredentials(new RoleUser("login2", "thepassword2")));
+            assertEquals(1, users.verifyCredentials(new RoleUser("login2", "thepassword2", "role1")));
+            assertEquals(-1, users.verifyCredentials(new RoleUser("login2", "thepassword3")));
+            assertEquals(-1, users.verifyCredentials(new RoleUser("unreadable", "thepassword2")));
+        } finally {
+            users.remove();
+            users.setPasswordEncryptor(null);
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
     void testValidUsersDrupal(Datasource datasource) {
         var users = DatabaseUsersFactory.instance(datasource);
         users.setPasswordEncryptor(StringEncryptor.DRUPAL);

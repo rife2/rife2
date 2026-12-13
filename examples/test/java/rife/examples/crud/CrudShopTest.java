@@ -58,7 +58,7 @@ class CrudShopTest {
     @Test
     void productsAreBrowsedSearchedSortedAndPaged() {
         var page = admin_.open("/shop/products");
-        assertEquals("7 Products.", page.selectFirst(".crud-count").text());
+        assertEquals("Products: 7", page.selectFirst(".crud-count").text());
         assertEquals(5, page.select("tbody tr").size());
         // the category shows by its name and the price by what the shop charges
         assertEquals("Tea", column(page, "categoryId").get(0));
@@ -70,7 +70,7 @@ class CrudShopTest {
         assertEquals("2", page.selectFirst(".crud-page-current").text());
 
         page = admin_.submit(page, "form.crud-search", "crudSearch", "cof-");
-        assertEquals("3 Products match 'cof-'.", page.selectFirst(".crud-count").text());
+        assertEquals("Products matching 'cof-': 3", page.selectFirst(".crud-count").text());
         assertEquals(List.of("House Espresso", "Ethiopia Guji", "Decaf Colombia"), column(page, "name"));
 
         page = admin_.click(page, "Price");
@@ -82,12 +82,12 @@ class CrudShopTest {
         assertEquals("cof-", page.selectFirst("input[name=crudSearch]").val());
 
         page = admin_.click(page, "Show all");
-        assertEquals("7 Products.", page.selectFirst(".crud-count").text());
+        assertEquals("Products: 7", page.selectFirst(".crud-count").text());
         // and showing everything kept the order
         assertEquals("€ 14.50", column(page, "price").get(0));
 
         page = admin_.submit(page, "form.crud-search", "crudSearch", "100%");
-        assertEquals("No Products match '100%'.", page.selectFirst(".crud-empty p").text());
+        assertEquals("Nothing matches '100%'.", page.selectFirst(".crud-empty p").text());
     }
 
     @Test
@@ -128,7 +128,7 @@ class CrudShopTest {
     void anEditComesBackToTheRowItChanged() {
         var page = admin_.click(admin_.open("/shop/products"), "2");
         page = admin_.press(row(page, "Decaf Colombia"), "Edit");
-        assertEquals("Edit Product · Corner Shop", page.title());
+        assertEquals("Edit Product \"Decaf Colombia\" · Corner Shop", page.title());
         assertTrue(page.body().hasClass("crud-page-edit"));
         assertEquals("12.00", page.getElementById("crud-price").val());
         assertFormIsLabelled(page);
@@ -203,7 +203,7 @@ class CrudShopTest {
         assertEquals(7, shop_.products.count());
 
         page = admin_.press(row(page, "Chai Blend"), "Delete");
-        assertEquals("Delete Product · Corner Shop", page.title());
+        assertEquals("Delete Product \"Chai Blend\" · Corner Shop", page.title());
         assertEquals("This can't be undone.", page.selectFirst(".crud-warning").text());
         assertEquals("Chai Blend", page.selectFirst("dd.crud-col-name").text());
         page = admin_.submit(page, "form.crud-form");
@@ -264,8 +264,8 @@ class CrudShopTest {
 
         // shipping asks first
         page = admin_.press(row(page, "CS-1001"), "Ship");
-        assertEquals("Ship Order · Corner Shop", page.title());
-        assertEquals("Ship Order", page.selectFirst("h1").text());
+        assertEquals("Ship Order \"CS-1001\" · Corner Shop", page.title());
+        assertEquals("Ship Order \"CS-1001\"", page.selectFirst("h1").text());
         assertEquals("CS-1001", page.selectFirst("dd.crud-col-reference").text());
         assertEquals("paid", shop_.orders.restore(1).getStatus());
         // changing your mind leads back without anything having happened

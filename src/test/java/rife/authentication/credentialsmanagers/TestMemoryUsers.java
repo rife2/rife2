@@ -780,6 +780,38 @@ public class TestMemoryUsers {
     }
 
     @Test
+    void testVerifyCredentialsPbkdf2()
+    throws CredentialsManagerException {
+        var users = new MemoryUsers();
+        users.setPasswordEncryptor(StringEncryptor.PBKDF2);
+        users
+            .addRole("role1")
+            .addRole("role2");
+
+        // few iterations keep this quick, the stored value says how many
+        var user_attributes = new RoleUserAttributes("PBKDF2:1000:c2FsdHNhbHRzYWx0c2FsdA==:2k+fJxLYpLu+IByXYf6Z317gg556PB9HYErpvyzp18w=", new String[]{"role1"});
+        users.addUser("login2", user_attributes);
+
+        var user = new RoleUser();
+        user.setLogin("login2");
+        user.setPassword("thepassword2");
+        user.setRole("role1");
+        assertEquals(user_attributes.getUserId(), users.verifyCredentials(user));
+
+        user.setPassword("thepassword3");
+        assertEquals(-1, users.verifyCredentials(user));
+        user.setPassword("thepassword2");
+        user.setRole("role2");
+        assertEquals(-1, users.verifyCredentials(user));
+
+        // a stored value that the encryptor can't read refuses the login
+        users.addUser("unreadable", new RoleUserAttributes("PBKDF2:thepassword2"));
+        user.setLogin("unreadable");
+        user.setRole(null);
+        assertEquals(-1, users.verifyCredentials(user));
+    }
+
+    @Test
     void testListUserRoles() {
         var users = new MemoryUsers();
 

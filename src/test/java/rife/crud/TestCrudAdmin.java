@@ -216,7 +216,7 @@ public class TestCrudAdmin {
     @Test
     void testBrowseShowsAnEmptyState() {
         var text = conversation_.doRequest("/admin/crudArticle").getText();
-        assertTrue(text.contains("no Articles yet"));
+        assertTrue(text.contains("Nothing here yet."));
         assertTrue(text.contains("Add the first one"));
     }
 
@@ -1259,7 +1259,7 @@ public class TestCrudAdmin {
 
         // a search that matches nothing isn't an entity that has nothing
         var nothing = conversation_.doRequest("/admin/crudArticle?crudSearch=zzz").getText();
-        assertTrue(nothing.contains("No Articles match 'zzz'."), nothing);
+        assertTrue(nothing.contains("Nothing matches 'zzz'."), nothing);
         assertTrue(nothing.contains("Show all"), nothing);
         assertTrue(nothing.contains("name=\"crudSearch\""), nothing);
 
@@ -1444,6 +1444,19 @@ public class TestCrudAdmin {
         assertEquals("published", stored.getStatus());
         // the ordinal isn't part of the form and survives the update
         assertEquals(0, stored.getOrdinal());
+    }
+
+    @Test
+    void testARefusedEditIsTitledByWhatIsStored() {
+        var id = addArticle("Original", "draft", 0);
+
+        var refused = conversation_.doRequest("/admin/crudArticle/edit/" + id, new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Typed")
+            .parameter("author", "Geert")
+            .parameter("status", "unknown")).getText();
+        assertTrue(refused.contains("value=\"Typed\""), refused);
+        assertTrue(refused.contains("<h1>Edit Article &quot;Original&quot;</h1>"), refused);
     }
 
     @Test

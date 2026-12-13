@@ -107,9 +107,10 @@ public class CrudBrowse<T> extends CrudElement<T> {
             }
         }
 
-        var counted = count + " " + (1 == count ? entity_.getLabel() : entity_.getLabelPlural());
+        // the label leads, since a sentence would lowercase it and break
+        // labels like IDs
         if (search != null) {
-            t.setValueEncoded("crud:countText", counted + (1 == count ? " matches '" : " match '") + search + "'.");
+            t.setValueEncoded("crud:countText", entity_.getLabelPlural() + " matching '" + search + "': " + count);
             // showing everything again keeps the order it was shown in
             var everything = c.urlFor(routes.browse);
             if (sort != null) {
@@ -121,7 +122,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
             t.setValueEncoded("crud:browseUrl", everything);
             t.setBlock("crud:showAll", "crud:showAll:present");
         } else {
-            t.setValueEncoded("crud:countText", counted + ".");
+            t.setValueEncoded("crud:countText", entity_.getLabelPlural() + ": " + count);
             t.blankValue("crud:showAll");
         }
         // a sorted page of an ordered entity hides the order that its
@@ -273,6 +274,16 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 }
                 t.setValueEncoded("crud:rowPageUrl", c.urlFor(routes.pages.get(page.name())).pathInfo(String.valueOf(id)).params(state));
                 t.setValueEncoded("crud:rowPageLabel", page.label());
+                t.appendBlock("crud:rowActions", "crud:rowPage");
+            }
+
+            for (var link : entity_.getOptions().rowLinks()) {
+                var url = link.link().url(c, instance);
+                if (null == url) {
+                    continue;
+                }
+                t.setValueEncoded("crud:rowPageUrl", url);
+                t.setValueEncoded("crud:rowPageLabel", link.label());
                 t.appendBlock("crud:rowActions", "crud:rowPage");
             }
 

@@ -109,7 +109,7 @@ public class TestCrudAdminEndToEnd {
             assertTrue(page.asNormalizedText().contains("Overview"));
 
             page = page.getAnchorByText("Articles").click();
-            assertTrue(page.asNormalizedText().contains("no Articles yet"));
+            assertTrue(page.asNormalizedText().contains("Nothing here yet."));
 
             // add the first article through the generated form
             page = page.getAnchorByText("Add the first one").click();

@@ -41,6 +41,7 @@
 
 <!--b crud:dashboard-->
 <h1>Overview</h1>
+<!--v crud:dashboardContent--><!--/v-->
 <!--v crud:cardList--><!--/v-->
 <!--/b-->
 <!--b crud:cardList:present--><ul class="crud-cards"><!--v crud:cards--><!--/v--></ul><!--/b-->
@@ -49,7 +50,8 @@
   <p>There's nothing here for you to manage. The overview only shows what your roles give you access to.</p>
 </div>
 <!--/b-->
-<!--b crud:card--><li><a href="{{v crud:cardUrl/}}"><span class="crud-card-label">{{v crud:cardLabel/}}</span><span class="crud-card-count">{{v crud:cardCount/}}</span></a></li><!--/b-->
+<!--b crud:card--><li><a href="{{v crud:cardUrl/}}"><span class="crud-card-label">{{v crud:cardLabel/}}</span><span class="crud-card-count">{{v crud:cardCount/}}</span><!--v crud:cardSummary--><!--/v--></a></li><!--/b-->
+<!--b crud:cardSummary:present--><span class="crud-card-summary"><!--v crud:cardSummaryText/--></span><!--/b-->
 
 <!--b crud:browse-->
 <div class="crud-toolbar">
@@ -104,7 +106,7 @@
 <!--b crud:empty-->
 <div class="crud-toolbar"><h1>{{v crud:entityLabelPlural/}}</h1><!--v crud:entityPages--><!--/v--></div>
 <div class="crud-empty">
-  <p>There are no {{v crud:entityLabelPlural/}} yet.</p>
+  <p>Nothing here yet.</p>
   <!--v crud:addFirst--><!--/v-->
 </div>
 <!--/b-->
@@ -116,7 +118,7 @@
   <!--v crud:entityPages--><!--/v-->
 </div>
 <div class="crud-empty">
-  <p>No {{v crud:entityLabelPlural/}} match '{{v crud:searchTerm/}}'.</p>
+  <p>Nothing matches '{{v crud:searchTerm/}}'.</p>
   <a class="crud-button" href="{{v crud:browseUrl/}}">Show all</a>
 </div>
 <!--/b-->
@@ -137,7 +139,7 @@
 <!--/b-->
 
 <!--b crud:delete-->
-<h1>Delete {{v crud:entityLabel/}}</h1>
+<h1><!--v crud:formTitle/--></h1>
 <p class="crud-warning">This can't be undone.</p>
 <dl class="crud-details"><!--v crud:details--><!--/v--></dl>
 <form class="crud-form" method="post" action="{{v crud:formUrl/}}">
@@ -150,7 +152,7 @@
 <!--/b-->
 
 <!--b crud:confirm-->
-<h1>{{v crud:actionLabel/}} {{v crud:entityLabel/}}</h1>
+<h1><!--v crud:formTitle/--></h1>
 <dl class="crud-details"><!--v crud:details--><!--/v--></dl>
 <form class="crud-form" method="post" action="{{v crud:formUrl/}}">
 <!--v route:inputs:--><!--/v-->

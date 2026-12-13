@@ -76,7 +76,10 @@ public class CrudDelete<T> extends CrudElement<T> {
             }
             switch (result.outcome()) {
                 case DELETED -> {
-                    flash(c, named(instance) + " has been deleted.");
+                    // the commit hooks get the row that was deleted, which can differ
+                    // from the one this request read before it was held
+                    @SuppressWarnings("unchecked") var deleted = (T) result.deleted();
+                    committed(c, "afterDeleteCommit", entity_.getOptions().getAfterDeleteCommitHooks(), deleted, named(deleted) + " has been deleted");
                     redirectToBrowseWithoutRow(c);
                     return;
                 }
@@ -98,7 +101,9 @@ public class CrudDelete<T> extends CrudElement<T> {
 
         var t = page(c);
         t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
-        pageTitle(t, "Delete " + entity_.getLabel());
+        var title = "Delete " + named(instance);
+        t.setValueEncoded(FORM_TITLE_VALUE, title);
+        pageTitle(t, title);
         var state = browseState(c);
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.delete).pathInfo(String.valueOf(id)).params(state));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
@@ -191,7 +196,7 @@ public class CrudDelete<T> extends CrudElement<T> {
             return new Result(manager.restore(id) == null ? Outcome.MISSING : Outcome.NOT_DELETED, null);
         }
         performHooks(c, "afterDelete", entity_.getOptions().getAfterDeleteHooks(), instance);
-        return new Result(Outcome.DELETED, null);
+        return new Result(Outcome.DELETED, null, instance);
     }
 
     enum Outcome {
@@ -204,6 +209,9 @@ public class CrudDelete<T> extends CrudElement<T> {
         CONSTRAINED
     }
 
-    record Result(Outcome outcome, String message) {
+    record Result(Outcome outcome, String message, Object deleted) {
+        Result(Outcome outcome, String message) {
+            this(outcome, message, null);
+        }
     }
 }

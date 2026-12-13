@@ -157,7 +157,7 @@ class CrudNewsroomTest {
 
         // publishing asks first, and remembers the page that it came from
         page = erin.press(row(page, "Harbour swim draws a record crowd"), "Publish");
-        assertEquals("Publish Article · The Harbour Gazette", page.title());
+        assertEquals("Publish Article \"Harbour swim draws a record crowd\" · The Harbour Gazette", page.title());
         assertEquals("review", newsroom_.stories.restore(6).getStatus());
         assertEquals("review", page.selectFirst("dd.crud-col-status").text());
         page = erin.submit(page, "form.crud-form");
@@ -215,7 +215,7 @@ class CrudNewsroomTest {
         // and what is published has none for anybody
         assertEquals(List.of("Edit", "Withdraw"), offered(row(page, "Ferry timetable changes in January")));
         page = chiara.press(row(page, "A winter of chamber music"), "Delete");
-        assertEquals("Delete Article · The Harbour Gazette", page.title());
+        assertEquals("Delete Article \"A winter of chamber music\" · The Harbour Gazette", page.title());
         page = chiara.submit(page, "form.crud-form");
         assertEquals("Article \"A winter of chamber music\" has been deleted.", flash(page));
         assertEquals(4, newsroom_.stories.count());
@@ -226,7 +226,7 @@ class CrudNewsroomTest {
     void aSearchSurvivesAnEdit() {
         var erin = loggedIn("erin.e");
         var page = erin.submit(erin.open(ADMIN + "articles"), "form.crud-search", "crudSearch", "MALIK");
-        assertEquals("2 Articles match 'MALIK'.", page.selectFirst(".crud-count").text());
+        assertEquals("Articles matching 'MALIK': 2", page.selectFirst(".crud-count").text());
         page = erin.click(page, "Title");
         assertEquals(List.of("A winter of chamber music", "Lighthouse opens for visitors"), column(page, "title"));
 
@@ -235,7 +235,7 @@ class CrudNewsroomTest {
         assertTrue(page.selectFirst("a:contains(Cancel)").attr("href").contains("crudSearch=MALIK"));
         page = erin.submit(page, "form.crud-form", "summary", "From April, on Sundays.");
         assertEquals("Article \"Lighthouse opens for visitors\" has been updated.", flash(page));
-        assertEquals("2 Articles match 'MALIK'.", page.selectFirst(".crud-count").text());
+        assertEquals("Articles matching 'MALIK': 2", page.selectFirst(".crud-count").text());
         assertEquals("ascending", page.selectFirst("th.crud-col-title").attr("aria-sort"));
         assertEquals("Lighthouse opens for visitors", erin.targetRow(page).child(0).text());
     }

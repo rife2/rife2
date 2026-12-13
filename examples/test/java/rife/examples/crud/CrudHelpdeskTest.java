@@ -184,7 +184,7 @@ class CrudHelpdeskTest {
         assertEquals("good", flashKind(page));
 
         page = admin_.press(row(page, "HD-0101"), "Close");
-        assertEquals("Close Ticket", page.selectFirst("h1").text());
+        assertEquals("Close Ticket \"HD-0101\"", page.selectFirst("h1").text());
         assertEquals("waiting", helpdesk_.tickets.restore(1).getStatus());
         page = admin_.submit(page, "form.crud-form");
         assertEquals("Ticket HD-0101 is closed.", flash(page));
@@ -202,7 +202,7 @@ class CrudHelpdeskTest {
 
         page = admin_.submit(admin_.press(row(page, "HD-0106"), "Delete"), "form.crud-form");
         assertEquals("Ticket \"HD-0106\" has been deleted.", flash(page));
-        assertEquals("5 Tickets.", page.selectFirst(".crud-count").text());
+        assertEquals("Tickets: 5", page.selectFirst(".crud-count").text());
         assertEquals(5, page.select("tbody tr").size());
         assertTrue(page.select("nav.crud-pages").isEmpty());
         assertEquals(List.of("HD-0106 deleted"), logged());
@@ -215,9 +215,9 @@ class CrudHelpdeskTest {
 
         // a percent sign is what was typed, not a wildcard
         page = admin_.submit(page, "form.crud-search", "crudSearch", "50%");
-        assertEquals("1 Ticket matches '50%'.", page.selectFirst(".crud-count").text());
+        assertEquals("Tickets matching '50%': 1", page.selectFirst(".crud-count").text());
         page = admin_.submit(page, "form.crud-search", "crudSearch", "5%V");
-        assertEquals("No Tickets match '5%V'.", page.selectFirst(".crud-empty p").text());
+        assertEquals("Nothing matches '5%V'.", page.selectFirst(".crud-empty p").text());
 
         page = admin_.open("/helpdesk/tickets?crudSort=due&crudDir=desc");
         assertEquals("HD-0106", column(page, "reference").get(0));
@@ -273,7 +273,7 @@ class CrudHelpdeskTest {
 
         var page = admin_.open("/helpdesk/log");
         assertEquals("Log entries · Helpdesk", page.title());
-        assertEquals("1 Log entry.", page.selectFirst(".crud-count").text());
+        assertEquals("Log entries: 1", page.selectFirst(".crud-count").text());
         assertEquals(List.of("waiting"), column(page, "what"));
         // nothing of it can be changed
         assertEquals(List.of(), offered(page.selectFirst("tbody tr")));

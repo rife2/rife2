@@ -67,9 +67,11 @@ import java.util.Map;
  * <h3>Doing your own work during the operations</h3>
  * <p>When something of your own has to happen while an operation is
  * performed, give it to the hooks of {@link CrudEntityOptions}:
- * {@code beforeAdd}, {@code afterAdd}, {@code beforeUpdate},
- * {@code afterUpdate}, {@code beforeDelete}, {@code afterDelete},
- * {@code beforeMove} and {@code afterMove}. They receive the context of the
+ * {@code prepare}, {@code beforeAdd}, {@code afterAdd},
+ * {@code afterAddCommit}, {@code beforeUpdate}, {@code afterUpdate},
+ * {@code afterUpdateCommit}, {@code beforeDelete}, {@code afterDelete},
+ * {@code afterDeleteCommit}, {@code beforeMove} and {@code afterMove}.
+ * They receive the context of the
  * request that performs the operation, a before hook can refuse it with a
  * message that the user gets to read, and an after hook runs inside the
  * transaction of the operation after what reached the database was
@@ -80,12 +82,16 @@ import java.util.Map;
  * <p>The hooks only run for operations that come through this
  * administration, code that stores the same beans directly doesn't trigger
  * them. A hook that fails is reported as that hook having failed, rather
- * than as the database having refused what was submitted.
+ * than as the database having refused what was submitted, except for the
+ * hooks that run after the commit, which can't take anything back and are
+ * logged instead.
  * <p>The before hooks decide, the after hooks do. An instance isn't
  * validated again after the before hooks have seen it, so a value that one
  * of them puts on it is stored unchecked, and whether the transaction of
  * the operation is already open when a before hook runs depends on the
  * entity, so what a before hook writes isn't taken back with the operation.
+ * Values that are worked out from what was entered belong in
+ * {@code prepare}, which runs before the validation.
  * The after hooks are the ones that run inside it.
  * <p>The three values below aren't a hook's to change either. An instance
  * that an after hook stores again into another list than the one that is
@@ -158,6 +164,7 @@ public class CrudAdmin extends Router {
     private Route dashboardRoute_ = null;
     private Route styleRoute_ = null;
     private final List<java.util.function.Function<Context, String>> head_ = new ArrayList<>();
+    private final List<java.util.function.Function<Context, String>> dashboard_ = new ArrayList<>();
     private boolean setup_ = false;
 
     /**
@@ -637,6 +644,43 @@ public class CrudAdmin extends Router {
 
         head_.add(content);
         return this;
+    }
+
+    /**
+     * Adds content to the overview, above the number of instances of each
+     * entity.
+     * <p>The content is written for each request, so it can show what's
+     * waiting right now:
+     * <pre>.dashboard(c -&gt; "&lt;p&gt;" + pendingReviews() + " models wait for a review.&lt;/p&gt;")</pre>
+     * <p>Everybody who can open the administration sees the overview, so
+     * content that only some users may see checks that itself. The content
+     * is written into the page as it stands, so encode the values that you
+     * put into it.
+     *
+     * @param content the function that writes the content for a request,
+     *                which can return {@code null} to add nothing
+     * @return this administration instance
+     * @see CrudEntityOptions#summary(java.util.function.Function)
+     * @since 1.11.0
+     */
+    public CrudAdmin dashboard(java.util.function.Function<Context, String> content) {
+        if (null == content) throw new IllegalArgumentException("content can't be null.");
+
+        verifyChangeable();
+
+        dashboard_.add(content);
+        return this;
+    }
+
+    String dashboard(Context c) {
+        var dashboard = new StringBuilder();
+        for (var content : dashboard_) {
+            var written = content.apply(c);
+            if (written != null) {
+                dashboard.append(written);
+            }
+        }
+        return dashboard.toString();
     }
 
     String head(Context c) {

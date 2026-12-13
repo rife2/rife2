@@ -26,6 +26,7 @@ public class CrudDashboard extends CrudElement<Object> {
     protected void perform(Context c) {
         var t = page(c);
         pageTitle(t, "Overview");
+        t.setValue("crud:dashboardContent", admin_.dashboard(c));
 
         var visible = false;
         for (var entity : admin_.getEntities()) {
@@ -36,6 +37,14 @@ public class CrudDashboard extends CrudElement<Object> {
             t.setValueEncoded("crud:cardLabel", entity.getLabelPlural());
             t.setValueEncoded("crud:cardUrl", c.urlFor(admin_.routes(entity).browse));
             t.setValue("crud:cardCount", entity.createManager(admin_.datasource()).count());
+            var summary = entity.getOptions().summary();
+            var summary_text = null == summary ? null : summary.apply(c);
+            if (null == summary_text) {
+                t.blankValue("crud:cardSummary");
+            } else {
+                t.setValueEncoded("crud:cardSummaryText", summary_text);
+                t.setBlock("crud:cardSummary", "crud:cardSummary:present");
+            }
             t.appendBlock("crud:cards", "crud:card");
         }
 

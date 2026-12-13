@@ -42,6 +42,12 @@ public class CrudEntityOptions<T> {
     private final Map<String, Map<String, String>> valueLabels_ = new LinkedHashMap<>();
     private final List<CrudAction<T>> actions_ = new ArrayList<>();
     private final List<CrudPageEntry<T>> pages_ = new ArrayList<>();
+    private final List<RowLink<T>> rowLinks_ = new ArrayList<>();
+    private java.util.function.Function<Context, String> summary_ = null;
+    private final List<CrudPrepareHook<T>> prepares_ = new ArrayList<>();
+    private final List<CrudCommitHook<T>> addCommits_ = new ArrayList<>();
+    private final List<CrudCommitHook<T>> updateCommits_ = new ArrayList<>();
+    private final List<CrudCommitHook<T>> deleteCommits_ = new ArrayList<>();
     private final List<CrudBeforeHook<T>> beforeAdds_ = new ArrayList<>();
     private final List<CrudAfterHook<T>> afterAdds_ = new ArrayList<>();
     private final List<CrudBeforeHook<T>> beforeUpdates_ = new ArrayList<>();
@@ -83,6 +89,12 @@ public class CrudEntityOptions<T> {
         // changing one afterwards is refused by the registration instead
         actions_.addAll(other.actions_);
         pages_.addAll(other.pages_);
+        rowLinks_.addAll(other.rowLinks_);
+        summary_ = other.summary_;
+        prepares_.addAll(other.prepares_);
+        addCommits_.addAll(other.addCommits_);
+        updateCommits_.addAll(other.updateCommits_);
+        deleteCommits_.addAll(other.deleteCommits_);
         beforeAdds_.addAll(other.beforeAdds_);
         afterAdds_.addAll(other.afterAdds_);
         beforeUpdates_.addAll(other.beforeUpdates_);
@@ -224,8 +236,8 @@ public class CrudEntityOptions<T> {
     }
 
     /**
-     * Renders a column of the browse table differently from the formatted
-     * value.
+     * Renders a column of the browse table differently from how its value
+     * would show.
      * <p>The renderer is executed for every cell of its column and returns
      * what that cell shows, so a status can be a badge instead of text:
      * <pre>.entity(Article.class, e -&gt; e
@@ -649,6 +661,91 @@ public class CrudEntityOptions<T> {
         return Collections.unmodifiableList(pages_);
     }
 
+    record RowLink<T>(String label, CrudLink<T> link) {
+    }
+
+    /**
+     * Adds a link to every row of the browse table, which can lead
+     * anywhere, also outside the administration.
+     * <p>It's a plain link, so it can be opened in a new tab and shows
+     * where it leads. A row that the link returns {@code null} for doesn't
+     * get it:
+     * <pre>.rowLink("View", (c, model) -&gt; model.isPublished() ? "/models/" + encodeUrl(model.getSlug()) : null)</pre>
+     * <p>The URL is written as it is returned, so encode the values of the
+     * instance that you put into it, for instance through
+     * {@link rife.tools.StringUtils#encodeUrl}. A URL that users stored
+     * themselves, like the website of a contact, can start with
+     * {@code javascript:}, so check that it starts with {@code https://}
+     * before you return it.
+     *
+     * @param label the label of the link
+     * @param link  decides where the link of each row leads
+     * @return this options instance
+     * @see CrudLink
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> rowLink(String label, CrudLink<T> link) {
+        verifyChangeable();
+        if (null == label) throw new IllegalArgumentException("label can't be null.");
+        if (label.isBlank()) throw new IllegalArgumentException("label can't be blank.");
+        if (null == link) throw new IllegalArgumentException("link can't be null.");
+
+        rowLinks_.add(new RowLink<>(label, link));
+        return this;
+    }
+
+    List<RowLink<T>> rowLinks() {
+        return Collections.unmodifiableList(rowLinks_);
+    }
+
+    /**
+     * Adds a line to the card of this entity on the overview, under its
+     * number of instances.
+     * <p>The line is written for each request, so it can say what needs
+     * attention right now:
+     * <pre>.summary(c -&gt; hiddenCount() + " hidden")</pre>
+     *
+     * @param summary the function that writes the line for a request,
+     *                which can return {@code null} for no line
+     * @return this options instance
+     * @see CrudAdmin#dashboard(java.util.function.Function)
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> summary(java.util.function.Function<Context, String> summary) {
+        verifyChangeable();
+        if (null == summary) throw new IllegalArgumentException("summary can't be null.");
+
+        summary_ = summary;
+        return this;
+    }
+
+    java.util.function.Function<Context, String> summary() {
+        return summary_;
+    }
+
+    /**
+     * Adds a hook that prepares an instance after the form of an addition
+     * or an update was read into it, and before it's validated.
+     * <p>Values that are worked out from what was entered go here, so that
+     * they're validated and stored with the rest. The hook runs before the
+     * validation, so a value can still be missing:
+     * <pre>.prepare((c, model) -&gt; model.setSearchText(Objects.toString(model.getName(), "") + " " + Objects.toString(model.getTags(), "")))</pre>
+     * <p>Hooks can be added several times and run in the order they were
+     * added.
+     *
+     * @param hook the hook to add
+     * @return this options instance
+     * @see CrudPrepareHook
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> prepare(CrudPrepareHook<T> hook) {
+        verifyChangeable();
+        if (null == hook) throw new IllegalArgumentException("hook can't be null.");
+
+        prepares_.add(hook);
+        return this;
+    }
+
     /**
      * Adds a hook that is executed right before an instance is added.
      * <p>The hook runs after the submission was validated, and it can refuse
@@ -768,6 +865,72 @@ public class CrudEntityOptions<T> {
         if (null == hook) throw new IllegalArgumentException("hook can't be null.");
 
         afterDeletes_.add(hook);
+        return this;
+    }
+
+    /**
+     * Adds a hook that is executed once the transaction of an addition has
+     * committed.
+     * <p>Work outside the database that must only happen when the addition is
+     * certain goes here. A hook that throws is logged, the hooks after it
+     * still run, and the user is told that the addition succeeded but that the
+     * work after it failed. Hooks can be added several times and run in the
+     * order they were added.
+     *
+     * @param hook the hook to add
+     * @return this options instance
+     * @see CrudCommitHook
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> afterAddCommit(CrudCommitHook<T> hook) {
+        verifyChangeable();
+        if (null == hook) throw new IllegalArgumentException("hook can't be null.");
+
+        addCommits_.add(hook);
+        return this;
+    }
+
+    /**
+     * Adds a hook that is executed once the transaction of an update has
+     * committed.
+     * <p>Work outside the database that must only happen when the update is
+     * certain goes here. A hook that throws is logged, the hooks after it
+     * still run, and the user is told that the update succeeded but that the
+     * work after it failed. Hooks can be added several times and run in the
+     * order they were added.
+     *
+     * @param hook the hook to add
+     * @return this options instance
+     * @see CrudCommitHook
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> afterUpdateCommit(CrudCommitHook<T> hook) {
+        verifyChangeable();
+        if (null == hook) throw new IllegalArgumentException("hook can't be null.");
+
+        updateCommits_.add(hook);
+        return this;
+    }
+
+    /**
+     * Adds a hook that is executed once the transaction of a deletion has
+     * committed.
+     * <p>Work outside the database that must only happen when the deletion is
+     * certain goes here. A hook that throws is logged, the hooks after it
+     * still run, and the user is told that the deletion succeeded but that the
+     * work after it failed. Hooks can be added several times and run in the
+     * order they were added.
+     *
+     * @param hook the hook to add
+     * @return this options instance
+     * @see CrudCommitHook
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> afterDeleteCommit(CrudCommitHook<T> hook) {
+        verifyChangeable();
+        if (null == hook) throw new IllegalArgumentException("hook can't be null.");
+
+        deleteCommits_.add(hook);
         return this;
     }
 
@@ -941,6 +1104,46 @@ public class CrudEntityOptions<T> {
      */
     public List<CrudAction<T>> getActions() {
         return Collections.unmodifiableList(actions_);
+    }
+
+    /**
+     * Retrieves the hooks that are executed once an addition has committed.
+     *
+     * @return the hooks, in the order that they were added
+     * @since 1.11.0
+     */
+    public List<CrudCommitHook<T>> getAfterAddCommitHooks() {
+        return Collections.unmodifiableList(addCommits_);
+    }
+
+    /**
+     * Retrieves the hooks that are executed once an update has committed.
+     *
+     * @return the hooks, in the order that they were added
+     * @since 1.11.0
+     */
+    public List<CrudCommitHook<T>> getAfterUpdateCommitHooks() {
+        return Collections.unmodifiableList(updateCommits_);
+    }
+
+    /**
+     * Retrieves the hooks that are executed once a deletion has committed.
+     *
+     * @return the hooks, in the order that they were added
+     * @since 1.11.0
+     */
+    public List<CrudCommitHook<T>> getAfterDeleteCommitHooks() {
+        return Collections.unmodifiableList(deleteCommits_);
+    }
+
+    /**
+     * Retrieves the hooks that prepare an instance before it's validated.
+     *
+     * @return the hooks, in the order that they were added
+     * @since 1.11.0
+     */
+    public List<CrudPrepareHook<T>> getPrepareHooks() {
+        return Collections.unmodifiableList(prepares_);
     }
 
     /**

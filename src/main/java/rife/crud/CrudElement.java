@@ -23,6 +23,8 @@ import rife.validation.Validated;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Provides what the operations of an administration have in common.
@@ -239,10 +241,10 @@ public abstract class CrudElement<T> implements Element {
     // and above the edit form
     Shown shown(Template t, T instance, String property) {
         var value = entity_.formattedValue(instance, property);
+        var displayed = entity_.displayedValue(instance, property);
         var renderer = entity_.getOptions().column(property);
-        var cell = renderer == null ? null : renderer.render(instance, value);
+        var cell = renderer == null ? null : renderer.render(instance, displayed);
         if (null == cell) {
-            var displayed = entity_.displayedValue(instance, property);
             t.setValueEncoded("crud:shownText", displayed);
             if ("bool".equals(entity_.valueKind(property)) && !displayed.equals(value)) {
                 t.setValue("crud:boolClass", "true".equals(value) ? "yes" : "no");
@@ -269,21 +271,21 @@ public abstract class CrudElement<T> implements Element {
             // responsibility
             case HTML -> {
                 t.setValue("crud:shownHtml", cell.content());
-                yield new Shown(t.getBlock("crud:shown:html"), null);
+                yield new Shown(t.getBlock("crud:shown:html"), cell.text());
             }
         };
     }
 
     // the text that a value shows, without its markup, or null when a
-    // renderer writes markup that has no text to take from it
+    // renderer writes markup without saying what it reads as
     String shownText(T instance, String property) {
-        var value = entity_.formattedValue(instance, property);
+        var displayed = entity_.displayedValue(instance, property);
         var renderer = entity_.getOptions().column(property);
-        var cell = renderer == null ? null : renderer.render(instance, value);
+        var cell = renderer == null ? null : renderer.render(instance, displayed);
         if (null == cell) {
-            return entity_.displayedValue(instance, property);
+            return displayed;
         }
-        return cell.kind() == CrudCell.Kind.HTML ? null : cell.content();
+        return cell.kind() == CrudCell.Kind.HTML ? cell.text() : cell.content();
     }
 
     // the row is named by the first text that it shows, as it shows it,
@@ -586,6 +588,84 @@ public abstract class CrudElement<T> implements Element {
     protected String refusalMessage(Context c) {
         var message = c.attribute(REFUSAL_ATTRIBUTE);
         return message == null ? null : String.valueOf(message);
+    }
+
+    // the operation can't be taken back anymore, so a hook that fails is
+    // logged, the hooks after it still do their own work, and the operation
+    // still reports its own outcome, with the failure appended
+    void committed(Context c, String name, List<CrudCommitHook<T>> hooks, T instance, String message) {
+        var failed = false;
+        for (var hook : hooks) {
+            try {
+                hook.committed(c, instance);
+            } catch (Exception e) {
+                if (e instanceof ControlFlowRuntimeException) {
+                    throw e;
+                }
+                Logger.getLogger("rife.crud").log(Level.SEVERE, "The " + name + " hook of " + entity_.getBeanClass().getName() + " failed.", e);
+                failed = true;
+            }
+        }
+        if (failed) {
+            warn(c, message + ", but the work that follows it failed.");
+        } else {
+            flash(c, message + ".");
+        }
+    }
+
+    // what an instance holds before its prepare hooks run, so that a form
+    // that comes back refused shows what was entered and stored, rather
+    // than values that the hooks worked out and that were never stored
+    java.util.Map<String, Object> beforePrepare(T instance) {
+        if (entity_.getOptions().getPrepareHooks().isEmpty()) {
+            return null;
+        }
+        var values = new java.util.HashMap<String, Object>();
+        try {
+            for (var property : BeanUtils.getPropertyNames(entity_.getBeanClass(), null, null, null)) {
+                try {
+                    values.put(property, BeanUtils.getPropertyValue(instance, property));
+                } catch (rife.tools.exceptions.BeanUtilsException e) {
+                    throw new PropertyAccessException(entity_.getBeanClass(), property, e);
+                }
+            }
+        } catch (rife.tools.exceptions.BeanUtilsException e) {
+            throw new PropertyAccessException(entity_.getBeanClass(), null, e);
+        }
+        return values;
+    }
+
+    void undoPrepare(T instance, java.util.Map<String, Object> values) {
+        if (null == values) {
+            return;
+        }
+        for (var value : values.entrySet()) {
+            try {
+                // only what the hooks changed is put back, so that the
+                // setters of everything else don't run again
+                if (java.util.Objects.equals(BeanUtils.getPropertyValue(instance, value.getKey()), value.getValue())) {
+                    continue;
+                }
+                BeanUtils.setPropertyValue(instance, value.getKey(), value.getValue());
+            } catch (rife.tools.exceptions.BeanUtilsException e) {
+                throw new PropertyAccessException(entity_.getBeanClass(), value.getKey(), e);
+            }
+        }
+    }
+
+    // a prepare hook fails like a before hook, and can send the request
+    // somewhere else like one
+    void prepare(Context c, T instance) {
+        for (var hook : entity_.getOptions().getPrepareHooks()) {
+            try {
+                hook.prepare(c, instance);
+            } catch (Exception e) {
+                if (e instanceof ControlFlowRuntimeException) {
+                    throw e;
+                }
+                throw hookFailure("prepare", e);
+            }
+        }
     }
 
     /**

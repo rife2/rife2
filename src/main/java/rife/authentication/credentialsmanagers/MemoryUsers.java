@@ -79,6 +79,10 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
             } catch (NoSuchAlgorithmException e) {
                 throw new VerifyCredentialsErrorException(credentials, e);
             }
+            // a stored password that its encryptor can't read matches nothing
+            if (null == password) {
+                return -1;
+            }
 
             // handle roles
             if (role_user.getRole() != null) {

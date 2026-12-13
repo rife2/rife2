@@ -238,7 +238,7 @@ public class TestCrudControl {
         var conversation = admin(admin -> admin
             .entity(CrudArticle.class, e -> e.addable(false)));
         var empty = conversation.doRequest("/admin/crudArticle").getText();
-        assertTrue(empty.contains("There are no CrudArticles yet."), empty);
+        assertTrue(empty.contains("Nothing here yet."), empty);
         assertFalse(empty.contains("Add the first one"), empty);
         assertFalse(conversation.doRequest("/admin/crudArticle/add").getText().contains("<form class=\"crud-form\""));
     }

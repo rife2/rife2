@@ -112,12 +112,13 @@
 .crud-empty p { color: var(--crud-muted); margin-top: 0; }
 .crud-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); }
 .crud-cards a {
-  display: flex; align-items: baseline; justify-content: space-between; gap: .5rem;
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem;
   padding: .9rem 1rem; background: var(--crud-surface); color: var(--crud-ink);
   border: 1px solid var(--crud-border); border-radius: var(--crud-radius); text-decoration: none;
 }
 .crud-cards a:hover, .crud-cards a:focus-visible { border-color: var(--crud-accent); }
 .crud-card-count { color: var(--crud-muted); font-variant-numeric: tabular-nums; }
+.crud-card-summary { flex-basis: 100%; font-size: .82rem; color: var(--crud-muted); }
 .crud-form { background: var(--crud-surface); border: 1px solid var(--crud-border); border-radius: var(--crud-radius); padding: 1rem; display: grid; gap: .9rem; }
 .crud-section { display: grid; gap: .9rem; margin: 0; padding: .9rem 1rem 1rem; border: 1px solid var(--crud-border); border-radius: var(--crud-radius); }
 .crud-section legend { padding: 0 .35rem; font-size: .82rem; font-weight: 600; color: var(--crud-muted); }

@@ -85,6 +85,47 @@ public class TestReloadScanner {
         assertSettlesAfterChange(scanner);
     }
 
+    // bld compiles every source each time, so every class file is written
+    // again while only some of them hold something new
+    @Test
+    void testRewrittenClassWithTheSameContentIsNotAChange(@TempDir Path directory)
+    throws Exception {
+        var changed = directory.resolve("A.class");
+        var rewritten = directory.resolve("B.class");
+        Files.writeString(changed, "a");
+        Files.writeString(rewritten, "b");
+        var scanner = new ReloadScanner(List.of(directory), ReloadScanner.CLASS_FILES);
+
+        var later = FileTime.fromMillis(System.currentTimeMillis() + 5000);
+        Files.writeString(changed, "aa");
+        Files.setLastModifiedTime(changed, later);
+        Files.writeString(rewritten, "b");
+        Files.setLastModifiedTime(rewritten, later);
+        assertEquals(Set.of(changed), assertSettlesAfterChange(scanner));
+
+        Files.writeString(changed, "aa");
+        Files.setLastModifiedTime(changed, FileTime.fromMillis(System.currentTimeMillis() + 10000));
+        assertTrue(scanner.drain().isEmpty(), "nothing new was compiled");
+
+        Files.writeString(rewritten, "bb");
+        Files.setLastModifiedTime(rewritten, FileTime.fromMillis(System.currentTimeMillis() + 15000));
+        assertEquals(Set.of(rewritten), scanner.drain());
+    }
+
+    @Test
+    void testClassesWrittenAgainWithTheSameContentNeverSettle(@TempDir Path directory)
+    throws Exception {
+        var class_file = directory.resolve("A.class");
+        Files.writeString(class_file, "a");
+        var scanner = new ReloadScanner(List.of(directory), ReloadScanner.CLASS_FILES);
+
+        Files.writeString(class_file, "a");
+        Files.setLastModifiedTime(class_file, FileTime.fromMillis(System.currentTimeMillis() + 5000));
+        for (var i = 0; i < 4; i++) {
+            assertTrue(scanner.settled().isEmpty(), "nothing new was compiled");
+        }
+    }
+
     @Test
     void testDeletedFileIsAChange(@TempDir Path directory)
     throws Exception {

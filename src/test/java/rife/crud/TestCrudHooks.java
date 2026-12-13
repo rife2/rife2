@@ -104,6 +104,183 @@ public class TestCrudHooks {
     }
 
     @Test
+    void testPrepareWorksOutValuesThatAreValidatedAndStoredWithTheRest() {
+        var seen_by_before = new ArrayList<String>();
+        var conversation = articles(e -> e
+            .prepare((c, article) -> article.setBody("About " + article.getTitle().trim()))
+            .beforeAdd((c, article) -> {
+                seen_by_before.add(article.getBody());
+                return null;
+            }));
+
+        conversation.doRequest("/admin/crudArticle/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", " Tides "));
+        var added = articles_.restore().get(0);
+        assertEquals("About Tides", added.getBody());
+        assertEquals(List.of("About Tides"), seen_by_before);
+
+        conversation.doRequest("/admin/crudArticle/edit/" + added.getId(), new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Currents")
+            .parameter("status", "draft"));
+        assertEquals("About Currents", articles_.restore(added.getId()).getBody());
+    }
+
+    @Test
+    void testARefusedFormShowsWhatWasEnteredRatherThanWhatPrepareSet() {
+        var conversation = articles(e -> e.prepare((c, article) -> article.setFeatured(true)));
+        var id = article("Stored", 0);
+
+        // an unticked checkbox sends nothing, so the form falls back to the
+        // instance, which mustn't hold what was never stored
+        var add = conversation.doRequest("/admin/crudArticle/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "New")
+            .parameter("status", "unknown")).getText();
+        assertTrue(add.contains("crud-errors"), add);
+        assertFalse(add.contains("name=\"featured\" value=\"true\" checked"), add);
+
+        var edit = conversation.doRequest("/admin/crudArticle/edit/" + id, new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Changed")
+            .parameter("status", "unknown")).getText();
+        assertTrue(edit.contains("crud-errors"), edit);
+        assertFalse(edit.contains("name=\"featured\" value=\"true\" checked"), edit);
+        assertFalse(articles_.restore(id).isFeatured());
+    }
+
+    @Test
+    void testWhatPrepareSetsIsValidated() {
+        var conversation = articles(e -> e.prepare((c, article) -> article.setTitle(article.getTitle().repeat(20))));
+        var id = article("Short", 0);
+
+        var refused = conversation.doRequest("/admin/crudArticle/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Long")).getText();
+        assertTrue(refused.contains("crud-errors"), refused);
+        assertEquals(1, articles_.count());
+
+        conversation.doRequest("/admin/crudArticle/edit/" + id, new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Longer")
+            .parameter("status", "draft"));
+        assertEquals("Short", articles_.restore(id).getTitle());
+    }
+
+    @Test
+    void testCommitHooksRunOnceTheOperationIsCommitted() {
+        var ran = new ArrayList<String>();
+        var conversation = articles(e -> e
+            .afterAddCommit((c, article) -> ran.add("added " + article.getTitle() + " " + committedCount(articles_)))
+            .afterUpdateCommit((c, article) -> ran.add("updated " + committed(() -> articles_.restore(article.getId()).getTitle())))
+            .afterDeleteCommit((c, article) -> ran.add("deleted " + article.getTitle() + " " + committedCount(articles_)))
+            .beforeDelete((c, article) -> "Locked".equals(article.getTitle()) ? "It's locked." : null));
+
+        conversation.doRequest("/admin/crudArticle/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Fresh"));
+        var id = articles_.restore().get(0).getId();
+        conversation.doRequest("/admin/crudArticle/edit/" + id, new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Locked")
+            .parameter("status", "draft"));
+        conversation.doRequest("/admin/crudArticle/delete/" + id, new MockRequest().method(RequestMethod.POST));
+        conversation.doRequest("/admin/crudArticle/edit/" + id, new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Gone")
+            .parameter("status", "draft"));
+        conversation.doRequest("/admin/crudArticle/delete/" + id, new MockRequest().method(RequestMethod.POST));
+
+        // a refused deletion has nothing to follow up on
+        assertEquals(List.of("added Fresh 1", "updated Locked", "updated Gone", "deleted Gone 0"), ran);
+    }
+
+    // read on another thread, through its own connection, which only sees
+    // what was committed
+    private <V> V committed(java.util.function.Supplier<V> read) {
+        var value = new java.util.concurrent.CompletableFuture<V>();
+        var reader = new Thread(() -> value.complete(read.get()));
+        reader.start();
+        try {
+            return value.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private int committedCount(GenericQueryManager<?> manager) {
+        return committed(manager::count);
+    }
+
+    @Test
+    void testCommitHooksOfAnUnorderedEntitySeeTheCommittedOperation() {
+        var ran = new ArrayList<String>();
+        var conversation = subscribers(e -> e
+            .afterAddCommit((c, subscriber) -> ran.add("added " + committedCount(subscribers_)))
+            .afterUpdateCommit((c, subscriber) -> ran.add("updated " + committed(() -> subscribers_.restore(subscriber.getId()).getName())))
+            .afterDeleteCommit((c, subscriber) -> ran.add("deleted " + committedCount(subscribers_))));
+
+        conversation.doRequest("/admin/crudSubscriber/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("email", "ada@example.com"));
+        var id = subscribers_.restore().get(0).getId();
+        conversation.doRequest("/admin/crudSubscriber/edit/" + id, new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("email", "ada@example.com")
+            .parameter("name", "Ada"));
+        conversation.doRequest("/admin/crudSubscriber/delete/" + id, new MockRequest().method(RequestMethod.POST));
+
+        assertEquals(List.of("added 1", "updated Ada", "deleted 0"), ran);
+    }
+
+    @Test
+    void testADeletionHandsItsCommitHooksTheRowThatWasDeleted() {
+        var id = article("Read early", 0);
+        var titles = new ArrayList<String>();
+        // what the held row says can differ from what the request read
+        // before it was held, like after an update that finished meanwhile
+        var conversation = articles(e -> e
+            .beforeDelete((c, article) -> {
+                article.setTitle("Held");
+                return null;
+            })
+            .afterDeleteCommit((c, article) -> titles.add(article.getTitle())));
+
+        var response = conversation.doRequest("/admin/crudArticle/delete/" + id, new MockRequest().method(RequestMethod.POST));
+        assertEquals(List.of("Held"), titles);
+        var browse = conversation.doRequest(response.getHeader("Location")).getText();
+        assertTrue(browse.contains("CrudArticle &quot;Held&quot; has been deleted."), browse);
+    }
+
+    @Test
+    void testAFailingCommitHookDoesntStopTheOnesAfterIt() {
+        var id = article("Doomed", 0);
+        var ran = new ArrayList<String>();
+        var conversation = articles(e -> e
+            .afterDeleteCommit((c, article) -> {
+                throw new RuntimeException("the file is locked");
+            })
+            .afterDeleteCommit((c, article) -> ran.add("second")));
+
+        conversation.doRequest("/admin/crudArticle/delete/" + id, new MockRequest().method(RequestMethod.POST));
+        assertEquals(List.of("second"), ran);
+    }
+
+    @Test
+    void testACommitHookThatFailsLeavesTheOperationInPlace() {
+        var id = article("Doomed", 0);
+        var conversation = articles(e -> e.afterDeleteCommit((c, article) -> {
+            throw new RuntimeException("the file is locked");
+        }));
+
+        var response = conversation.doRequest("/admin/crudArticle/delete/" + id, new MockRequest().method(RequestMethod.POST));
+        assertEquals(0, articles_.count());
+        var browse = conversation.doRequest(response.getHeader("Location")).getText();
+        assertTrue(browse.contains("crud-flash-warn\" role=\"alert\">CrudArticle &quot;Doomed&quot; has been deleted, but the work that follows it failed.</p>"), browse);
+    }
+
+    @Test
     void testTheFirstRefusalWins() {
         List<String> ran = new ArrayList<>();
         var conversation = articles(e -> e

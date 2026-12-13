@@ -6,9 +6,9 @@ package rife.crud;
 
 /**
  * This class describes a single cell of the browse table, as a
- * {@link CrudColumnRenderer} renders it instead of the formatted value.
+ * {@link CrudColumnRenderer} renders it instead of the value.
  * <p>A cell is one of three things: text, which is displayed like the
- * formatted value would have been; a badge, which wraps the text in a small
+ * value would have been; a badge, which wraps the text in a small
  * marker that can be styled by name; or markup, which is written into the
  * cell as-is.
  *
@@ -22,16 +22,18 @@ public final class CrudCell {
     private final Kind kind_;
     private final String content_;
     private final String style_;
+    private final String text_;
 
-    private CrudCell(Kind kind, String content, String style) {
+    private CrudCell(Kind kind, String content, String style, String text) {
         kind_ = kind;
         content_ = content;
         style_ = style;
+        text_ = text;
     }
 
     /**
      * Creates a cell that displays text.
-     * <p>The text is encoded like the formatted value would have been,
+     * <p>The text is encoded like the value would have been,
      * which makes this the way to show a computed value instead of a
      * stored one.
      *
@@ -42,7 +44,7 @@ public final class CrudCell {
     public static CrudCell text(String text) {
         if (null == text) throw new IllegalArgumentException("text can't be null.");
 
-        return new CrudCell(Kind.TEXT, text, null);
+        return new CrudCell(Kind.TEXT, text, null, null);
     }
 
     /**
@@ -85,7 +87,7 @@ public final class CrudCell {
             throw new IllegalArgumentException("The badge style '" + style + "' isn't usable, use letters, digits, hyphens and underscores.");
         }
 
-        return new CrudCell(Kind.BADGE, text, style);
+        return new CrudCell(Kind.BADGE, text, style, null);
     }
 
     /**
@@ -95,14 +97,39 @@ public final class CrudCell {
      * {@link rife.tools.StringUtils#encodeHtml}. A value that is written
      * without encoding renders whatever it happens to contain.
      *
+     * <p>Markup has no text that names its row, so the next text column
+     * of the row names it in the buttons and the messages, or otherwise its
+     * identifier. Use {@link #html(String, String)} for markup that should
+     * name its row, like a link around the name of an instance.
+     *
      * @param html the markup of the cell
      * @return the cell
      * @since 1.11.0
      */
     public static CrudCell html(String html) {
+        return html(html, null);
+    }
+
+    /**
+     * Creates a cell that writes markup into the browse table as-is, and
+     * reads as text.
+     * <p>The text names the row in its buttons and in the messages about
+     * it, like the text of any other cell would:
+     * <pre>.column("name", (model, value) -&gt; CrudCell.html(
+     *     "&lt;a href=\"/models/" + encodeUrl(model.getSlug()) + "\"&gt;" + encodeHtml(value) + "&lt;/a&gt;", value))</pre>
+     * <p>Nothing in the markup is encoded, like with {@link #html(String)}.
+     * The text is encoded wherever it's written.
+     *
+     * @param html the markup of the cell
+     * @param text what the cell reads as; or {@code null} for markup that
+     *             doesn't name its row
+     * @return the cell
+     * @since 1.11.0
+     */
+    public static CrudCell html(String html, String text) {
         if (null == html) throw new IllegalArgumentException("html can't be null.");
 
-        return new CrudCell(Kind.HTML, html, null);
+        return new CrudCell(Kind.HTML, html, null, text);
     }
 
     Kind kind() {
@@ -115,5 +142,9 @@ public final class CrudCell {
 
     String style() {
         return style_;
+    }
+
+    String text() {
+        return text_;
     }
 }

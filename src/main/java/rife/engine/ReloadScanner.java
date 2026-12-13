@@ -16,7 +16,10 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -46,10 +49,16 @@ class ReloadScanner {
     private record Scan(Map<Path, FileStamp> files, boolean complete) {
     }
 
+    private record Content(FileStamp stamp, byte[] digest) {
+    }
+
     private final List<Path> directories_ = new ArrayList<>();
     private final Set<Path> present_ = new HashSet<>();
     private final Predicate<Path> files_;
     private Map<Path, FileStamp> snapshot_;
+    // bld compiles every source each time and so rewrites every class file,
+    // the contents tell which of them really changed
+    private final Map<Path, Content> contents_ = new HashMap<>();
     private final Set<Path> pending_ = new LinkedHashSet<>();
     private boolean changed_ = false;
     private boolean incomplete_;
@@ -63,6 +72,7 @@ class ReloadScanner {
         var scan = scan(directories_);
         snapshot_ = scan.files();
         incomplete_ = !scan.complete();
+        remember(snapshot_);
     }
 
     // the files of a new directory are taken along right away, a change to them
@@ -76,6 +86,7 @@ class ReloadScanner {
         var scan = scan(List.of(directory));
         snapshot_.putAll(scan.files());
         incomplete_ = incomplete_ || !scan.complete();
+        remember(scan.files());
     }
 
     // reports the files that stopped changing rather than each change, so that
@@ -94,6 +105,8 @@ class ReloadScanner {
             // starting point instead of reporting the difference as a change
             incomplete_ = false;
             snapshot_ = scan.files();
+            contents_.keySet().retainAll(snapshot_.keySet());
+            remember(snapshot_);
             pending_.clear();
             changed_ = false;
             stable_ = 0;
@@ -131,6 +144,8 @@ class ReloadScanner {
 
         if (incomplete_) {
             incomplete_ = false;
+            contents_.keySet().retainAll(scan.files().keySet());
+            remember(scan.files());
         } else {
             pending_.addAll(changedFiles(snapshot_, scan.files()));
         }
@@ -142,19 +157,56 @@ class ReloadScanner {
         return result;
     }
 
-    private static Set<Path> changedFiles(Map<Path, FileStamp> before, Map<Path, FileStamp> after) {
+    private Set<Path> changedFiles(Map<Path, FileStamp> before, Map<Path, FileStamp> after) {
         var result = new LinkedHashSet<Path>();
         for (var entry : after.entrySet()) {
-            if (!entry.getValue().equals(before.get(entry.getKey()))) {
-                result.add(entry.getKey());
+            var path = entry.getKey();
+            if (!entry.getValue().equals(before.get(path)) &&
+                !sameContent(path, entry.getValue())) {
+                result.add(path);
             }
         }
         for (var path : before.keySet()) {
             if (!after.containsKey(path)) {
                 result.add(path);
+                contents_.remove(path);
             }
         }
         return result;
+    }
+
+    private void remember(Map<Path, FileStamp> files) {
+        for (var entry : files.entrySet()) {
+            sameContent(entry.getKey(), entry.getValue());
+        }
+    }
+
+    // whether a file still holds what it held before, keeping what it holds now
+    private boolean sameContent(Path file, FileStamp stamp) {
+        if (!CLASS_FILES.test(file)) {
+            return false;
+        }
+
+        var previous = contents_.get(file);
+        if (previous != null && previous.stamp().equals(stamp)) {
+            return true;
+        }
+
+        var digest = digest(file);
+        if (null == digest) {
+            contents_.remove(file);
+            return false;
+        }
+        contents_.put(file, new Content(stamp, digest));
+        return previous != null && Arrays.equals(previous.digest(), digest);
+    }
+
+    private static byte[] digest(Path file) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
+        } catch (IOException | NoSuchAlgorithmException e) {
+            return null;
+        }
     }
 
     static FileStamp stamp(Path file) {
