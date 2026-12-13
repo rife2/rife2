@@ -156,7 +156,7 @@ public abstract class CrudElement<T> implements Element {
             t.setValueEncoded("crud:menuLabel", link.getKey());
             t.setValueEncoded("crud:menuUrl", link.getValue().apply(c));
             t.blankValue("crud:menuCurrent");
-            t.appendBlock("crud:menu", "crud:menuItem");
+            t.appendBlock("crud:menu", admin_.isPostLink(link.getKey()) ? "crud:menuItem:post" : "crud:menuItem");
         }
 
         var flash = c.attribute(FLASH_SHOWN_ATTRIBUTE);
@@ -294,11 +294,17 @@ public abstract class CrudElement<T> implements Element {
     // trimming also drops the control characters, like the one that an
     // unset char holds
     String nameOf(T instance) {
+        var property = namingProperty(instance);
+        return null == property ? null : shownText(instance, property);
+    }
+
+    // the column whose text names an instance
+    String namingProperty(T instance) {
         for (var property : entity_.getListedProperties()) {
             if ("text".equals(entity_.valueKind(property))) {
                 var text = shownText(instance, property);
                 if (text != null && !text.trim().isEmpty()) {
-                    return text;
+                    return property;
                 }
             }
         }
@@ -310,6 +316,35 @@ public abstract class CrudElement<T> implements Element {
     String named(T instance) {
         var name = nameOf(instance);
         return entity_.getLabel() + (null == name ? " " + entity_.identifierValue(instance) : " \"" + name + "\"");
+    }
+
+    // a browser sends the lines of a textarea with CRLF, which would turn
+    // every stored text into a different one on each save and make an
+    // unchanged field read as changed next to what's stored
+    void normalizeLineEndings(T instance, List<String> properties) {
+        for (var property : properties) {
+            try {
+                if (BeanUtils.getPropertyValue(instance, property) instanceof String text && text.indexOf('\r') != -1) {
+                    BeanUtils.setPropertyValue(instance, property, text.replace("\r\n", "\n").replace('\r', '\n'));
+                }
+            } catch (rife.tools.exceptions.BeanUtilsException e) {
+                throw new PropertyAccessException(entity_.getBeanClass(), property, e);
+            }
+        }
+    }
+
+    static final String FILTER_PREFIX = "crudFilter.";
+
+    // what the details of an instance show: its row, then the properties
+    // that are asked for on top of it
+    List<String> detailProperties() {
+        var result = new ArrayList<>(entity_.getListedProperties());
+        for (var property : entity_.getOptions().details()) {
+            if (!result.contains(property)) {
+                result.add(property);
+            }
+        }
+        return result;
     }
 
     // the details of an instance, the way its row shows them
@@ -355,7 +390,8 @@ public abstract class CrudElement<T> implements Element {
      * Collects the state of the browse page that this operation came from,
      * as its row links carried it along.
      * <p>This lets finishing or cancelling an operation land back on the
-     * page it started from, searched, sorted and paged the way it was.
+     * page it started from, searched, filtered, sorted and paged the way it
+     * was.
      * The state is validated the way the browse page itself validates it, so
      * a form whose fields happen to carry these names doesn't put what was
      * typed into them in a URL.
@@ -375,6 +411,12 @@ public abstract class CrudElement<T> implements Element {
             state.put("crudSort", new String[]{sort});
             if ("desc".equals(c.parameter("crudDir"))) {
                 state.put("crudDir", new String[]{"desc"});
+            }
+        }
+        for (var property : entity_.getOptions().filters()) {
+            var value = c.parameter(FILTER_PREFIX + property);
+            if (value != null && entity_.filterValues(property).contains(value)) {
+                state.put(FILTER_PREFIX + property, new String[]{value});
             }
         }
         var offset = c.parameterInt("crudOffset", 0);

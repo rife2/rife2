@@ -8,6 +8,7 @@ import rife.database.queries.AbstractWhereDelegateQuery;
 import rife.database.queries.Select;
 import rife.database.querymanagers.generic.GenericQueryManager;
 import rife.engine.Context;
+import rife.template.Template;
 import rife.web.PagedNavigation;
 
 import java.util.ArrayList;
@@ -28,10 +29,13 @@ import java.util.Set;
  * <p>The instances of an entity that is ordered manually are shown in the
  * order of their ordinal, the others in the order of their identifier, so
  * that paging through them shows each of them exactly once.
- * <p>The table is searched through the columns that hold text, without
- * regard for case, and sorted by clicking the header of any column whose
- * value the database keeps. A page that searches or sorts doesn't offer the
- * move buttons, since an instance is moved between the neighbours that its
+ * <p>The table is searched through the columns that hold text and the
+ * properties that are {@linkplain CrudEntityOptions#searchAlso searched as well},
+ * without regard for case, filtered on the properties that have a
+ * {@linkplain CrudEntityOptions#filter filter}, and sorted by clicking the
+ * header of any column whose value the database keeps. It opens in the
+ * order that {@link CrudEntityOptions#sortBy} sets. A page that searches,
+ * filters or sorts doesn't offer the move buttons, since an instance is moved between the neighbours that its
  * row sits between, which such a page doesn't show.
  * <p>The rows are shown as the instances describe themselves, since looking
  * every one of them up again would cost a query for each row of every page.
@@ -69,13 +73,31 @@ public class CrudBrowse<T> extends CrudElement<T> {
             sort = null;
         }
         var descending = "desc".equals(c.parameter("crudDir"));
+        // the order that the page opens in stays out of its links, like the
+        // order of a page that has none
+        var requested = sort;
+        if (null == sort && entity_.getOptions().sortBy() != null) {
+            sort = entity_.getOptions().sortBy();
+            descending = entity_.getOptions().isSortDescending();
+        }
+
+        // a filter value that the property can't hold is left out, like a
+        // sort that was typed into the URL
+        var filters = new LinkedHashMap<String, String>();
+        for (var property : entity_.getOptions().filters()) {
+            var value = c.parameter(FILTER_PREFIX + property);
+            if (value != null && entity_.filterValues(property).contains(value)) {
+                filters.put(property, value);
+            }
+        }
+        var narrowed = search != null || !filters.isEmpty();
 
         var limit = entity_.getOptions().getPageSize();
         var offset = Math.max(0, c.parameterInt("crudOffset", 0));
         int count;
-        if (search != null) {
+        if (narrowed) {
             var count_query = manager.getCountQuery();
-            applySearch(count_query, search);
+            narrow(count_query, search, filters);
             count = manager.count(count_query);
         } else {
             count = manager.count();
@@ -107,28 +129,50 @@ public class CrudBrowse<T> extends CrudElement<T> {
             }
         }
 
+        // the parameters that keep the search, the sort and the filters,
+        // which every link of this page carries along
+        var sorting = new LinkedHashMap<String, String[]>();
+        if (requested != null) {
+            sorting.put("crudSort", new String[]{requested});
+            if (descending) {
+                sorting.put("crudDir", new String[]{"desc"});
+            }
+        }
+        var filtering = new LinkedHashMap<String, String[]>();
+        for (var filter : filters.entrySet()) {
+            filtering.put(FILTER_PREFIX + filter.getKey(), new String[]{filter.getValue()});
+        }
+
         // the label leads, since a sentence would lowercase it and break
         // labels like IDs
+        var count_text = new StringBuilder(entity_.getLabelPlural());
         if (search != null) {
-            t.setValueEncoded("crud:countText", entity_.getLabelPlural() + " matching '" + search + "': " + count);
-            // showing everything again keeps the order it was shown in
-            var everything = c.urlFor(routes.browse);
-            if (sort != null) {
-                everything.param("crudSort", sort);
-                if (descending) {
-                    everything.param("crudDir", "desc");
-                }
+            count_text.append(" matching '").append(search).append("'");
+        }
+        if (!filters.isEmpty()) {
+            var described = new ArrayList<String>();
+            for (var filter : filters.entrySet()) {
+                described.add(entity_.getPropertyLabel(filter.getKey()) + ": " + entity_.shownValue(filter.getKey(), filter.getValue()));
             }
-            t.setValueEncoded("crud:browseUrl", everything);
+            count_text.append(" (").append(String.join(", ", described)).append(")");
+        }
+        t.setValueEncoded("crud:countText", count_text.append(": ").append(count).toString());
+        // showing everything again keeps the order it was shown in
+        t.setValueEncoded("crud:browseUrl", c.urlFor(routes.browse).params(sorting));
+        if (narrowed) {
             t.setBlock("crud:showAll", "crud:showAll:present");
         } else {
-            t.setValueEncoded("crud:countText", entity_.getLabelPlural() + ": " + count);
             t.blankValue("crud:showAll");
+        }
+        if (search != null) {
+            t.setValueEncoded("crud:noresultsText", "Nothing matches '" + search + "'.");
+        } else {
+            t.setValueEncoded("crud:noresultsText", "Nothing matches these filters.");
         }
         // a sorted page of an ordered entity hides the order that its
         // instances are moved in, so the way back to it is offered
         if (entity_.isOrdered() && sort != null) {
-            var manual = c.urlFor(routes.browse);
+            var manual = c.urlFor(routes.browse).params(filtering);
             if (search != null) {
                 manual.param("crudSearch", search);
             }
@@ -144,24 +188,49 @@ public class CrudBrowse<T> extends CrudElement<T> {
             // field of the form
             t.setValueEncoded("crud:searchUrl", c.urlFor(routes.browse));
             t.setValueEncoded("crud:searchTerm", search == null ? "" : search);
-            if (sort != null) {
-                t.setValueEncoded("crud:sortProperty", sort);
-                t.setValue("crud:sortDir", descending ? "desc" : "asc");
-                t.setBlock("crud:searchSort", "crud:searchSort:present");
-            } else {
-                t.blankValue("crud:searchSort");
-            }
+            var kept = new LinkedHashMap<>(sorting);
+            kept.putAll(filtering);
+            t.setValue("crud:searchState", stateInputs(t, kept));
             t.setBlock("crud:search", "crud:search:present");
         } else {
             t.blankValue("crud:search");
         }
 
+        t.blankValue("crud:filters");
+        if (!entity_.getOptions().filters().isEmpty()) {
+            t.blankValue("crud:filterGroups");
+            for (var property : entity_.getOptions().filters()) {
+                // a filter changes what the page shows, so it starts on the
+                // first page again, with the rest of the state kept
+                var others = new LinkedHashMap<>(sorting);
+                others.putAll(filtering);
+                others.remove(FILTER_PREFIX + property);
+                if (search != null) {
+                    others.put("crudSearch", new String[]{search});
+                }
+                var current = filters.get(property);
+
+                t.setValueEncoded("crud:filterLabel", entity_.getPropertyLabel(property));
+                t.blankValue("crud:filterOptions");
+                t.setValueEncoded("crud:filterUrl", c.urlFor(routes.browse).params(others));
+                t.setValueEncoded("crud:filterValue", "All");
+                t.appendBlock("crud:filterOptions", null == current ? "crud:filterOption:current" : "crud:filterOption");
+                for (var value : entity_.filterValues(property)) {
+                    t.setValueEncoded("crud:filterUrl", c.urlFor(routes.browse).params(others).param(FILTER_PREFIX + property, value));
+                    t.setValueEncoded("crud:filterValue", entity_.shownValue(property, value));
+                    t.appendBlock("crud:filterOptions", value.equals(current) ? "crud:filterOption:current" : "crud:filterOption");
+                }
+                t.appendBlock("crud:filterGroups", "crud:filterGroup");
+            }
+            t.setBlock("crud:filters", "crud:filters:present");
+        }
+
         for (var property : entity_.getListedProperties()) {
             t.setValueEncoded("crud:columnLabel", entity_.getPropertyLabel(property));
-            t.setValueEncoded("crud:columnClass", columnClass(property));
+            t.setValueEncoded("crud:columnClass", browseColumnClass(property, null));
             if (entity_.isSortable(property)) {
                 var active = property.equals(sort);
-                var url = c.urlFor(routes.browse).param("crudSort", property);
+                var url = c.urlFor(routes.browse).params(filtering).param("crudSort", property);
                 if (active && !descending) {
                     url.param("crudDir", "desc");
                 }
@@ -185,8 +254,8 @@ public class CrudBrowse<T> extends CrudElement<T> {
         // paging over an unordered result is only stable when the database
         // is told what the order is, so there's always an order by
         var query = manager.getRestoreQuery().limit(limit).offset(offset);
-        if (search != null) {
-            applySearch(query, search);
+        if (narrowed) {
+            narrow(query, search, filters);
         }
         if (sort != null) {
             query.orderBy(entity_.getColumnName(sort), descending ? Select.DESC : Select.ASC);
@@ -208,8 +277,8 @@ public class CrudBrowse<T> extends CrudElement<T> {
         var instances = manager.restore(query);
 
         // an instance is moved between the neighbours that its row sits
-        // between, which a page that searches or sorts doesn't show
-        var reorderable = entity_.isOrdered() && entity_.getOptions().isMovable() && null == search && null == sort;
+        // between, which a page that searches, filters or sorts doesn't show
+        var reorderable = entity_.isOrdered() && entity_.getOptions().isMovable() && !narrowed && null == sort;
 
         // the operations of a row carry the state of this page along, so
         // that finishing or cancelling one lands back on it
@@ -217,12 +286,8 @@ public class CrudBrowse<T> extends CrudElement<T> {
         if (search != null) {
             state.put("crudSearch", new String[]{search});
         }
-        if (sort != null) {
-            state.put("crudSort", new String[]{sort});
-            if (descending) {
-                state.put("crudDir", new String[]{"desc"});
-            }
-        }
+        state.putAll(sorting);
+        state.putAll(filtering);
         if (offset > 0) {
             state.put("crudOffset", new String[]{String.valueOf(offset)});
         }
@@ -231,13 +296,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
         // form, which replaces the query string of its action with its own
         // fields, so the state that has to survive rides along as those
         // fields instead of in the action's URL
-        var actionState = new StringBuilder();
-        for (var entry : state.entrySet()) {
-            t.setValueEncoded("crud:stateName", entry.getKey());
-            t.setValueEncoded("crud:stateValue", entry.getValue()[0]);
-            actionState.append(t.getBlock("crud:stateInput"));
-        }
-        t.setValue("crud:actionState", actionState.toString());
+        t.setValue("crud:actionState", stateInputs(t, state));
 
         // the boundaries of every list on this page are read at once, since
         // asking for each of them separately is two queries for every list
@@ -248,12 +307,13 @@ public class CrudBrowse<T> extends CrudElement<T> {
             var id = entity_.identifierValue(instance);
             t.setValueEncoded("crud:rowId", id);
 
-            var row_name = nameOf(instance);
+            var naming = namingProperty(instance);
+            var row_name = null == naming ? null : shownText(instance, naming);
             t.blankValue("crud:cells");
             for (var property : entity_.getListedProperties()) {
                 var shown = shown(t, instance, property);
                 t.setValueEncoded("crud:columnLabel", entity_.getPropertyLabel(property));
-                t.setValueEncoded("crud:columnClass", columnClass(property));
+                t.setValueEncoded("crud:columnClass", browseColumnClass(property, naming));
                 t.setValue("crud:cellContent", shown.markup());
                 t.appendBlock("crud:cells", "crud:cell");
             }
@@ -284,7 +344,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 }
                 t.setValueEncoded("crud:rowPageUrl", url);
                 t.setValueEncoded("crud:rowPageLabel", link.label());
-                t.appendBlock("crud:rowActions", "crud:rowPage");
+                t.appendBlock("crud:rowActions", link.newTab() ? "crud:rowLink:newTab" : "crud:rowPage");
             }
 
             for (var action : entity_.getOptions().getActions()) {
@@ -331,9 +391,9 @@ public class CrudBrowse<T> extends CrudElement<T> {
         }
 
         if (0 == count) {
-            if (search != null) {
-                // a search that matches nothing isn't an entity that has
-                // nothing, so it keeps its search box and offers the way back
+            if (narrowed) {
+                // a search or filters that match nothing aren't an entity that
+                // has nothing, so the page keeps them and offers the way back
                 t.setBlock(CONTENT_VALUE, "crud:noresults");
             } else {
                 t.setBlock(CONTENT_VALUE, "crud:empty");
@@ -357,6 +417,46 @@ public class CrudBrowse<T> extends CrudElement<T> {
         c.print(t);
     }
 
+    private String browseColumnClass(String property, String naming) {
+        var result = new StringBuilder(columnClass(property));
+        if (entity_.getOptions().secondaryColumns().contains(property)) {
+            result.append(" crud-secondary");
+        }
+        if (property.equals(naming)) {
+            result.append(" crud-rowname");
+        }
+        return result.toString();
+    }
+
+    // a form replaces the query string of its action with its own fields,
+    // so the state that has to survive it rides along as hidden fields
+    private String stateInputs(Template t, Map<String, String[]> state) {
+        var result = new StringBuilder();
+        for (var entry : state.entrySet()) {
+            t.setValueEncoded("crud:stateName", entry.getKey());
+            t.setValueEncoded("crud:stateValue", entry.getValue()[0]);
+            result.append(t.getBlock("crud:stateInput"));
+        }
+        return result.toString();
+    }
+
+    // restricts a query to the instances that the search and every filter
+    // match, the search as one group of alternatives
+    private void narrow(AbstractWhereDelegateQuery<?, ?> query, String search, Map<String, String> filters) {
+        if (search != null) {
+            applySearch(query, search);
+        }
+        for (var filter : filters.entrySet()) {
+            var column = entity_.getColumnName(filter.getKey());
+            var value = filter.getValue();
+            switch (entity_.valueKind(filter.getKey())) {
+                case "bool" -> query.where(column, "=", Boolean.parseBoolean(value));
+                case "number" -> query.where(column, "=", new java.math.BigDecimal(value));
+                default -> query.where(column, "=", value);
+            }
+        }
+    }
+
     // restricts a query to the instances that a search matches: every
     // searchable column is matched without regard for case, and any of them
     // matching makes the instance match
@@ -369,17 +469,34 @@ public class CrudBrowse<T> extends CrudElement<T> {
         // wildcards are escaped with aren't escaped again
         var escaped = search.toLowerCase(Locale.ROOT)
             .replace("!", "!!").replace("%", "!%").replace("_", "!_");
-        var term = admin_.datasource().getSqlConversion().getSqlValue("%" + escaped + "%");
-        var first = true;
+        var conversion = admin_.datasource().getSqlConversion();
+        var term = conversion.getSqlValue("%" + escaped + "%");
+        var lowered = search.toLowerCase(Locale.ROOT);
+        var alternatives = new ArrayList<String>();
         for (var property : entity_.getSearchableProperties()) {
-            var clause = "LOWER(" + entity_.getColumnName(property) + ") LIKE " + term + " ESCAPE '!'";
-            if (first) {
-                query.where(clause);
-                first = false;
-            } else {
-                query.whereOr(clause);
+            var column = entity_.getColumnName(property);
+            var clause = "LOWER(" + column + ") LIKE " + term + " ESCAPE '!'";
+            // a value with a label shows that label, so the label is what
+            // it's found by, rather than the value that's stored
+            var labels = entity_.getOptions().getValueLabels(property);
+            if (!labels.isEmpty()) {
+                var labelled = new ArrayList<String>();
+                var matching = new ArrayList<String>();
+                for (var label : labels.entrySet()) {
+                    var value = conversion.getSqlValue(label.getKey());
+                    labelled.add(value);
+                    if (label.getValue().toLowerCase(Locale.ROOT).contains(lowered)) {
+                        matching.add(value);
+                    }
+                }
+                clause = "(" + clause + " AND " + column + " NOT IN (" + String.join(", ", labelled) + "))";
+                if (!matching.isEmpty()) {
+                    clause += " OR " + column + " IN (" + String.join(", ", matching) + ")";
+                }
             }
+            alternatives.add(clause);
         }
+        query.where("(" + String.join(" OR ", alternatives) + ")");
     }
 
     // the moves that a movable condition refuses, as "id/up" and "id/down":

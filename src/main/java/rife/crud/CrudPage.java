@@ -118,8 +118,8 @@ public final class CrudPage<T> {
 
     /**
      * Retrieves the URL of this page, which is where a form on it is
-     * submitted to. It carries the search, the sort and the position of the
-     * list that the page was opened from as parameters, so it can already
+     * submitted to. It carries the search, the filters, the sort and the
+     * position of the list that the page was opened from as parameters, so it can already
      * hold a query string.
      *
      * @return the URL of this page

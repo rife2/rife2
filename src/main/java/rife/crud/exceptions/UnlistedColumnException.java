@@ -13,7 +13,11 @@ public class UnlistedColumnException extends CrudException {
     private final String property_;
 
     public UnlistedColumnException(Class beanClass, String property) {
-        super("The browse table of bean '" + beanClass.getName() + "' doesn't show the property '" + property + "', so there's no column of it to render.");
+        this(beanClass, property, "render");
+    }
+
+    public UnlistedColumnException(Class beanClass, String property, String purpose) {
+        super("The browse table of bean '" + beanClass.getName() + "' doesn't show the property '" + property + "', so there's no column of it to " + purpose + ".");
 
         beanClass_ = beanClass;
         property_ = property;

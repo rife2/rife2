@@ -100,6 +100,7 @@ public class CrudEdit<T> extends CrudElement<T> {
             // only the properties that the form actually shows are filled in,
             // so that a forged request can't reach the ones that it hides
             c.parametersBean(instance, null, entity_.getEditableProperties());
+            normalizeLineEndings(instance, entity_.getEditableProperties());
             forceIdentifier(instance, id);
 
             // a submission that was written on top of something that isn't
@@ -200,7 +201,7 @@ public class CrudEdit<T> extends CrudElement<T> {
         // what the row shows that the form doesn't enter still says which
         // instance this is, like the list that it belongs to or its status
         var unentered = new ArrayList<String>();
-        for (var property : entity_.getListedProperties()) {
+        for (var property : detailProperties()) {
             if (!entity_.getEditableProperties().contains(property)) {
                 unentered.add(property);
             }

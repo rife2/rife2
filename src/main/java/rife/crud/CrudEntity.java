@@ -219,13 +219,29 @@ public class CrudEntity<T> {
         addable_ = Collections.unmodifiableList(formProperties(properties, true));
         editable_ = Collections.unmodifiableList(formProperties(properties, false));
 
-        // a search only matches what the table shows, so a match never has
-        // to be explained by a column that isn't there, and the database
-        // does the matching, which takes text that it keeps
+        // a search matches what the table shows, so a match never has to be
+        // explained by a column that isn't there, unless other properties
+        // are searched on purpose, and the database does the matching, which
+        // takes text that it keeps
         var searchable = new ArrayList<String>();
         for (var property : listed_) {
             var type = propertyType(beanClass, property);
             if (isPersisted(property) && type != null && CharSequence.class.isAssignableFrom(type)) {
+                searchable.add(property);
+            }
+        }
+        for (var property : options_.searched()) {
+            var type = propertyType(beanClass, property);
+            if (null == type) {
+                throw new UnknownPropertyException(beanClass, property, "searched property");
+            }
+            if (!CharSequence.class.isAssignableFrom(type)) {
+                throw new InvalidPropertyTypeException(beanClass, property, "searched property", type, "text");
+            }
+            if (!isPersisted(property)) {
+                throw new UnstoredPropertyException(beanClass, property, "searched property");
+            }
+            if (!searchable.contains(property)) {
                 searchable.add(property);
             }
         }
@@ -262,17 +278,55 @@ public class CrudEntity<T> {
             }
         }
 
-        // a renderer for a column that the browse table doesn't show would
-        // never run, which reads as a renderer that doesn't work rather than
-        // as the mistake it is
+        // a renderer for a property that neither the browse table nor the
+        // details show would never run, which reads as a renderer that
+        // doesn't work rather than as the mistake it is
         for (var column : options_.getColumns().keySet()) {
             if (!properties.contains(column)) {
                 throw new UnknownPropertyException(beanClass, column, "column");
             }
-            if (!listed_.contains(column)) {
+            if (!listed_.contains(column) && !options_.details().contains(column)) {
                 throw new UnlistedColumnException(beanClass, column);
             }
         }
+        var sort = options_.sortBy();
+        if (sort != null) {
+            if (!properties.contains(sort)) {
+                throw new UnknownPropertyException(beanClass, sort, "sort order");
+            }
+            if (!isPersisted(sort)) {
+                throw new UnstoredPropertyException(beanClass, sort, "sort order");
+            }
+            if (isOrdered()) {
+                throw new SortByOrderedEntityException(beanClass, sort);
+            }
+        }
+        for (var filter : options_.filters()) {
+            var type = propertyType(beanClass, filter);
+            if (null == type) {
+                throw new UnknownPropertyException(beanClass, filter, "filter");
+            }
+            if (null == filterValues(filter)) {
+                throw new InvalidPropertyTypeException(beanClass, filter, "filter", type, "a boolean, an enum, or constrained with inList");
+            }
+            if (!isPersisted(filter)) {
+                throw new UnstoredPropertyException(beanClass, filter, "filter");
+            }
+        }
+        for (var secondary : options_.secondaryColumns()) {
+            if (!properties.contains(secondary)) {
+                throw new UnknownPropertyException(beanClass, secondary, "secondary column");
+            }
+            if (!listed_.contains(secondary)) {
+                throw new UnlistedColumnException(beanClass, secondary, "make secondary");
+            }
+        }
+        for (var detail : options_.details()) {
+            if (!properties.contains(detail)) {
+                throw new UnknownPropertyException(beanClass, detail, "detail");
+            }
+        }
+
         // a label for a value that the property can't hold would never show
         for (var entry : options_.valueLabels().entrySet()) {
             var property = entry.getKey();
@@ -694,8 +748,10 @@ public class CrudEntity<T> {
      * Retrieves the properties that a search of the browse page matches
      * against.
      * <p>These are the columns of the browse table that hold text the
-     * database keeps, so what a search matches is always visible in the
-     * table. When there are none, the browse page doesn't offer a search.
+     * database keeps, so that what a search matches is visible in the table,
+     * and the properties that are
+     * {@linkplain CrudEntityOptions#searchAlso searched as well}. When there are
+     * none, the browse page doesn't offer a search.
      *
      * @return the searchable properties
      * @since 1.11.0
@@ -1114,6 +1170,25 @@ public class CrudEntity<T> {
         } catch (BeanUtilsException e) {
             throw new PropertyAccessException(beanClass_, property, e);
         }
+    }
+
+    // the values that a filter offers, in the order that they're offered,
+    // or null when the property doesn't hold one of a few known values
+    List<String> filterValues(String property) {
+        var type = propertyType(beanClass_, property);
+        if (boolean.class == type || Boolean.class == type) {
+            return List.of("true", "false");
+        }
+        return fixedValues(property);
+    }
+
+    // how a page shows one of the values that a property can hold
+    String shownValue(String property, String value) {
+        var label = valueLabel(property, value);
+        if (label != null) {
+            return label;
+        }
+        return displayedAnswer(property, value);
     }
 
     // the values that a property is able to hold, as a submission writes

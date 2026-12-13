@@ -46,7 +46,7 @@ class CrudNewsroomTest {
     }
 
     private static List<String> menu(Document page) {
-        return page.select("nav.crud-menu a").eachText();
+        return page.select("nav.crud-menu a, nav.crud-menu button").eachText();
     }
 
     @Test
@@ -101,11 +101,15 @@ class CrudNewsroomTest {
         var chiara = loggedIn("chiara.c");
         var page = chiara.open(ADMIN);
         assertEquals(List.of("Articles", "Menu items", "Log out"), menu(page));
-        // the link to logging out follows the route
-        assertEquals("http://localhost/newsroom/logout", page.selectFirst("nav.crud-menu a:contains(Log out)").attr("href"));
+        // logging out is a form that follows the route, so another page
+        // can't log anybody out with a link
+        var logout = page.selectFirst("nav.crud-menu form:has(button:contains(Log out))");
+        assertEquals("http://localhost/newsroom/logout", logout.attr("action"));
+        assertEquals("post", logout.attr("method"));
         assertEquals("http://localhost/newsroom-style", page.select("head link[rel=stylesheet]").last().attr("href"));
 
-        chiara.click(page, "Log out");
+        chiara.submit(page, "nav.crud-menu form:has(button:contains(Log out))");
+        assertEquals(200, chiara.status);
         chiara.open(ADMIN + "articles");
         assertTrue(chiara.landedOn.endsWith("/newsroom/login"), chiara.landedOn);
     }

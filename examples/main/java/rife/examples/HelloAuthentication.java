@@ -36,7 +36,8 @@ public class HelloAuthentication extends Site {
                     t.setValue("user", config.identityAttribute(c).getLogin());
                     c.print(t);
                 });
-                logout = get("/logout", new Logout(config, TemplateFactory.HTML.get("HelloLogout")));
+                // a link from another site can't send a POST
+                logout = post("/logout", new Logout(config, TemplateFactory.HTML.get("HelloLogout")));
             }
         });
 

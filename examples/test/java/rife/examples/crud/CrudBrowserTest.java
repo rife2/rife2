@@ -184,7 +184,9 @@ class CrudBrowserTest {
             assertEquals("'Rowing club takes the regional cup' is on the site.", flash(page));
             assertEquals("published", site_.newsroom.stories.restore(4).getStatus());
 
-            page = page.getAnchorByText("Log out").click();
+            HtmlElement logout = page.getFirstByXPath("//nav[contains(@class,'crud-menu')]//button[normalize-space()='Log out']");
+            page = logout.click();
+            assertTrue(page.asNormalizedText().contains("Logged out"), page.asNormalizedText());
             page = client.getPage(ROOT + "/newsroom/admin/articles");
             assertEquals("/newsroom/login", page.getUrl().getPath());
         }

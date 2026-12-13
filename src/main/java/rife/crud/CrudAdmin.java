@@ -155,6 +155,7 @@ public class CrudAdmin extends Router {
     private final Datasource datasource_;
     private final List<CrudEntity<?>> entities_ = new ArrayList<>();
     private final Map<String, java.util.function.Function<Context, String>> links_ = new LinkedHashMap<>();
+    private final java.util.Set<String> postLinks_ = new java.util.HashSet<>();
     private final List<CrudPageEntry<Void>> pages_ = new ArrayList<>();
     private final Map<String, Route> pageRoutes_ = new LinkedHashMap<>();
     private final Map<String, CrudRoutes> routes_ = new LinkedHashMap<>();
@@ -311,6 +312,7 @@ public class CrudAdmin extends Router {
         if (url.isBlank()) throw new IllegalArgumentException("url can't be blank.");
 
         links_.put(label, c -> url);
+        postLinks_.remove(label);
         return this;
     }
 
@@ -318,7 +320,11 @@ public class CrudAdmin extends Router {
      * Adds a link to a route of your site to the navigation of this
      * administration.
      * <p>The URL is built for every request, so it follows the context path
-     * that the site is deployed under.
+     * that the site is deployed under. A route that only accepts
+     * {@code POST}, like one that logs out, becomes a button that submits a
+     * form, with the CSRF token when the site uses one:
+     * <pre>logout = post("/logout", new Logout(config, TemplateFactory.HTML.get("HelloLogout")));
+     *admin.link("Log out", logout);</pre>
      *
      * @param label the label of the link
      * @param route the route that the link points to
@@ -332,6 +338,11 @@ public class CrudAdmin extends Router {
         if (null == route) throw new IllegalArgumentException("route can't be null.");
 
         links_.put(label, c -> c.urlFor(route).toString());
+        postLinks_.remove(label);
+        if (route.methods() != null && route.methods().length > 0 &&
+            java.util.Arrays.stream(route.methods()).allMatch(method -> method == rife.engine.RequestMethod.POST)) {
+            postLinks_.add(label);
+        }
         return this;
     }
 
@@ -562,6 +573,9 @@ public class CrudAdmin extends Router {
         });
 
         dashboardRoute_ = get("/", new CrudDashboard(this));
+        // the address of the administration is typed without its slash as
+        // often as with it
+        get("", c -> c.redirect(dashboardRoute_));
 
         for (var entity : entities_) {
             routes_.put(entity.getSlug(), setupEntity(entity));
@@ -769,6 +783,10 @@ public class CrudAdmin extends Router {
 
     Map<String, java.util.function.Function<Context, String>> links() {
         return links_;
+    }
+
+    boolean isPostLink(String label) {
+        return postLinks_.contains(label);
     }
 
     /**

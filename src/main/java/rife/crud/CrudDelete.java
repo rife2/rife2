@@ -108,7 +108,7 @@ public class CrudDelete<T> extends CrudElement<T> {
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.delete).pathInfo(String.valueOf(id)).params(state));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
 
-        appendDetails(t, instance, entity_.getListedProperties());
+        appendDetails(t, instance, detailProperties());
 
         t.setBlock(CONTENT_VALUE, "crud:delete");
         c.print(t);

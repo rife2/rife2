@@ -70,7 +70,7 @@ public class CrudNewsroom extends Site {
         group("/newsroom", new Router() {
             public void setup() {
                 before(new Authenticated(config), new CsrfProtected(config));
-                var logout = get("/logout", new Logout(config, TemplateFactory.HTML.get("HelloLogout")));
+                var logout = post("/logout", new Logout(config, TemplateFactory.HTML.get("HelloLogout")));
 
                 admin = new CrudAdmin(datasource)
                     .title("The Harbour Gazette")

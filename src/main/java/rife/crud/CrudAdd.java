@@ -61,6 +61,7 @@ public class CrudAdd<T> extends CrudElement<T> {
             // only the properties that the form actually shows are filled in,
             // so that a forged request can't reach the ones that it hides
             c.parametersBean(instance, null, entity_.getAddableProperties());
+            normalizeLineEndings(instance, entity_.getAddableProperties());
             var unprepared = beforePrepare(instance);
             prepare(c, instance);
             forceNewIdentifier(instance);
@@ -219,13 +220,29 @@ public class CrudAdd<T> extends CrudElement<T> {
     }
 
     // a new row usually ends up on the last page rather than the first, so
-    // the list opens on the page that shows it, in the order it has without
-    // a sort
+    // the list opens on the page that shows it, in the order it opens in
     private void redirectToAdded(Context c, T instance) {
         var manager = entity_.createManager(admin_.datasource());
         var id = entity_.identifierValue(instance);
+        var url = c.urlFor(admin_.routes(entity_).browse);
         int before;
-        if (entity_.isOrdered()) {
+        var sort = entity_.getOptions().sortBy();
+        if (sort != null) {
+            // databases put empty values at different ends, so the page is
+            // only known when the sorted column has none
+            var column = entity_.getColumnName(sort);
+            var value = entity_.rawValue(instance, sort);
+            if (null == value || manager.count(manager.getCountQuery().where(column + " IS NULL")) > 0) {
+                c.redirect(url);
+                return;
+            }
+            // ties are ordered by their identifier, like on the browse page
+            before = manager.count(manager.getCountQuery()
+                    .where(column, entity_.getOptions().isSortDescending() ? ">" : "<", value)) +
+                     manager.count(manager.getCountQuery()
+                    .where(column, "=", value)
+                    .whereAnd(entity_.getIdentifierColumn(), "<", id));
+        } else if (entity_.isOrdered()) {
             var ordinal = entity_.ordinalValue(instance);
             if (entity_.getOrdinalRestriction() != null) {
                 var restriction = entity_.ordinalRestrictionValue(instance);
@@ -245,7 +262,6 @@ public class CrudAdd<T> extends CrudElement<T> {
 
         var limit = entity_.getOptions().getPageSize();
         var offset = (before / limit) * limit;
-        var url = c.urlFor(admin_.routes(entity_).browse);
         if (offset > 0) {
             url.param("crudOffset", String.valueOf(offset));
         }

@@ -21,6 +21,10 @@ import rifetestmodels.CrudChapter;
 import rifetestmodels.CrudSubscriber;
 import rifetestmodels.CrudNumbered;
 import rifetestmodels.CrudUnlisted;
+import rife.crud.exceptions.InvalidPropertyTypeException;
+import rife.crud.exceptions.SortByOrderedEntityException;
+import rife.crud.exceptions.UnknownPropertyException;
+import rife.crud.exceptions.UnlistedColumnException;
 
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -181,7 +185,7 @@ public class TestCrudInterface {
 
         // the columns can be styled by property and by the kind of value
         assertTrue(browse.contains("<th scope=\"col\" class=\"crud-col-title crud-type-text\""), browse);
-        assertTrue(browse.contains("<td class=\"crud-col-title crud-type-text\" data-label=\"Title\">Loud</td>"), browse);
+        assertTrue(browse.contains("<td class=\"crud-col-title crud-type-text crud-rowname\" data-label=\"Title\">Loud</td>"), browse);
         assertTrue(browse.contains("<th scope=\"col\" class=\"crud-col-featured crud-type-bool\""), browse);
         // a boolean reads as an answer
         assertTrue(browse.contains("<td class=\"crud-col-featured crud-type-bool\" data-label=\"Featured\"><span class=\"crud-bool crud-bool-yes\">Yes</span></td>"), browse);
@@ -319,6 +323,353 @@ public class TestCrudInterface {
         var browse = conversation.doRequest("/admin/crudArticle").getText();
         assertTrue(browse.contains("<a class=\"crud-button\" href=\"/articles?t=Public&amp;x=1\">View<span class=\"crud-hidden\"> Public</span></a>"), browse);
         assertEquals(1, browse.split(">View<", -1).length - 1, browse);
+    }
+
+    private MockConversation admin(java.util.function.Consumer<CrudEntityOptions<CrudArticle>> articles) {
+        return new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, articles::accept));
+            }
+        });
+    }
+
+    private void addSubscriber(String email, int visits) {
+        var subscriber = new CrudSubscriber();
+        subscriber.setEmail(email);
+        subscriber.setVisits(visits);
+        subscribers_.save(subscriber);
+    }
+
+    @Test
+    void testTheListOpensInTheOrderItIsGiven() {
+        addSubscriber("a@example.com", 1);
+        addSubscriber("b@example.com", 5);
+        addSubscriber("c@example.com", 3);
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudSubscriber.class, e -> e.sortByDescending("visits")));
+            }
+        });
+
+        var browse = conversation.doRequest("/admin/crudSubscriber").getText();
+        assertTrue(browse.indexOf("b@example.com") < browse.indexOf("c@example.com"), browse);
+        // the links leave the order out, so that it isn't kept as a sort
+        // somebody chose
+        assertFalse(browse.contains("crudDir=desc"), browse);
+        assertTrue(browse.indexOf("c@example.com") < browse.indexOf("a@example.com"), browse);
+
+        // a header still sorts by its own column
+        var by_email = conversation.doRequest("/admin/crudSubscriber?crudSort=email").getText();
+        assertTrue(by_email.indexOf("a@example.com") < by_email.indexOf("b@example.com"), by_email);
+    }
+
+    @Test
+    void testAnAdditionOpensThePageThatShowsItInTheOrderItIsGiven() {
+        addSubscriber("a@example.com", 1);
+        addSubscriber("b@example.com", 5);
+        var descending = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudSubscriber.class, e -> e.pageSize(1).sortByDescending("visits")));
+            }
+        });
+        var first = descending.doRequest("/admin/crudSubscriber/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("email", "c@example.com")
+            .parameter("visits", "9"));
+        var first_id = subscribers_.restoreFirst(subscribers_.getRestoreQuery().where("email", "=", "c@example.com")).getId();
+        assertTrue(first.getHeader("Location").endsWith("/admin/crudSubscriber#crud-row-" + first_id), first.getHeader("Location"));
+
+        var ascending = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudSubscriber.class, e -> e.pageSize(1).sortBy("visits")));
+            }
+        });
+        // ties come after the ones that were there first
+        var second = ascending.doRequest("/admin/crudSubscriber/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("email", "d@example.com")
+            .parameter("visits", "5"));
+        var second_id = subscribers_.restoreFirst(subscribers_.getRestoreQuery().where("email", "=", "d@example.com")).getId();
+        assertTrue(second.getHeader("Location").endsWith("/admin/crudSubscriber?crudOffset=2#crud-row-" + second_id), second.getHeader("Location"));
+        var page = ascending.doRequest("/admin/crudSubscriber?crudOffset=2").getText();
+        assertTrue(page.contains("id=\"crud-row-" + second_id + "\""), page);
+
+        // without a value, where it goes depends on the database
+        var named = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudSubscriber.class, e -> e.pageSize(1).sortBy("name")));
+            }
+        });
+        var unnamed = named.doRequest("/admin/crudSubscriber/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("email", "e@example.com"));
+        assertTrue(unnamed.getHeader("Location").endsWith("/admin/crudSubscriber"), unnamed.getHeader("Location"));
+    }
+
+    @Test
+    void testAnOrderThatCantApplyIsRefused() {
+        assertThrows(SortByOrderedEntityException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.sortBy("title")));
+        assertThrows(UnknownPropertyException.class, () -> new CrudAdmin(datasource_).entity(CrudSubscriber.class, e -> e.sortBy("nosuch")));
+    }
+
+    @Test
+    void testASearchFindsAValueByItsLabel() {
+        addArticle("First", "published", false, 0);
+        addArticle("Second", "draft", false, 1);
+        var conversation = admin(e -> e.valueLabels("status", Map.of("published", "On the site")));
+
+        var label = conversation.doRequest("/admin/crudArticle?crudSearch=on+the+site").getText();
+        assertTrue(label.contains(">First<"), label);
+        assertFalse(label.contains(">Second<"), label);
+
+        // the stored value isn't what the row shows, so it doesn't match
+        var value = conversation.doRequest("/admin/crudArticle?crudSearch=publish").getText();
+        assertTrue(value.contains("Nothing matches 'publish'."), value);
+
+        // a value without a label still matches as it's shown
+        var unlabelled = conversation.doRequest("/admin/crudArticle?crudSearch=draft").getText();
+        assertTrue(unlabelled.contains(">Second<"), unlabelled);
+        assertFalse(unlabelled.contains(">First<"), unlabelled);
+    }
+
+    @Test
+    void testASearchCanLookThroughPropertiesThatArentListed() {
+        addArticle("Breath", "draft", false, 0);
+        var article = articles_.restore().get(0);
+        article.setBody("A soft flute");
+        articles_.save(article);
+        var conversation = admin(e -> e.searchAlso("body"));
+
+        var found = conversation.doRequest("/admin/crudArticle?crudSearch=flute").getText();
+        assertTrue(found.contains(">Breath<"), found);
+
+        assertThrows(InvalidPropertyTypeException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.searchAlso("featured")));
+        assertThrows(UnknownPropertyException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.searchAlso("nosuch")));
+    }
+
+    @Test
+    void testAFilterShowsOnlyTheInstancesWithItsValue() {
+        var alpha = addArticle("Alpha", "draft", true, 0);
+        var beta = addArticle("Beta", "published", true, 1);
+        addArticle("Gamma", "published", false, 2);
+        var conversation = admin(e -> e
+            .valueLabels("status", Map.of("published", "On the site"))
+            .filter("status", "featured"));
+
+        var all = conversation.doRequest("/admin/crudArticle").getText();
+        assertTrue(all.contains("<nav class=\"crud-filter\" aria-label=\"Filter by Status\"><span class=\"crud-filter-label\">Status</span><a class=\"crud-filter-option crud-filter-current\" href=\"http://localhost/admin/crudArticle\" aria-current=\"true\">All</a>"), all);
+        assertTrue(all.contains("href=\"http://localhost/admin/crudArticle?crudFilter.status=published\">On the site</a>"), all);
+        assertTrue(all.contains("href=\"http://localhost/admin/crudArticle?crudFilter.featured=false\">No</a>"), all);
+
+        var published = conversation.doRequest("/admin/crudArticle?crudFilter.status=published").getText();
+        assertFalse(published.contains(">Alpha<"), published);
+        assertTrue(published.contains(">Beta<") && published.contains(">Gamma<"), published);
+        assertTrue(published.contains("(Status: On the site): 2"), published);
+        assertTrue(published.contains("href=\"http://localhost/admin/crudArticle?crudFilter.status=published\" aria-current=\"true\">On the site</a>"), published);
+        // the sort headers and the search keep the filter
+        assertTrue(published.contains("crudFilter.status=published&amp;crudSort=title"), published);
+        assertTrue(published.contains("<input type=\"hidden\" name=\"crudFilter.status\" value=\"published\">"), published);
+        // the operations come back to the filtered list
+        assertTrue(published.contains("/admin/crudArticle/edit/" + beta + "?crudFilter.status=published"), published);
+
+        // and land back on it when they're done
+        var deleted = conversation.doRequest("/admin/crudArticle/delete/" + alpha + "?crudFilter.status=published", new MockRequest().method(RequestMethod.POST));
+        assertTrue(deleted.getHeader("Location").contains("/admin/crudArticle?crudFilter.status=published"), deleted.getHeader("Location"));
+        alpha = addArticle("Alpha", "draft", true, 0);
+
+        var both = conversation.doRequest("/admin/crudArticle?crudFilter.status=published&crudFilter.featured=true").getText();
+        assertTrue(both.contains(">Beta<"), both);
+        assertFalse(both.contains(">Gamma<"), both);
+        assertTrue(both.contains("(Status: On the site, Featured: Yes): 1"), both);
+
+        // a search matches any of its columns and the filter still applies
+        // to every one of those matches
+        var row = articles_.restore(beta);
+        row.setAuthor("Alpha");
+        articles_.save(row);
+        var searched = conversation.doRequest("/admin/crudArticle?crudSearch=alpha&crudFilter.status=published").getText();
+        assertTrue(searched.contains(">Beta<"), searched);
+        assertFalse(searched.contains(">Gamma<"), searched);
+        assertFalse(searched.contains("crud-row-" + alpha + "\""), searched);
+
+        var none = conversation.doRequest("/admin/crudArticle?crudFilter.status=archived").getText();
+        assertTrue(none.contains("Nothing matches these filters."), none);
+        assertFalse(none.contains("Nothing here yet."), none);
+
+        // a value that the property can't hold is left out
+        var forged = conversation.doRequest("/admin/crudArticle?crudFilter.status=nosuch").getText();
+        assertTrue(forged.contains(">Alpha<"), forged);
+
+        // the pages of the list keep the filter
+        var paged = admin(e -> e.pageSize(1).filter("status")).doRequest("/admin/crudArticle?crudFilter.status=published").getText();
+        assertTrue(paged.contains("crudFilter.status=published&crudOffset=1"), paged);
+
+        assertThrows(InvalidPropertyTypeException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.filter("title")));
+    }
+
+    @Test
+    void testAFilterWorksOnAnEnumAndOnANumber() {
+        var scheduled = GenericQueryManagerFactory.instance(datasource_, Moody.class);
+        var priced = GenericQueryManagerFactory.instance(datasource_, rifetestmodels.CrudPriced.class);
+        for (var manager : new GenericQueryManager[]{scheduled, priced}) {
+            try {
+                manager.remove();
+            } catch (Exception e) {
+                // nothing to remove
+            }
+            manager.install();
+        }
+        try {
+            var calm = new Moody();
+            calm.setMood(TestCrudEntity.Mood.CALM);
+            var calm_id = scheduled.insert(calm);
+            var eager = new Moody();
+            eager.setMood(TestCrudEntity.Mood.EAGER);
+            var eager_id = scheduled.insert(eager);
+            for (var tier : new int[]{1000, 2000}) {
+                var instance = new rifetestmodels.CrudPriced();
+                instance.setName("Tier " + tier);
+                instance.setTier(tier);
+                priced.insert(instance);
+            }
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    group("/admin", new CrudAdmin(datasource_)
+                        .entity(Moody.class, e -> e.slug("moody").filter("mood"))
+                        .entity(rifetestmodels.CrudPriced.class, e -> e.filter("tier")));
+                }
+            });
+
+            var moods = conversation.doRequest("/admin/moody?crudFilter.mood=EAGER").getText();
+            assertTrue(moods.contains("crud-row-" + eager_id + "\""), moods);
+            assertFalse(moods.contains("crud-row-" + calm_id + "\""), moods);
+
+            var tiers = conversation.doRequest("/admin/crudPriced?crudFilter.tier=2000").getText();
+            assertTrue(tiers.contains(">Tier 2000<"), tiers);
+            assertFalse(tiers.contains(">Tier 1000<"), tiers);
+        } finally {
+            scheduled.remove();
+            priced.remove();
+        }
+    }
+
+    public static class Moody extends rife.validation.MetaData {
+        private int id_ = -1;
+        private TestCrudEntity.Mood mood_ = null;
+
+        public void activateMetaData() {
+            addConstraint(new rife.validation.ConstrainedProperty("id").identifier(true).editable(false));
+        }
+
+        public void setId(int id) { id_ = id; }
+        public int getId() { return id_; }
+        public void setMood(TestCrudEntity.Mood mood) { mood_ = mood; }
+        public TestCrudEntity.Mood getMood() { return mood_; }
+    }
+
+    @Test
+    void testSecondaryColumnsAreMarkedInTheTableOnly() {
+        var id = addArticle("Breath", "draft", false, 0);
+        var conversation = admin(e -> e.secondaryColumns("author"));
+
+        var browse = conversation.doRequest("/admin/crudArticle").getText();
+        assertTrue(browse.contains("<th scope=\"col\" class=\"crud-col-author crud-type-text crud-secondary\""), browse);
+        assertTrue(browse.contains("<td class=\"crud-col-author crud-type-text crud-secondary\""), browse);
+        var delete = conversation.doRequest("/admin/crudArticle/delete/" + id).getText();
+        assertFalse(delete.contains("crud-secondary"), delete);
+
+        assertThrows(UnlistedColumnException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.secondaryColumns("body")));
+    }
+
+    @Test
+    void testTheDetailsCanShowMore() {
+        var id = addArticle("Breath", "draft", false, 7);
+        var conversation = admin(e -> e
+            .details("body", "ordinal")
+            .action("check", "Check", (c, article) -> null, a -> a.confirm()));
+
+        var action = conversation.doRequest("/admin/crudArticle/action/check/" + id).getText();
+        assertTrue(action.contains(">Body</dt>") && action.contains(">Ordinal</dt>"), action);
+        var delete = conversation.doRequest("/admin/crudArticle/delete/" + id).getText();
+        assertTrue(delete.contains(">Body</dt>") && delete.contains(">Ordinal</dt>"), delete);
+        // the form already enters the body
+        var edit = conversation.doRequest("/admin/crudArticle/edit/" + id).getText();
+        assertTrue(edit.contains(">Ordinal</dt><dd class=\"crud-col-ordinal crud-type-number\">7</dd>"), edit);
+        assertFalse(edit.contains(">Body</dt>"), edit);
+
+        assertThrows(UnknownPropertyException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.details("nosuch")));
+
+        // a property that only the details show can be rendered there
+        var rendered = admin(e -> e
+            .details("ordinal")
+            .column("ordinal", (article, value) -> CrudCell.html("<b>place " + value + "</b>", value)));
+        var details = rendered.doRequest("/admin/crudArticle/delete/" + id).getText();
+        assertTrue(details.contains("<b>place 7</b>"), details);
+        assertThrows(UnlistedColumnException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.column("ordinal", (article, value) -> null)));
+    }
+
+    @Test
+    void testARowLinkCanOpenInANewTab() {
+        addArticle("Breath", "draft", false, 0);
+        var conversation = admin(e -> e.rowLinkInNewTab("View", (c, article) -> "/articles/1"));
+        var browse = conversation.doRequest("/admin/crudArticle").getText();
+        assertTrue(browse.contains("<a class=\"crud-button\" href=\"/articles/1\" target=\"_blank\" rel=\"noopener\">View<span class=\"crud-hidden\"> Breath, opens in a new tab</span></a>"), browse);
+    }
+
+    @Test
+    void testTextIsStoredWithTheLineEndingsItHasEverywhereElse() {
+        var id = addArticle("Breath", "draft", false, 0);
+        conversation_.doRequest("/admin/crudArticle/edit/" + id, new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Breath")
+            .parameter("status", "draft")
+            .parameter("body", "one\r\ntwo\rthree"));
+        assertEquals("one\ntwo\nthree", articles_.restore(id).getBody());
+
+        conversation_.doRequest("/admin/crudArticle/add", new MockRequest()
+            .method(RequestMethod.POST)
+            .parameter("title", "Added")
+            .parameter("status", "draft")
+            .parameter("body", "four\r\nfive"));
+        assertEquals("four\nfive", articles_.restore().stream().filter(a -> "Added".equals(a.getTitle())).findFirst().orElseThrow().getBody());
+    }
+
+    @Test
+    void testAMenuLinkToARouteThatOnlyTakesPostsIsAButton() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                var logout = post("/logout", c -> c.print("out"));
+                var help = get("/help", c -> c.print("help"));
+                group("/admin", new CrudAdmin(datasource_)
+                    .link("Help", help)
+                    .link("Log out", logout)
+                    .entity(CrudArticle.class));
+            }
+        });
+        var overview = conversation.doRequest("/admin/").getText();
+        assertTrue(overview.contains("<a href=\"http://localhost/help\">Help</a>"), overview);
+        assertTrue(overview.contains("<form method=\"post\" action=\"http://localhost/logout\">"), overview);
+        assertTrue(overview.contains("<button type=\"submit\">Log out</button></form>"), overview);
+
+        // a label that's given another link is that link
+        var relinked = new MockConversation(new Site() {
+            public void setup() {
+                var logout = post("/logout", c -> c.print("out"));
+                group("/admin", new CrudAdmin(datasource_)
+                    .link("Log out", logout)
+                    .link("Log out", "/bye")
+                    .entity(CrudArticle.class));
+            }
+        }).doRequest("/admin/").getText();
+        assertTrue(relinked.contains("<a href=\"/bye\">Log out</a>"), relinked);
+        assertFalse(relinked.contains("action=\"/bye\""), relinked);
+    }
+
+    @Test
+    void testTheAddressWithoutItsSlashLeadsToTheOverview() {
+        var response = conversation_.doRequest("/admin");
+        assertEquals(302, response.getStatus());
+        assertTrue(response.getHeader("Location").endsWith("/admin/"), response.getHeader("Location"));
     }
 
     @Test

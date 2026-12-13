@@ -23,6 +23,7 @@
 <!--b crud:environment:present--><span class="crud-env">{{v crud:environmentName/}}</span><!--/b-->
 
 <!--b crud:menuItem--><a{{v crud:menuCurrent/}} href="{{v crud:menuUrl/}}">{{v crud:menuLabel/}}</a><!--/b-->
+<!--b crud:menuItem:post--><form method="post" action="{{v crud:menuUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit"><!--v crud:menuLabel/--></button></form><!--/b-->
 <!--b crud:menuCurrent:present--> class="crud-current" aria-current="page"<!--/b-->
 
 <!--b crud:flash:present--><p class="crud-flash crud-flash-{{v crud:flashKind/}}" role="{{v crud:flashRole/}}">{{v crud:flashMessage/}}</p><!--/b-->
@@ -61,6 +62,7 @@
   <!--v crud:addButton--><!--/v-->
 </div>
 <p class="crud-summary"><span class="crud-count">{{v crud:countText/}}</span><!--v crud:showAll--><!--/v--><!--v crud:manualOrder--><!--/v--></p>
+<!--v crud:filters--><!--/v-->
 <div class="crud-tablewrap">
 <table class="crud-table">
 <thead><tr><!--v crud:columnHeaders--><!--/v--><!--v crud:moveHeader--><!--/v--><th scope="col">Actions</th></tr></thead>
@@ -80,8 +82,11 @@
 <!--b crud:sortAria:desc--> aria-sort="descending"<!--/b-->
 <!--b crud:sortMarker:asc--> <span class="crud-sortmarker" aria-hidden="true">&#9650;</span><!--/b-->
 <!--b crud:sortMarker:desc--> <span class="crud-sortmarker" aria-hidden="true">&#9660;</span><!--/b-->
-<!--b crud:search:present--><form class="crud-search" method="get" action="{{v crud:searchUrl/}}"><!--v crud:searchSort--><!--/v--><input type="search" name="crudSearch" value="{{v crud:searchTerm/}}" placeholder="Search" aria-label="Search {{v crud:entityLabelPlural/}}"><button class="crud-button" type="submit">Search</button></form><!--/b-->
-<!--b crud:searchSort:present--><input type="hidden" name="crudSort" value="{{v crud:sortProperty/}}"><input type="hidden" name="crudDir" value="{{v crud:sortDir/}}"><!--/b-->
+<!--b crud:search:present--><form class="crud-search" method="get" action="{{v crud:searchUrl/}}"><!--v crud:searchState--><!--/v--><input type="search" name="crudSearch" value="{{v crud:searchTerm/}}" placeholder="Search" aria-label="Search {{v crud:entityLabelPlural/}}"><button class="crud-button" type="submit">Search</button></form><!--/b-->
+<!--b crud:filters:present--><div class="crud-filters"><!--v crud:filterGroups--><!--/v--></div><!--/b-->
+<!--b crud:filterGroup--><nav class="crud-filter" aria-label="Filter by {{v crud:filterLabel/}}"><span class="crud-filter-label"><!--v crud:filterLabel/--></span><!--v crud:filterOptions--><!--/v--></nav><!--/b-->
+<!--b crud:filterOption--><a class="crud-filter-option" href="{{v crud:filterUrl/}}"><!--v crud:filterValue/--></a><!--/b-->
+<!--b crud:filterOption:current--><a class="crud-filter-option crud-filter-current" href="{{v crud:filterUrl/}}" aria-current="true"><!--v crud:filterValue/--></a><!--/b-->
 <!--b crud:moveHeader:present--><th scope="col" class="crud-move">Order</th><!--/b-->
 <!--b crud:row--><tr id="crud-row-{{v crud:rowId/}}"><!--v crud:cells--><!--/v--><!--v crud:moveCell--><!--/v--><td class="crud-actions" data-label="Actions"><!--v crud:rowActions--><!--/v--></td></tr><!--/b-->
 <!--b crud:cell--><td class="{{v crud:columnClass/}}" data-label="{{v crud:columnLabel/}}">{{v crud:cellContent/}}</td><!--/b-->
@@ -97,6 +102,7 @@
 <!--b crud:moveDown:disabled--><span class="crud-disabled" aria-hidden="true">&#9660;</span><!--/b-->
 <!--b crud:entityPage--><a class="crud-button" href="{{v crud:entityPageUrl/}}">{{v crud:entityPageLabel/}}</a><!--/b-->
 <!--b crud:rowPage--><a class="crud-button" href="{{v crud:rowPageUrl/}}">{{v crud:rowPageLabel/}}<span class="crud-hidden"> {{v crud:rowName/}}</span></a><!--/b-->
+<!--b crud:rowLink:newTab--><a class="crud-button" href="{{v crud:rowPageUrl/}}" target="_blank" rel="noopener"><!--v crud:rowPageLabel/--><span class="crud-hidden"> <!--v crud:rowName/-->, opens in a new tab</span></a><!--/b-->
 <!--b crud:editAction--><a class="crud-button" href="{{v crud:editUrl/}}">Edit<span class="crud-hidden"> {{v crud:rowName/}}</span></a><!--/b-->
 <!--b crud:deleteAction--><a class="crud-button crud-danger" href="{{v crud:deleteUrl/}}">Delete<span class="crud-hidden"> {{v crud:rowName/}}</span></a><!--/b-->
 <!--b crud:customAction--><form method="post" action="{{v crud:actionUrl/}}"><!--v route:inputs:--><!--/v--><button class="crud-button" type="submit">{{v crud:actionLabel/}}<span class="crud-hidden"> {{v crud:rowName/}}</span></button></form><!--/b-->
@@ -117,8 +123,9 @@
   <!--v crud:search--><!--/v-->
   <!--v crud:entityPages--><!--/v-->
 </div>
+<!--v crud:filters--><!--/v-->
 <div class="crud-empty">
-  <p>Nothing matches '{{v crud:searchTerm/}}'.</p>
+  <p><!--v crud:noresultsText/--></p>
   <a class="crud-button" href="{{v crud:browseUrl/}}">Show all</a>
 </div>
 <!--/b-->

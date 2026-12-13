@@ -61,6 +61,39 @@ class HelloTest {
     }
 
     @Test
+    void verifyHelloAuthentication() {
+        var m = new MockConversation(new HelloAuthentication());
+        var login = m.doRequest("/login").getParsedHtml().getFormWithName("credentials");
+        login.setParameter("login", "testUser2");
+        login.setParameter("password", "wrong");
+        var refused = login.submit();
+        assertEquals("The login or the password isn't right.<br>", refused.getTemplate().getValue("errors:*"));
+
+        login = refused.getParsedHtml().getFormWithName("credentials");
+        login.setParameter("login", "testUser2");
+        login.setParameter("password", "x");
+        assertEquals("The login or the password isn't right.<br>", login.submit().getTemplate().getValue("errors:*"));
+
+        // an empty form has two errors, which are one message
+        login.setParameter("login", "");
+        login.setParameter("password", "");
+        assertEquals("The login or the password isn't right.<br>", login.submit().getTemplate().getValue("errors:*"));
+
+        login.setParameter("login", "testUser2");
+        login.setParameter("password", "testPassword2");
+        login.submit();
+        var landing = m.doRequest("/authentication");
+        assertTrue(landing.getText().contains("Hello testUser2!"), landing.getText());
+
+        // a link from another page can't log out
+        assertEquals(404, m.doRequest("/logout").getStatus());
+        var logout = landing.getParsedHtml().getDocument().selectFirst("form");
+        assertEquals("post", logout.attr("method"));
+        assertEquals("Logged out", m.doRequest(logout.attr("action"), new MockRequest().method(RequestMethod.POST)).getParsedHtml().getDocument().body().text());
+        assertFalse(m.doRequest("/authentication").getText().contains("Hello testUser2!"));
+    }
+
+    @Test
     void verifyHelloForm() {
         var m = new MockConversation(new HelloForm());
         var r = m.doRequest("/form").getParsedHtml()

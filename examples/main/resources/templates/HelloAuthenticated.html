@@ -1,6 +1,9 @@
 <html lang="en">
 <body>
 <p>Hello <!--v user/-->!</p>
-<p><a href="{{v route:.logout/}}">Log out</a></p>
+<form action="{{v route:action:.logout/}}" method="post">
+  <!--v route:inputs:.logout/-->
+  <button type="submit">Log out</button>
+</form>
 </body>
 </html>

@@ -43,6 +43,12 @@ public class CrudEntityOptions<T> {
     private final List<CrudAction<T>> actions_ = new ArrayList<>();
     private final List<CrudPageEntry<T>> pages_ = new ArrayList<>();
     private final List<RowLink<T>> rowLinks_ = new ArrayList<>();
+    private String sortBy_ = null;
+    private boolean sortDescending_ = false;
+    private final List<String> searched_ = new ArrayList<>();
+    private final List<String> filters_ = new ArrayList<>();
+    private final List<String> secondary_ = new ArrayList<>();
+    private final List<String> details_ = new ArrayList<>();
     private java.util.function.Function<Context, String> summary_ = null;
     private final List<CrudPrepareHook<T>> prepares_ = new ArrayList<>();
     private final List<CrudCommitHook<T>> addCommits_ = new ArrayList<>();
@@ -90,6 +96,12 @@ public class CrudEntityOptions<T> {
         actions_.addAll(other.actions_);
         pages_.addAll(other.pages_);
         rowLinks_.addAll(other.rowLinks_);
+        sortBy_ = other.sortBy_;
+        sortDescending_ = other.sortDescending_;
+        searched_.addAll(other.searched_);
+        filters_.addAll(other.filters_);
+        secondary_.addAll(other.secondary_);
+        details_.addAll(other.details_);
         summary_ = other.summary_;
         prepares_.addAll(other.prepares_);
         addCommits_.addAll(other.addCommits_);
@@ -245,7 +257,8 @@ public class CrudEntityOptions<T> {
      * <p>Only what the cell shows changes, the header and the place of the
      * column stay what the constraints made them. The value shows the same
      * way in the details on the pages that ask before a deletion or an
-     * action, and above the edit form.
+     * action, and above the edit form. A property that only the
+     * {@linkplain #details details} show can have a renderer too.
      *
      * @param property the property whose column is rendered
      * @param renderer the renderer that decides what its cells show
@@ -497,8 +510,8 @@ public class CrudEntityOptions<T> {
      * field offers the labels while it still submits the values, and the
      * table, the details and the hints about simultaneous changes show the
      * labels too. The labels of an enum go by the names of its constants. A
-     * value without a label is shown as it is. Searching and sorting still go
-     * by the values that the database holds.
+     * value without a label is shown as it is. A search finds a text value
+     * by its label, and sorting goes by the values that the database holds.
      *
      * @param property the name of the property
      * @param labels   the labels, by the value that each of them stands for
@@ -661,7 +674,7 @@ public class CrudEntityOptions<T> {
         return Collections.unmodifiableList(pages_);
     }
 
-    record RowLink<T>(String label, CrudLink<T> link) {
+    record RowLink<T>(String label, CrudLink<T> link, boolean newTab) {
     }
 
     /**
@@ -685,17 +698,205 @@ public class CrudEntityOptions<T> {
      * @since 1.11.0
      */
     public CrudEntityOptions<T> rowLink(String label, CrudLink<T> link) {
+        return rowLink(label, link, false);
+    }
+
+    /**
+     * Adds a link to every row of the browse table, like
+     * {@link #rowLink(String, CrudLink)}, that opens in a new tab so that
+     * the list stays where it was.
+     * <p>The link says so to screen readers.
+     *
+     * @param label the label of the link
+     * @param link  decides where the link of each row leads
+     * @return this options instance
+     * @see CrudLink
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> rowLinkInNewTab(String label, CrudLink<T> link) {
+        return rowLink(label, link, true);
+    }
+
+    private CrudEntityOptions<T> rowLink(String label, CrudLink<T> link, boolean newTab) {
         verifyChangeable();
         if (null == label) throw new IllegalArgumentException("label can't be null.");
         if (label.isBlank()) throw new IllegalArgumentException("label can't be blank.");
         if (null == link) throw new IllegalArgumentException("link can't be null.");
 
-        rowLinks_.add(new RowLink<>(label, link));
+        rowLinks_.add(new RowLink<>(label, link, newTab));
         return this;
     }
 
     List<RowLink<T>> rowLinks() {
         return Collections.unmodifiableList(rowLinks_);
+    }
+
+    /**
+     * Sets the order that the browse table opens in, with the lowest values
+     * first:
+     * <pre>.sortBy("title")</pre>
+     * <p>Clicking the header of a column still sorts by that column. The
+     * property has to be stored in the database, but it doesn't have to be
+     * listed. An entity whose instances are ordered manually always opens in
+     * that order, so registering one with this set throws a
+     * {@link rife.crud.exceptions.SortByOrderedEntityException}. The list
+     * opens in one order, so calling this again replaces it.
+     *
+     * @param property the property that the table is sorted by
+     * @return this options instance
+     * @see #sortByDescending(String)
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> sortBy(String property) {
+        return sortBy(property, false);
+    }
+
+    /**
+     * Sets the order that the browse table opens in, with the highest values
+     * first, so that the newest instances can come first:
+     * <pre>.sortByDescending("posted")</pre>
+     * <p>This works like {@link #sortBy(String)}.
+     *
+     * @param property the property that the table is sorted by
+     * @return this options instance
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> sortByDescending(String property) {
+        return sortBy(property, true);
+    }
+
+    private CrudEntityOptions<T> sortBy(String property, boolean descending) {
+        verifyChangeable();
+        if (null == property) throw new IllegalArgumentException("property can't be null.");
+
+        sortBy_ = property;
+        sortDescending_ = descending;
+        return this;
+    }
+
+    String sortBy() {
+        return sortBy_;
+    }
+
+    boolean isSortDescending() {
+        return sortDescending_;
+    }
+
+    /**
+     * Makes the search of the browse table look through text properties
+     * that it doesn't show, as well as through the text columns that it
+     * does show:
+     * <pre>.searchAlso("body")</pre>
+     * <p>The properties have to hold text that is stored in the database. A
+     * text column that the table shows is always searched.
+     *
+     * @param properties the properties that are searched as well
+     * @return this options instance
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> searchAlso(String... properties) {
+        verifyChangeable();
+        if (null == properties || 0 == properties.length) throw new IllegalArgumentException("properties can't be empty.");
+        for (var property : properties) {
+            if (null == property) throw new IllegalArgumentException("property can't be null.");
+            if (!searched_.contains(property)) {
+                searched_.add(property);
+            }
+        }
+        return this;
+    }
+
+    List<String> searched() {
+        return Collections.unmodifiableList(searched_);
+    }
+
+    /**
+     * Offers filters on the browse table, with a link for each value of a
+     * property, so that the table can show only the hidden instances, for
+     * example:
+     * <pre>.filter("status", "featured")</pre>
+     * <p>Each property has to be a boolean, an enum or have an
+     * {@code inList} constraint, and be stored in the database, but it
+     * doesn't have to be listed. Its values
+     * read as their labels. A filter works together with the search, the
+     * sorting and the other filters.
+     *
+     * @param properties the properties that the table can be filtered on
+     * @return this options instance
+     * @see #valueLabels
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> filter(String... properties) {
+        verifyChangeable();
+        if (null == properties || 0 == properties.length) throw new IllegalArgumentException("properties can't be empty.");
+        for (var property : properties) {
+            if (null == property) throw new IllegalArgumentException("property can't be null.");
+            if (!filters_.contains(property)) {
+                filters_.add(property);
+            }
+        }
+        return this;
+    }
+
+    List<String> filters() {
+        return Collections.unmodifiableList(filters_);
+    }
+
+    /**
+     * Marks columns of the browse table as less important, so that they
+     * make room for the others at the widths between a phone and a large
+     * screen.
+     * <p>These columns are hidden while the window is between the width of
+     * a phone, {@code 34rem}, and {@code 64rem}, and the details of an
+     * instance and the cards on a phone still show them. The properties have
+     * to be listed.
+     *
+     * @param properties the columns that are less important
+     * @return this options instance
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> secondaryColumns(String... properties) {
+        verifyChangeable();
+        if (null == properties || 0 == properties.length) throw new IllegalArgumentException("properties can't be empty.");
+        for (var property : properties) {
+            if (null == property) throw new IllegalArgumentException("property can't be null.");
+            if (!secondary_.contains(property)) {
+                secondary_.add(property);
+            }
+        }
+        return this;
+    }
+
+    List<String> secondaryColumns() {
+        return Collections.unmodifiableList(secondary_);
+    }
+
+    /**
+     * Shows more properties in the details of an instance, above the edit
+     * form and on the pages that ask before a deletion or an action, after
+     * the ones that the browse table lists:
+     * <pre>.details("ipAddress", "userAgent")</pre>
+     * <p>The details above the edit form leave out the properties that the
+     * form enters itself.
+     *
+     * @param properties the properties that the details show as well
+     * @return this options instance
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> details(String... properties) {
+        verifyChangeable();
+        if (null == properties || 0 == properties.length) throw new IllegalArgumentException("properties can't be empty.");
+        for (var property : properties) {
+            if (null == property) throw new IllegalArgumentException("property can't be null.");
+            if (!details_.contains(property)) {
+                details_.add(property);
+            }
+        }
+        return this;
+    }
+
+    List<String> details() {
+        return Collections.unmodifiableList(details_);
     }
 
     /**
