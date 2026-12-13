@@ -129,6 +129,56 @@ public class TestReloader {
         assertFalse(Reloader.portInUse(port), "a closed socket frees the port");
     }
 
+    @Test
+    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void testDebuggerListensAgainAfterARestart()
+    throws Exception {
+        var port = freePort();
+        var returning = new Thread(() -> {
+            try {
+                Thread.sleep(300);
+                try (var ignored = new ServerSocket(port, 1, InetAddress.getLoopbackAddress())) {
+                    Thread.sleep(5000);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+        returning.setDaemon(true);
+        returning.start();
+        try {
+            assertTrue(Reloader.debuggerListening(port, true, 0, Reloader.DEBUGGER_RETURN_TIMEOUT_MS),
+                "a debugger that listens again shortly after the restart is joined");
+        } finally {
+            returning.interrupt();
+            returning.join();
+        }
+    }
+
+    @Test
+    void testDebuggerIsOnlyAwaitedWhenItWasListening()
+    throws Exception {
+        var port = freePort();
+        var start = System.currentTimeMillis();
+        assertFalse(Reloader.debuggerListening(port, false, Reloader.DEBUGGER_SETTLE_MS, Reloader.DEBUGGER_RETURN_TIMEOUT_MS));
+        assertTrue(System.currentTimeMillis() - start < Reloader.DEBUGGER_SETTLE_MS / 2,
+            "nothing is awaited when no debugger was listening before");
+
+        start = System.currentTimeMillis();
+        assertFalse(Reloader.debuggerListening(port, true, 0, 300));
+        assertTrue(System.currentTimeMillis() - start >= 300, "a debugger that was listening is awaited");
+    }
+
+    @Test
+    void testDebuggerSettlesBeforeTheNextConnection()
+    throws Exception {
+        try (var debugger = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            var start = System.currentTimeMillis();
+            assertTrue(Reloader.debuggerListening(debugger.getLocalPort(), true, 300, Reloader.DEBUGGER_RETURN_TIMEOUT_MS));
+            assertTrue(System.currentTimeMillis() - start >= 300,
+                "a debugger that listens again right away is given time before the next application connects");
+        }
+    }
+
     static final String JDWP_HANDSHAKE = "JDWP-Handshake";
 
     // the debugger greets first, the application answers with the same bytes
