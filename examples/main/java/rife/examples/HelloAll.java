@@ -16,6 +16,7 @@ public class HelloAll extends Site implements MyServiceProvider {
     Router authentication;
     Router cmf;
     Router cookieFlow;
+    HelloCrud crud;
     HelloDependencyInjection dependencyInjection;
     Router generation;
     Router continuations;
@@ -33,6 +34,7 @@ public class HelloAll extends Site implements MyServiceProvider {
         group(new HelloContinuations());
         group("/cookie", cookieFlow = new HelloCookieFlow());
         group(new HelloCounterContinuations());
+        group(crud = new HelloCrud());
         group(new HelloDatabase());
         group(dependencyInjection = new HelloDependencyInjection(new HelloService()));
         group(new HelloErrors());
@@ -60,9 +62,11 @@ public class HelloAll extends Site implements MyServiceProvider {
     }
 
     public static void main(String[] args) {
-        new Server().start(new HelloAll())
+        var site = new HelloAll();
+        new Server().start(site)
             .properties().put("datasource",
                 new Datasource("org.apache.derby.jdbc.EmbeddedDriver",
                     "jdbc:derby:./embedded_dbs/hello;create=true", "", "", 5));
+        site.crud.install();
     }
 }

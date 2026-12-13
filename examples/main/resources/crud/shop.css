@@ -1,0 +1,20 @@
+.crud-admin {
+    --crud-accent: light-dark(#0b6e4f, #5fd3a8);
+    --crud-radius: 3px;
+    --crud-font: Georgia, "Times New Roman", serif;
+}
+
+.crud-badge-new       { background: light-dark(#fff3c4, #5c4a00); }
+.crud-badge-paid      { background: light-dark(#cfe8ff, #0d3a66); }
+.crud-badge-shipped   { background: light-dark(#d3f2dd, #0f4a26); }
+.crud-badge-cancelled { background: light-dark(#eee, #444); text-decoration: line-through; }
+.crud-badge-out       { background: var(--crud-error-bg); }
+
+/* only where the list is a table: on a narrow screen a row is a card, and a
+   width on one of its cells squeezes the value instead of the column */
+@media (min-width: 34.01rem) {
+    .crud-entity-products .crud-col-name { width: 30%; }
+}
+.crud-page-edit .crud-form { border-left: 3px solid var(--crud-accent); padding-left: var(--crud-gap); }
+#crud-sku { text-transform: uppercase; font-family: ui-monospace, monospace; }
+.shop-price { font-variant-numeric: tabular-nums; white-space: nowrap; }

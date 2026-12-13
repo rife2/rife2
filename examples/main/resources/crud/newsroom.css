@@ -1,0 +1,20 @@
+.crud-admin {
+    color-scheme: light;
+    --crud-bg: #fbf8f1;
+    --crud-surface: #fff;
+    --crud-accent: #a4161a;
+    --crud-radius: 0;
+    --crud-font: "Iowan Old Style", Palatino, Georgia, serif;
+    --crud-width: 64rem;
+}
+
+.crud-brand { font-variant: small-caps; letter-spacing: .05em; }
+.crud-badge-draft     { background: #eee; }
+.crud-badge-review    { background: #ffe8a3; }
+.crud-badge-published { background: #cdebd3; }
+.crud-entity-articles .crud-col-title { font-weight: 600; }
+@media (min-width: 34.01rem) {
+    .crud-entity-articles .crud-col-title { width: 40%; }
+}
+.crud-entity-articles #crud-body { min-height: 16rem; }
+.crud-page-delete .crud-details { border-left: 3px solid var(--crud-danger); padding-left: var(--crud-gap); }

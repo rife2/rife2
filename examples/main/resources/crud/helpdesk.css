@@ -1,0 +1,14 @@
+.crud-admin {
+    --crud-accent: light-dark(#3b5bdb, #91a7ff);
+    --crud-font-size: 14px;
+    --crud-cell-pad: .3rem .5rem;
+    --crud-gap: .75rem;
+    --crud-width: 78rem;
+}
+
+.crud-badge-URGENT { background: var(--crud-danger); color: var(--crud-danger-ink); }
+.crud-badge-HIGH   { background: var(--crud-warn-bg); }
+.crud-badge-closed { opacity: .6; }
+.crud-env { background: var(--crud-warn-bg); color: var(--crud-ink); }
+.crud-entity-tickets .crud-textarea { font-family: ui-monospace, monospace; }
+.helpdesk-unassigned { color: var(--crud-muted); font-style: italic; }

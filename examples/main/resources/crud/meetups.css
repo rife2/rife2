@@ -1,0 +1,13 @@
+.crud-admin {
+    color-scheme: dark;
+    --crud-accent: #f59f00;
+    --crud-accent-ink: #1a1a1a;
+    --crud-radius: 10px;
+    --crud-target-bg: #3d3212;
+}
+
+.crud-badge-STUDENT { background: #1c4a6e; }
+.crud-badge-SPEAKER { background: #5f3dc4; }
+.crud-entity-talks .crud-col-meetupId { font-weight: 600; }
+.crud-entity-attendees .crud-bool-no { color: var(--crud-muted); }
+.crud-page-action .crud-details { font-size: 1.1rem; }

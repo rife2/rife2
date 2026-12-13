@@ -36,10 +36,12 @@ public class ExamplesBuild extends WebProject {
         runOperation()
             .classpath(mainBuild.testsBadgeOperation.classpath())
             .classpath(mainBuild.buildMainDirectory().getAbsolutePath())
+            .classpath(mainBuild.srcMainResourcesDirectory().getAbsolutePath())
             .javaOptions().javaAgent(new File(buildDistDirectory(), mainBuild.jarAgentOperation.destinationFileName()));
         testOperation()
             .classpath(mainBuild.testsBadgeOperation.classpath())
             .classpath(mainBuild.buildMainDirectory().getAbsolutePath())
+            .classpath(mainBuild.srcMainResourcesDirectory().getAbsolutePath())
             .javaOptions().javaAgent(new File(buildDistDirectory(), mainBuild.jarAgentOperation.destinationFileName()));
     }
 
