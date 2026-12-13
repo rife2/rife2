@@ -5,6 +5,6 @@
 
 /**
  * Provides exception classes for the generated administration of bean classes.
- * @since 1.11
+ * @since 1.11.0
  */
 package rife.crud.exceptions;

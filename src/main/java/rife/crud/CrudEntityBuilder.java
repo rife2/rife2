@@ -9,7 +9,7 @@ package rife.crud;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudAdmin#entity(Class, CrudEntityBuilder)
- * @since 1.11
+ * @since 1.11.0
  */
 @FunctionalInterface
 public interface CrudEntityBuilder<T> {
@@ -17,7 +17,7 @@ public interface CrudEntityBuilder<T> {
      * Perform the options build of an administered entity.
      *
      * @param options an instance of the building DSL.
-     * @since 1.11
+     * @since 1.11.0
      */
     void build(CrudEntityOptions<T> options);
 }

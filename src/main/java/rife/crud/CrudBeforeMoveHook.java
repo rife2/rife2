@@ -17,7 +17,7 @@ import rife.engine.Context;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#beforeMove(CrudBeforeMoveHook)
- * @since 1.11
+ * @since 1.11.0
  */
 @FunctionalInterface
 public interface CrudBeforeMoveHook {
@@ -32,7 +32,7 @@ public interface CrudBeforeMoveHook {
      *                <p>{@code false} when it moves towards the end
      * @return {@code null} when the move can proceed; or
      * <p>the message that refuses it
-     * @since 1.11
+     * @since 1.11.0
      */
     String check(Context context, int id, boolean upwards);
 }

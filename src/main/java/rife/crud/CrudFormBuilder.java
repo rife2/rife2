@@ -40,7 +40,7 @@ import java.util.*;
  * administration.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 class CrudFormBuilder {
     private final CrudEntity<?> entity_;

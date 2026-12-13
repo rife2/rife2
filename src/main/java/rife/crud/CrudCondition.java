@@ -20,7 +20,7 @@ import rife.engine.Context;
  * @see CrudEntityOptions#deletable(CrudCondition)
  * @see CrudEntityOptions#editable(CrudCondition)
  * @see CrudAction#visibleWhen(CrudCondition)
- * @since 1.11
+ * @since 1.11.0
  */
 @FunctionalInterface
 public interface CrudCondition<T> {
@@ -31,7 +31,7 @@ public interface CrudCondition<T> {
      * @param instance the instance to evaluate
      * @return {@code true} when the operation applies; or
      * <p>{@code false} when it doesn't
-     * @since 1.11
+     * @since 1.11.0
      */
     boolean accepts(Context context, T instance);
 }

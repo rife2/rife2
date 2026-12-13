@@ -35,7 +35,7 @@ import rife.engine.RequestMethod;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudAction
- * @since 1.11
+ * @since 1.11.0
  */
 public class CrudPerform<T> extends CrudElement<T> {
     private final CrudAction<T> action_;

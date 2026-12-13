@@ -10,7 +10,7 @@ import rife.engine.Context;
  * Shows a page of your own inside the administration.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 class CrudCustomPage<T> extends CrudElement<T> {
     private final CrudPageEntry<T> page_;

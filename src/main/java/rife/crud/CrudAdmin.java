@@ -143,7 +143,7 @@ import java.util.Map;
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntity
  * @see CrudEntityOptions
- * @since 1.11
+ * @since 1.11.0
  */
 public class CrudAdmin extends Router {
     private final Datasource datasource_;
@@ -164,7 +164,7 @@ public class CrudAdmin extends Router {
      * Creates a new administration for a datasource.
      *
      * @param datasource the datasource that the instances are stored in
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAdmin(Datasource datasource) {
         if (null == datasource) throw new IllegalArgumentException("datasource can't be null.");
@@ -184,7 +184,7 @@ public class CrudAdmin extends Router {
      *                                                        of the bean
      *                                                        can't be created
      * @see #entity(Class, CrudEntityBuilder)
-     * @since 1.11
+     * @since 1.11.0
      */
     public <T> CrudAdmin entity(Class<T> beanClass) {
         return entity(beanClass, new CrudEntityOptions<T>());
@@ -213,7 +213,7 @@ public class CrudAdmin extends Router {
      *                                                        can't be created
      * @see CrudEntityOptions
      * @see #entity(Class, CrudEntityOptions)
-     * @since 1.11
+     * @since 1.11.0
      */
     public <T> CrudAdmin entity(Class<T> beanClass, CrudEntityBuilder<T> options) {
         if (null == beanClass) throw new IllegalArgumentException("beanClass can't be null.");
@@ -248,7 +248,7 @@ public class CrudAdmin extends Router {
      *                                                        can't be created
      * @see CrudEntityOptions
      * @see #entity(Class, CrudEntityBuilder)
-     * @since 1.11
+     * @since 1.11.0
      */
     public <T> CrudAdmin entity(Class<T> beanClass, CrudEntityOptions<T> options) {
         if (null == beanClass) throw new IllegalArgumentException("beanClass can't be null.");
@@ -294,7 +294,7 @@ public class CrudAdmin extends Router {
      * @param label the label of the link
      * @param url   the URL that the link points to
      * @return this administration instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAdmin link(String label, String url) {
         verifyChangeable();
@@ -316,7 +316,7 @@ public class CrudAdmin extends Router {
      * @param label the label of the link
      * @param route the route that the link points to
      * @return this administration instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAdmin link(String label, Route route) {
         verifyChangeable();
@@ -345,7 +345,7 @@ public class CrudAdmin extends Router {
      * @param handler the handler that decides what the page shows
      * @return this administration instance
      * @see CrudPage
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAdmin page(String name, String label, CrudPageHandler<Void> handler) {
         verifyChangeable();
@@ -377,7 +377,7 @@ public class CrudAdmin extends Router {
      *
      * @param title the title that is displayed on every page
      * @return this administration instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAdmin title(String title) {
         verifyChangeable();
@@ -396,7 +396,7 @@ public class CrudAdmin extends Router {
      *
      * @param environment the name of the environment
      * @return this administration instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAdmin environment(String environment) {
         verifyChangeable();
@@ -429,7 +429,7 @@ public class CrudAdmin extends Router {
      * @return this administration instance
      * @throws rife.database.exceptions.DatabaseException when the structure
      *                                                    couldn't be created
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAdmin install() {
         for (var entity : entities_) {
@@ -465,7 +465,7 @@ public class CrudAdmin extends Router {
      * @throws rife.database.exceptions.DatabaseException when the structure
      *                                                    couldn't be removed
      * @see #install()
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAdmin remove() {
         // the tables that refer to others are removed before the ones that
@@ -604,7 +604,7 @@ public class CrudAdmin extends Router {
      *
      * @param content the content to add to the head of every page
      * @return this administration instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAdmin head(String content) {
         if (null == content) throw new IllegalArgumentException("content can't be null.");
@@ -628,7 +628,7 @@ public class CrudAdmin extends Router {
      * @param content the function that writes the content for a request
      * @return this administration instance
      * @see #head(String)
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAdmin head(java.util.function.Function<Context, String> content) {
         if (null == content) throw new IllegalArgumentException("content can't be null.");
@@ -731,7 +731,7 @@ public class CrudAdmin extends Router {
      * Retrieves the entities that are registered with this administration.
      *
      * @return the registered entities
-     * @since 1.11
+     * @since 1.11.0
      */
     public List<CrudEntity<?>> getEntities() {
         return Collections.unmodifiableList(entities_);
@@ -741,7 +741,7 @@ public class CrudAdmin extends Router {
      * Retrieves the route of the dashboard of this administration.
      *
      * @return the dashboard route
-     * @since 1.11
+     * @since 1.11.0
      */
     public Route getDashboardRoute() {
         return dashboardRoute_;

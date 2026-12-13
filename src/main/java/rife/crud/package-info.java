@@ -19,6 +19,6 @@
  * by the {@code identifier} constraint or called {@code id} when the bean
  * doesn't declare one.
  * @see rife.crud.CrudAdmin
- * @since 1.11
+ * @since 1.11.0
  */
 package rife.crud;

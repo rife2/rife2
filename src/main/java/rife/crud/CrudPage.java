@@ -28,7 +28,7 @@ import rife.tools.StringUtils;
  *            page of the administration itself
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudPageHandler
- * @since 1.11
+ * @since 1.11.0
  */
 public final class CrudPage<T> {
     private final Context context_;
@@ -49,7 +49,7 @@ public final class CrudPage<T> {
      *
      * @return the instance as it's stored; or
      * <p>{@code null} for a page that isn't about a single instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public T instance() {
         return instance_;
@@ -61,7 +61,7 @@ public final class CrudPage<T> {
      *
      * @param title the title of the page
      * @return this page
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudPage<T> title(String title) {
         if (null == title) throw new IllegalArgumentException("title can't be null.");
@@ -79,7 +79,7 @@ public final class CrudPage<T> {
      *
      * @param html the markup of the content
      * @return this page
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudPage<T> content(String html) {
         if (null == html) throw new IllegalArgumentException("html can't be null.");
@@ -94,7 +94,7 @@ public final class CrudPage<T> {
      * redirects.
      *
      * @param message the message to show
-     * @since 1.11
+     * @since 1.11.0
      */
     public void flash(String message) {
         if (null == message) throw new IllegalArgumentException("message can't be null.");
@@ -108,7 +108,7 @@ public final class CrudPage<T> {
      * handler redirects.
      *
      * @param message the message to show
-     * @since 1.11
+     * @since 1.11.0
      */
     public void warn(String message) {
         if (null == message) throw new IllegalArgumentException("message can't be null.");
@@ -123,7 +123,7 @@ public final class CrudPage<T> {
      * hold a query string.
      *
      * @return the URL of this page
-     * @since 1.11
+     * @since 1.11.0
      */
     public String url() {
         return element_.url(context_);
@@ -135,7 +135,7 @@ public final class CrudPage<T> {
      *
      * @return the markup of the input; or
      * <p>an empty string when the request carries no token
-     * @since 1.11
+     * @since 1.11.0
      */
     public String formInputs() {
         if (!context_.hasCsrfToken()) {
@@ -151,7 +151,7 @@ public final class CrudPage<T> {
      *
      * @throws IllegalStateException for a page of the administration itself,
      *                               which has no list
-     * @since 1.11
+     * @since 1.11.0
      */
     public void redirectToBrowse() {
         element_.redirectToList(context_);
@@ -161,7 +161,7 @@ public final class CrudPage<T> {
      * Sends the browser to the overview of the administration, which
      * interrupts the handler.
      *
-     * @since 1.11
+     * @since 1.11.0
      */
     public void redirectToOverview() {
         context_.redirect(context_.urlFor(element_.admin_.getDashboardRoute()));

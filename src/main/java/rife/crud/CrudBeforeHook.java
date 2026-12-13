@@ -29,7 +29,7 @@ import rife.engine.Context;
  * @see CrudEntityOptions#beforeAdd(CrudBeforeHook)
  * @see CrudEntityOptions#beforeUpdate(CrudBeforeHook)
  * @see CrudEntityOptions#beforeDelete(CrudBeforeHook)
- * @since 1.11
+ * @since 1.11.0
  */
 @FunctionalInterface
 public interface CrudBeforeHook<T> {
@@ -41,7 +41,7 @@ public interface CrudBeforeHook<T> {
      * @param instance the instance that is about to be stored or removed
      * @return {@code null} when the operation can proceed; or
      * <p>the message that refuses it
-     * @since 1.11
+     * @since 1.11.0
      */
     String check(Context context, T instance);
 }

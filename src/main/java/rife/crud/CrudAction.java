@@ -16,7 +16,7 @@ import rife.engine.Context;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#action(String, String, CrudActionHandler)
- * @since 1.11
+ * @since 1.11.0
  */
 public class CrudAction<T> {
     private final String name_;
@@ -41,7 +41,7 @@ public class CrudAction<T> {
      * @param name    the name of the action, which is used in its URL
      * @param label   the label of the action's button
      * @param handler the handler that performs the action
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAction(String name, String label, CrudActionHandler<T> handler) {
         this(name, label, handler, null, false);
@@ -79,7 +79,7 @@ public class CrudAction<T> {
      *                    action applies to
      * @return this action instance
      * @see CrudCondition
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAction<T> visibleWhen(CrudCondition<T> visibleWhen) {
         verifyChangeable();
@@ -92,7 +92,7 @@ public class CrudAction<T> {
      * Makes this action ask for a confirmation before it's performed.
      *
      * @return this action instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudAction<T> confirm() {
         verifyChangeable();
@@ -118,7 +118,7 @@ public class CrudAction<T> {
      * Retrieves the name of this action, which is used in its URL.
      *
      * @return the name of this action
-     * @since 1.11
+     * @since 1.11.0
      */
     public String getName() {
         return name_;
@@ -128,7 +128,7 @@ public class CrudAction<T> {
      * Retrieves the label of this action's button.
      *
      * @return the label of this action
-     * @since 1.11
+     * @since 1.11.0
      */
     public String getLabel() {
         return label_;
@@ -138,7 +138,7 @@ public class CrudAction<T> {
      * Retrieves the handler that performs this action.
      *
      * @return the handler of this action
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudActionHandler<T> getHandler() {
         return handler_;
@@ -150,7 +150,7 @@ public class CrudAction<T> {
      * @return {@code true} when this action is confirmed; or
      * <p>{@code false} when it's performed right away
      * @see #confirm()
-     * @since 1.11
+     * @since 1.11.0
      */
     public boolean isConfirmed() {
         return confirm_;
@@ -164,7 +164,7 @@ public class CrudAction<T> {
      * @return {@code true} when this action applies; or
      * <p>{@code false} when it doesn't
      * @see #visibleWhen(CrudCondition)
-     * @since 1.11
+     * @since 1.11.0
      */
     public boolean isVisible(Context context, T instance) {
         return visibleWhen_ == null || visibleWhen_.accepts(context, instance);

@@ -11,7 +11,7 @@ import java.io.Serial;
  * URL.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 public class InvalidPageNameException extends CrudException {
     @Serial private static final long serialVersionUID = 6017532781594403170L;

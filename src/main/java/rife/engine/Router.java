@@ -152,7 +152,7 @@ public class Router {
      * @param elementClass the class of the element to look for
      * @return {@code true} when such an element precedes the routes; or
      * <p>{@code false} otherwise
-     * @since 1.11
+     * @since 1.11.0
      */
     protected final boolean isPrecededBy(Class<? extends Element> elementClass) {
         for (var router = this; router != null; router = router.parent_) {

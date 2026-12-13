@@ -19,7 +19,7 @@ import java.io.Serial;
  * rife.cmf.dam.exceptions.TransactionsRequiredException} of its own.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 public class TransactionsRequiredException extends CrudException {
     @Serial private static final long serialVersionUID = 4611686018427387905L;

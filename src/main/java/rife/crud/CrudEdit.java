@@ -51,7 +51,7 @@ import java.util.Map;
  * @see CrudAdmin
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 public class CrudEdit<T> extends CrudElement<T> {
     CrudEdit(CrudAdmin admin, CrudEntity<T> entity) {

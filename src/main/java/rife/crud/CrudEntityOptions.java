@@ -22,7 +22,7 @@ import java.util.Map;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudAdmin
- * @since 1.11
+ * @since 1.11.0
  */
 public class CrudEntityOptions<T> {
     private String slug_ = null;
@@ -56,7 +56,7 @@ public class CrudEntityOptions<T> {
     /**
      * Creates new options with the defaults of every setting.
      *
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions() {
     }
@@ -124,7 +124,7 @@ public class CrudEntityOptions<T> {
      *
      * @param slug the URL slug of this entity
      * @return this options instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> slug(String slug) {
         verifyChangeable();
@@ -151,7 +151,7 @@ public class CrudEntityOptions<T> {
      * @param property the property to say something about
      * @param text     what to say about it
      * @return this options instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> help(String property, String text) {
         verifyChangeable();
@@ -186,7 +186,7 @@ public class CrudEntityOptions<T> {
      * @param label      the label that the section carries
      * @param properties the properties that make up the section
      * @return this options instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> section(String label, String... properties) {
         verifyChangeable();
@@ -240,7 +240,7 @@ public class CrudEntityOptions<T> {
      * @return this options instance
      * @see CrudColumnRenderer
      * @see CrudCell
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> column(String property, CrudColumnRenderer<T> renderer) {
         verifyChangeable();
@@ -265,7 +265,7 @@ public class CrudEntityOptions<T> {
      *
      * @param label the display label of this entity
      * @return this options instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> label(String label) {
         verifyChangeable();
@@ -285,7 +285,7 @@ public class CrudEntityOptions<T> {
      * @param labelPlural the plural display label of this entity
      * @return this options instance
      * @see #label(String)
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> labelPlural(String labelPlural) {
         verifyChangeable();
@@ -305,7 +305,7 @@ public class CrudEntityOptions<T> {
      *
      * @param table the name of the database table
      * @return this options instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> table(String table) {
         verifyChangeable();
@@ -331,7 +331,7 @@ public class CrudEntityOptions<T> {
      *
      * @param role the name of the authentication role
      * @return this options instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> role(String role) {
         verifyChangeable();
@@ -346,7 +346,7 @@ public class CrudEntityOptions<T> {
      *
      * @param pageSize the number of instances per page
      * @return this options instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> pageSize(int pageSize) {
         verifyChangeable();
@@ -367,7 +367,7 @@ public class CrudEntityOptions<T> {
      * @param deletable the condition that accepts the deletable instances
      * @return this options instance
      * @see CrudCondition
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> deletable(CrudCondition<T> deletable) {
         verifyChangeable();
@@ -388,7 +388,7 @@ public class CrudEntityOptions<T> {
      * @param editable the condition that accepts the editable instances
      * @return this options instance
      * @see CrudCondition
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> editable(CrudCondition<T> editable) {
         verifyChangeable();
@@ -405,7 +405,7 @@ public class CrudEntityOptions<T> {
      * @param addable {@code true} when instances can be added; or
      *                <p>{@code false} when they can't
      * @return this options instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> addable(boolean addable) {
         verifyChangeable();
@@ -423,7 +423,7 @@ public class CrudEntityOptions<T> {
      * @param movable {@code true} when instances can be moved; or
      *                <p>{@code false} when they can't
      * @return this options instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> movable(boolean movable) {
         verifyChangeable();
@@ -445,7 +445,7 @@ public class CrudEntityOptions<T> {
      *                places
      * @return this options instance
      * @see CrudCondition
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> movable(CrudCondition<T> movable) {
         verifyChangeable();
@@ -465,7 +465,7 @@ public class CrudEntityOptions<T> {
      * @see #editable(CrudCondition)
      * @see #deletable(CrudCondition)
      * @see #movable(boolean)
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> readOnly() {
         verifyChangeable();
@@ -491,7 +491,7 @@ public class CrudEntityOptions<T> {
      * @param property the name of the property
      * @param labels   the labels, by the value that each of them stands for
      * @return this options instance
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> valueLabels(String property, Map<String, String> labels) {
         verifyChangeable();
@@ -518,7 +518,7 @@ public class CrudEntityOptions<T> {
      * @param handler the handler that performs the action
      * @return this options instance
      * @see CrudAction
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> action(String name, String label, CrudActionHandler<T> handler) {
         return action(new CrudAction<>(name, label, handler, null, false));
@@ -534,7 +534,7 @@ public class CrudEntityOptions<T> {
      * @param options the builder that configures the action
      * @return this options instance
      * @see CrudAction
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> action(String name, String label, CrudActionHandler<T> handler, CrudActionBuilder<T> options) {
         verifyChangeable();
@@ -554,7 +554,7 @@ public class CrudEntityOptions<T> {
      * @return this options instance
      * @see CrudAction
      * @see #action(String, String, CrudActionHandler)
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> action(CrudAction<T> action) {
         verifyChangeable();
@@ -587,7 +587,7 @@ public class CrudEntityOptions<T> {
      * @param handler the handler that decides what the page shows
      * @return this options instance
      * @see CrudPage
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> page(String name, String label, CrudPageHandler<T> handler) {
         return page(new CrudPageEntry<>(name, label, handler, null, false));
@@ -607,7 +607,7 @@ public class CrudEntityOptions<T> {
      * @param handler the handler that decides what the page shows
      * @return this options instance
      * @see CrudPage
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> rowPage(String name, String label, CrudPageHandler<T> handler) {
         return page(new CrudPageEntry<>(name, label, handler, null, true));
@@ -625,7 +625,7 @@ public class CrudEntityOptions<T> {
      * @param handler     the handler that decides what the page shows
      * @return this options instance
      * @see #rowPage(String, String, CrudPageHandler)
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> rowPage(String name, String label, CrudCondition<T> visibleWhen, CrudPageHandler<T> handler) {
         if (null == visibleWhen) throw new IllegalArgumentException("visibleWhen can't be null.");
@@ -659,7 +659,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudBeforeHook
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> beforeAdd(CrudBeforeHook<T> hook) {
         verifyChangeable();
@@ -679,7 +679,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudAfterHook
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> afterAdd(CrudAfterHook<T> hook) {
         verifyChangeable();
@@ -702,7 +702,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudBeforeHook
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> beforeUpdate(CrudBeforeHook<T> hook) {
         verifyChangeable();
@@ -722,7 +722,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudAfterHook
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> afterUpdate(CrudAfterHook<T> hook) {
         verifyChangeable();
@@ -742,7 +742,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudBeforeHook
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> beforeDelete(CrudBeforeHook<T> hook) {
         verifyChangeable();
@@ -761,7 +761,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudAfterHook
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> afterDelete(CrudAfterHook<T> hook) {
         verifyChangeable();
@@ -781,7 +781,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudBeforeMoveHook
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> beforeMove(CrudBeforeMoveHook hook) {
         verifyChangeable();
@@ -800,7 +800,7 @@ public class CrudEntityOptions<T> {
      * @param hook the hook to add
      * @return this options instance
      * @see CrudAfterMoveHook
-     * @since 1.11
+     * @since 1.11.0
      */
     public CrudEntityOptions<T> afterMove(CrudAfterMoveHook hook) {
         verifyChangeable();
@@ -831,7 +831,7 @@ public class CrudEntityOptions<T> {
      *
      * @return the name of the authentication role; or
      * <p>{@code null} when this entity isn't restricted to a role
-     * @since 1.11
+     * @since 1.11.0
      */
     public String getRole() {
         return role_;
@@ -842,7 +842,7 @@ public class CrudEntityOptions<T> {
      * page.
      *
      * @return the number of instances per page
-     * @since 1.11
+     * @since 1.11.0
      */
     public int getPageSize() {
         return pageSize_;
@@ -855,7 +855,7 @@ public class CrudEntityOptions<T> {
      * @param instance the instance to evaluate
      * @return {@code true} when the instance can be deleted; or
      * <p>{@code false} when it can't
-     * @since 1.11
+     * @since 1.11.0
      */
     public boolean isDeletable(Context context, T instance) {
         return deletable_ == null || deletable_.accepts(context, instance);
@@ -868,7 +868,7 @@ public class CrudEntityOptions<T> {
      * @param instance the instance to evaluate
      * @return {@code true} when the instance can be edited; or
      * <p>{@code false} when it can't
-     * @since 1.11
+     * @since 1.11.0
      */
     public boolean isEditable(Context context, T instance) {
         return editable_ == null || editable_.accepts(context, instance);
@@ -879,7 +879,7 @@ public class CrudEntityOptions<T> {
      *
      * @return {@code true} when instances can be added; or
      * <p>{@code false} when they can't
-     * @since 1.11
+     * @since 1.11.0
      */
     public boolean isAddable() {
         return addable_;
@@ -891,7 +891,7 @@ public class CrudEntityOptions<T> {
      *
      * @return {@code true} when instances can be moved; or
      * <p>{@code false} when they can't
-     * @since 1.11
+     * @since 1.11.0
      */
     public boolean isMovable() {
         return movable_;
@@ -905,7 +905,7 @@ public class CrudEntityOptions<T> {
      * @param instance the instance to evaluate
      * @return {@code true} when the instance can change places; or
      * <p>{@code false} when it can't
-     * @since 1.11
+     * @since 1.11.0
      */
     public boolean isMovable(Context context, T instance) {
         return movable_ && (movableCondition_ == null || movableCondition_.accepts(context, instance));
@@ -922,7 +922,7 @@ public class CrudEntityOptions<T> {
      * @return the labels, by the value that each of them stands for; or
      * <p>an empty map when the values of the property have no labels
      * @see #valueLabels(String, Map)
-     * @since 1.11
+     * @since 1.11.0
      */
     public Map<String, String> getValueLabels(String property) {
         var labels = valueLabels_.get(property);
@@ -937,7 +937,7 @@ public class CrudEntityOptions<T> {
      * Retrieves the custom actions of this entity.
      *
      * @return the custom actions
-     * @since 1.11
+     * @since 1.11.0
      */
     public List<CrudAction<T>> getActions() {
         return Collections.unmodifiableList(actions_);
@@ -948,7 +948,7 @@ public class CrudEntityOptions<T> {
      * added.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.11
+     * @since 1.11.0
      */
     public List<CrudBeforeHook<T>> getBeforeAddHooks() {
         return Collections.unmodifiableList(beforeAdds_);
@@ -959,7 +959,7 @@ public class CrudEntityOptions<T> {
      * added.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.11
+     * @since 1.11.0
      */
     public List<CrudAfterHook<T>> getAfterAddHooks() {
         return Collections.unmodifiableList(afterAdds_);
@@ -970,7 +970,7 @@ public class CrudEntityOptions<T> {
      * updated.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.11
+     * @since 1.11.0
      */
     public List<CrudBeforeHook<T>> getBeforeUpdateHooks() {
         return Collections.unmodifiableList(beforeUpdates_);
@@ -981,7 +981,7 @@ public class CrudEntityOptions<T> {
      * updated.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.11
+     * @since 1.11.0
      */
     public List<CrudAfterHook<T>> getAfterUpdateHooks() {
         return Collections.unmodifiableList(afterUpdates_);
@@ -992,7 +992,7 @@ public class CrudEntityOptions<T> {
      * deleted.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.11
+     * @since 1.11.0
      */
     public List<CrudBeforeHook<T>> getBeforeDeleteHooks() {
         return Collections.unmodifiableList(beforeDeletes_);
@@ -1003,7 +1003,7 @@ public class CrudEntityOptions<T> {
      * deleted.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.11
+     * @since 1.11.0
      */
     public List<CrudAfterHook<T>> getAfterDeleteHooks() {
         return Collections.unmodifiableList(afterDeletes_);
@@ -1014,7 +1014,7 @@ public class CrudEntityOptions<T> {
      * moved.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.11
+     * @since 1.11.0
      */
     public List<CrudBeforeMoveHook> getBeforeMoveHooks() {
         return Collections.unmodifiableList(beforeMoves_);
@@ -1025,7 +1025,7 @@ public class CrudEntityOptions<T> {
      * moved.
      *
      * @return the hooks, in the order that they were added
-     * @since 1.11
+     * @since 1.11.0
      */
     public List<CrudAfterMoveHook> getAfterMoveHooks() {
         return Collections.unmodifiableList(afterMoves_);

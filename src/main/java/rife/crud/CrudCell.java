@@ -14,7 +14,7 @@ package rife.crud;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#column(String, CrudColumnRenderer)
- * @since 1.11
+ * @since 1.11.0
  */
 public final class CrudCell {
     enum Kind {TEXT, BADGE, HTML}
@@ -37,7 +37,7 @@ public final class CrudCell {
      *
      * @param text the text to display
      * @return the cell
-     * @since 1.11
+     * @since 1.11.0
      */
     public static CrudCell text(String text) {
         if (null == text) throw new IllegalArgumentException("text can't be null.");
@@ -51,7 +51,7 @@ public final class CrudCell {
      * @param text the text of the badge
      * @return the cell
      * @see #badge(String, String)
-     * @since 1.11
+     * @since 1.11.0
      */
     public static CrudCell badge(String text) {
         return badge(text, null);
@@ -75,7 +75,7 @@ public final class CrudCell {
      * @param style the name that the badge can be styled by; or {@code null}
      *              for a badge without a style of its own
      * @return the cell
-     * @since 1.11
+     * @since 1.11.0
      */
     public static CrudCell badge(String text, String style) {
         if (null == text) throw new IllegalArgumentException("text can't be null.");
@@ -97,7 +97,7 @@ public final class CrudCell {
      *
      * @param html the markup of the cell
      * @return the cell
-     * @since 1.11
+     * @since 1.11.0
      */
     public static CrudCell html(String html) {
         if (null == html) throw new IllegalArgumentException("html can't be null.");

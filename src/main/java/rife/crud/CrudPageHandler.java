@@ -20,7 +20,7 @@ import rife.engine.Context;
  * @see CrudAdmin#page(String, String, CrudPageHandler)
  * @see CrudEntityOptions#page(String, String, CrudPageHandler)
  * @see CrudEntityOptions#rowPage(String, String, CrudPageHandler)
- * @since 1.11
+ * @since 1.11.0
  */
 @FunctionalInterface
 public interface CrudPageHandler<T> {
@@ -30,7 +30,7 @@ public interface CrudPageHandler<T> {
      * @param c    the context of the current request
      * @param page the page, which the content and the title are given to
      * @throws Exception when the page couldn't be rendered
-     * @since 1.11
+     * @since 1.11.0
      */
     void render(Context c, CrudPage<T> page)
     throws Exception;

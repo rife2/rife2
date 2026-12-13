@@ -18,7 +18,7 @@ import rife.engine.Context;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#afterMove(CrudAfterMoveHook)
- * @since 1.11
+ * @since 1.11.0
  */
 @FunctionalInterface
 public interface CrudAfterMoveHook {
@@ -30,7 +30,7 @@ public interface CrudAfterMoveHook {
      * @param upwards {@code true} when the instance moved towards the start
      *                of its list; or
      *                <p>{@code false} when it moved towards the end
-     * @since 1.11
+     * @since 1.11.0
      */
     void perform(Context context, int id, boolean upwards);
 }

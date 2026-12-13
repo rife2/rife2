@@ -37,7 +37,7 @@ import rife.engine.Context;
  * @see CrudEntityOptions#afterAdd(CrudAfterHook)
  * @see CrudEntityOptions#afterUpdate(CrudAfterHook)
  * @see CrudEntityOptions#afterDelete(CrudAfterHook)
- * @since 1.11
+ * @since 1.11.0
  */
 @FunctionalInterface
 public interface CrudAfterHook<T> {
@@ -47,7 +47,7 @@ public interface CrudAfterHook<T> {
      * @param context  the context of the request that performed the
      *                 operation
      * @param instance the instance that was stored or removed
-     * @since 1.11
+     * @since 1.11.0
      */
     void perform(Context context, T instance);
 }

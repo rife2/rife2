@@ -12,7 +12,7 @@ import rife.engine.Context;
  * holds, so that the dashboard also tells you what's in the database.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 public class CrudDashboard extends CrudElement<Object> {
     CrudDashboard(CrudAdmin admin) {

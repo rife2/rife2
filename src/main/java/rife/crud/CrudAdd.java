@@ -31,7 +31,7 @@ import java.util.LinkedHashSet;
  * that happen at the same time are given the same one.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 public class CrudAdd<T> extends CrudElement<T> {
     CrudAdd(CrudAdmin admin, CrudEntity<T> entity) {

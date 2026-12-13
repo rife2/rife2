@@ -23,7 +23,7 @@ import rife.engine.RequestMethod;
  * and one that arrives meanwhile waits for the deletion.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 public class CrudDelete<T> extends CrudElement<T> {
     CrudDelete(CrudAdmin admin, CrudEntity<T> entity) {

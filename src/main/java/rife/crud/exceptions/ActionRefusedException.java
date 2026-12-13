@@ -14,7 +14,7 @@ import java.io.Serial;
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see rife.crud.CrudActionHandler
- * @since 1.11
+ * @since 1.11.0
  */
 public class ActionRefusedException extends CrudException {
     @Serial private static final long serialVersionUID = -2930187356517742215L;
@@ -23,7 +23,7 @@ public class ActionRefusedException extends CrudException {
      * Creates a refusal with the message that the user gets to read.
      *
      * @param message the message that says why the action isn't performed
-     * @since 1.11
+     * @since 1.11.0
      */
     public ActionRefusedException(String message) {
         super(message);

@@ -31,7 +31,7 @@ import java.util.List;
  * throughout the administration.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 public abstract class CrudElement<T> implements Element {
     static final String FLASH_ATTRIBUTE = "rife.crud.flash";
@@ -65,7 +65,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c the context of the current request
      * @see #perform(Context)
-     * @since 1.11
+     * @since 1.11.0
      */
     public final void process(Context c)
     throws Exception {
@@ -81,7 +81,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c the context of the current request
      * @throws Exception when the operation couldn't be performed
-     * @since 1.11
+     * @since 1.11.0
      */
     protected abstract void perform(Context c)
     throws Exception;
@@ -101,7 +101,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c the context of the current request
      * @return the page template
-     * @since 1.11
+     * @since 1.11.0
      */
     protected Template page(Context c) {
         var t = c.template("crud.page");
@@ -189,7 +189,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param t       the page template
      * @param heading what the page shows
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void pageTitle(Template t, String heading) {
         t.setValueEncoded("crud:pageTitle", heading + " \u00b7 " + admin_.title());
@@ -201,7 +201,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c       the context of the current request
      * @param message the message to show
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void flash(Context c, String message) {
         flash(c, FLASH_GOOD, message);
@@ -213,7 +213,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c       the context of the current request
      * @param message the message to show
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void warn(Context c, String message) {
         flash(c, FLASH_WARN, message);
@@ -326,7 +326,7 @@ public abstract class CrudElement<T> implements Element {
      * that the operation came from.
      *
      * @param c the context of the current request
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void redirectToBrowse(Context c) {
         var url = c.urlFor(admin_.routes(entity_).browse).params(browseState(c));
@@ -360,7 +360,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c the context of the current request
      * @return the browse state that came along with the request
-     * @since 1.11
+     * @since 1.11.0
      */
     protected java.util.Map<String, String[]> browseState(Context c) {
         var state = new java.util.LinkedHashMap<String, String[]>();
@@ -389,7 +389,7 @@ public abstract class CrudElement<T> implements Element {
      * @param c the context of the current request
      * @return the restored instance; or
      * <p>{@code null} when no instance corresponds to the identifier
-     * @since 1.11
+     * @since 1.11.0
      */
     protected T restoreInstance(Context c) {
         var id = requestedIdentifier(c);
@@ -407,7 +407,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param instance the instance to correct
      * @param id       the identifier that the request asked for
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void forceRequestedIdentifier(T instance, int id) {
         try {
@@ -424,7 +424,7 @@ public abstract class CrudElement<T> implements Element {
      * which would give a hook an instance that doesn't describe what was
      * written.
      *
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void forceStoredPlacement(T instance, int id, long restriction, int ordinal) {
         forceRequestedIdentifier(instance, id);
@@ -440,7 +440,7 @@ public abstract class CrudElement<T> implements Element {
      * Puts a value that the database holds back onto an instance, so that a
      * callback which changed it doesn't get to pass it on.
      *
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void forceProperty(T instance, String property, Object value) {
         try {
@@ -463,7 +463,7 @@ public abstract class CrudElement<T> implements Element {
      * @param c the context of the current request
      * @return the identifier in the path info of the request; or
      * <p>{@code -1} when the request didn't ask for one
-     * @since 1.11
+     * @since 1.11.0
      */
     protected int requestedIdentifier(Context c) {
         return c.parameterInt("crudId", -1);
@@ -474,7 +474,7 @@ public abstract class CrudElement<T> implements Element {
      * that the instance is gone.
      *
      * @param c the context of the current request
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void missingInstance(Context c) {
         warn(c, entity_.getLabel() + " " + c.parameter("crudId") + " no longer exists.");
@@ -494,7 +494,7 @@ public abstract class CrudElement<T> implements Element {
      * @param entity the entity to evaluate
      * @return {@code true} when the entity is shown; or
      * <p>{@code false} when it's hidden
-     * @since 1.11
+     * @since 1.11.0
      */
     protected boolean isVisible(Context c, CrudEntity<?> entity) {
         var role = entity.getOptions().getRole();
@@ -520,7 +520,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c the context of the current request
      * @return the identities of this request
-     * @since 1.11
+     * @since 1.11.0
      */
     @SuppressWarnings("unchecked")
     protected List<RoleUserIdentity> identities(Context c) {
@@ -542,7 +542,7 @@ public abstract class CrudElement<T> implements Element {
      * Names the kind of page that this operation renders, which its class on
      * the page is made of.
      *
-     * @since 1.11
+     * @since 1.11.0
      */
     protected abstract String pageKind();
 
@@ -564,7 +564,7 @@ public abstract class CrudElement<T> implements Element {
      *
      * @param c       the context of the current request
      * @param message the message to show above the form
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void refused(Context c, String message) {
         // an operation that runs outside of a request has nowhere to show
@@ -581,7 +581,7 @@ public abstract class CrudElement<T> implements Element {
      * @return the message to show above the form; or
      * <p>{@code null} when nothing was refused
      * @see #refused(Context, String)
-     * @since 1.11
+     * @since 1.11.0
      */
     protected String refusalMessage(Context c) {
         var message = c.attribute(REFUSAL_ATTRIBUTE);
@@ -604,7 +604,7 @@ public abstract class CrudElement<T> implements Element {
      * @param instance the instance that the operation is about
      * @return {@code null} when every hook lets the operation proceed; or
      * <p>the message of the first one that refuses it
-     * @since 1.11
+     * @since 1.11.0
      */
     protected String checkHooks(Context c, String name, List<CrudBeforeHook<T>> hooks, T instance) {
         for (var hook : hooks) {
@@ -641,7 +641,7 @@ public abstract class CrudElement<T> implements Element {
      * @param name     the name of the hook, for when one fails
      * @param hooks    the hooks to run
      * @param instance the instance that the operation was about
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void performHooks(Context c, String name, List<CrudAfterHook<T>> hooks, T instance) {
         for (var hook : hooks) {
@@ -664,7 +664,7 @@ public abstract class CrudElement<T> implements Element {
      *                list
      * @return {@code null} when every hook lets the move proceed; or
      * <p>the message of the first one that refuses it
-     * @since 1.11
+     * @since 1.11.0
      */
     protected String checkMoveHooks(Context c, List<CrudBeforeMoveHook> hooks, int id, boolean upwards) {
         for (var hook : hooks) {
@@ -695,7 +695,7 @@ public abstract class CrudElement<T> implements Element {
      * @param id      the identifier of the instance that was moved
      * @param upwards whether the instance moved towards the start of its
      *                list
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void performMoveHooks(Context c, List<CrudAfterMoveHook> hooks, int id, boolean upwards) {
         for (var hook : hooks) {
@@ -741,7 +741,7 @@ public abstract class CrudElement<T> implements Element {
      * exactly what has to be shown.
      *
      * @param instance the instance whose validation is cleared
-     * @since 1.11
+     * @since 1.11.0
      */
     protected void resetValidation(T instance) {
         if (instance instanceof Validated validated) {

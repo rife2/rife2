@@ -178,7 +178,7 @@ public class PagedNavigation {
     /**
      * The optional block for the range that corresponds to the current offset.
      *
-     * @since 1.11
+     * @since 1.11.0
      */
     public static String ID_ABSOLUTE_RANGE_CURRENT = PREFIX_NAV + "absoluteRange:current";
 

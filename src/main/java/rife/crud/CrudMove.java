@@ -22,7 +22,7 @@ import rife.engine.Context;
  * in, whatever the distance between them is.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 public class CrudMove<T> extends CrudElement<T> {
     CrudMove(CrudAdmin admin, CrudEntity<T> entity) {

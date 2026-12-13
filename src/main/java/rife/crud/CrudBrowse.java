@@ -42,7 +42,7 @@ import java.util.Set;
  * @see CrudAdmin
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
- * @since 1.11
+ * @since 1.11.0
  */
 public class CrudBrowse<T> extends CrudElement<T> {
     CrudBrowse(CrudAdmin admin, CrudEntity<T> entity) {
