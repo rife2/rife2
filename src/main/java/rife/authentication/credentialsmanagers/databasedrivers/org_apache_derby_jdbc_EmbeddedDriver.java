@@ -56,6 +56,8 @@ public class org_apache_derby_jdbc_EmbeddedDriver extends generic {
 
     public boolean remove()
     throws CredentialsManagerException {
+        forgetStoredAdaptive();
+
         try {
             executeUpdate(dropTableRoleLink_);
             executeUpdate(dropTableUser_);

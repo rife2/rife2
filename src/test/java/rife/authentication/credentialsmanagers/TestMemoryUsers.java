@@ -814,39 +814,53 @@ public class TestMemoryUsers {
     @Test
     void testAnUnknownLoginIsHashedLikeAKnownOne()
     throws CredentialsManagerException {
-        var hashed = new java.util.concurrent.atomic.AtomicInteger();
-        var users = new MemoryUsers();
-        users.setPasswordEncryptor(new StringEncryptor("COUNTINGMEMORY", ":", true) {
+        // what each hash was made against, "null" for a fresh one
+        var against = new java.util.ArrayList<String>();
+        var encryptor = new StringEncryptor("COUNTINGMEMORY", ":", true) {
             public String performEncryption(String value, String encryptedValue) {
-                hashed.incrementAndGet();
-                return value;
+                against.add(String.valueOf(encryptedValue));
+                return encryptedValue != null && encryptedValue.endsWith(":junk") ? null : value;
             }
-        });
+        };
+        var users = new MemoryUsers();
+        users.setPasswordEncryptor(encryptor);
         users.addUser("login1", new RoleUserAttributes("thepassword1"));
-        hashed.set(0);
+        // kept as it was given, so a user could have chosen it
+        users.addUser("!crafted", new RoleUserAttributes("COUNTINGMEMORY:cheap"));
+        against.clear();
 
+        // a fresh hash with the encryptor, never one against what's stored
         assertEquals(-1, users.verifyCredentials(new RoleUser("unknown", "thepassword2")));
-        assertEquals(1, hashed.get());
         assertEquals(-1, users.verifyCredentials(new RoleUser(null, "thepassword2")));
-        assertEquals(2, hashed.get());
+        assertEquals(java.util.List.of("null", "null"), against);
 
-        // without an encryptor, it's hashed like the stored passwords that
-        // need it, and not when none does
-        var plain = new MemoryUsers();
-        plain.addUser("login1", new RoleUserAttributes("thepassword1"));
-        assertEquals(-1, plain.verifyCredentials(new RoleUser("unknown", "thepassword2")));
-        assertEquals(2, hashed.get());
-        plain.addUser("login2", new RoleUserAttributes("COUNTINGMEMORY:thepassword1"));
-        assertEquals(-1, plain.verifyCredentials(new RoleUser("unknown", "thepassword2")));
-        assertEquals(3, hashed.get());
-
-        // an encryptor that's set wins over older stored passwords, since
-        // the new ones are hashed with it
         var older = new MemoryUsers();
         older.addUser("login1", new RoleUserAttributes("PBKDF2:1000:c2FsdHNhbHRzYWx0c2FsdA==:2k+fJxLYpLu+IByXYf6Z317gg556PB9HYErpvyzp18w="));
-        older.setPasswordEncryptor(StringEncryptor.getEncryptor("COUNTINGMEMORY"));
+        older.setPasswordEncryptor(encryptor);
+        against.clear();
         assertEquals(-1, older.verifyCredentials(new RoleUser("unknown", "thepassword2")));
-        assertEquals(4, hashed.get());
+        assertEquals(java.util.List.of("null"), against);
+
+        // without an encryptor, it's hashed against a stored password that
+        // needs it, passing over one that can't be read, and not at all
+        // when none needs it
+        var plain = new MemoryUsers();
+        plain.addUser("login1", new RoleUserAttributes("thepassword1"));
+        against.clear();
+        assertEquals(-1, plain.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+        assertEquals(java.util.List.of(), against);
+        plain.addUser("!disabled", new RoleUserAttributes("COUNTINGMEMORY:junk"));
+        plain.addUser("login2", new RoleUserAttributes("COUNTINGMEMORY:thepassword1"));
+        against.clear();
+        assertEquals(-1, plain.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+        assertEquals(java.util.List.of("COUNTINGMEMORY:junk", "COUNTINGMEMORY:thepassword1"), against);
+
+        // a fast encryptor checks a known login quickly, so an unknown one
+        // isn't hashed either
+        plain.setPasswordEncryptor(StringEncryptor.SHA);
+        against.clear();
+        assertEquals(-1, plain.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+        assertEquals(java.util.List.of(), against);
     }
 
     @Test

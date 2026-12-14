@@ -593,30 +593,43 @@ public class TestDatabaseUsers {
     @ArgumentsSource(TestDatasources.class)
     void testAnUnknownLoginIsHashedLikeAKnownOne(Datasource datasource)
     throws CredentialsManagerException {
-        var hashed = new java.util.concurrent.atomic.AtomicInteger();
+        // what each hash was made against, "null" for a fresh one
+        var against = new java.util.ArrayList<String>();
         var users = DatabaseUsersFactory.instance(datasource);
         users.setPasswordEncryptor(new StringEncryptor("COUNTINGDATABASE", ":", true) {
             public String performEncryption(String value, String encryptedValue) {
-                hashed.incrementAndGet();
+                against.add(String.valueOf(encryptedValue));
                 return value;
             }
         });
         try {
             users.install();
-            users.addUser("login1", new RoleUserAttributes(1, "thepassword1"));
-            hashed.set(0);
+            // kept as it was given, so a user could have chosen it
+            users.addUser("crafted", new RoleUserAttributes(1, "COUNTINGDATABASE:cheap"));
+            assertEquals(1, users.verifyCredentials(new RoleUser("crafted", "cheap")));
+            against.clear();
 
+            // a fresh hash with the encryptor, never one against what's stored
             assertEquals(-1, users.verifyCredentials(new RoleUser("unknown", "thepassword2")));
-            assertEquals(1, hashed.get());
+            assertEquals(java.util.List.of("null"), against);
 
-            // without an encryptor, it's hashed like a stored password that
-            // a verification came across
+            // without an encryptor, it's hashed against a stored password
+            // that let somebody in since the users were installed
             users.setPasswordEncryptor(null);
+            users.remove();
+            users.install();
             users.addUser("login2", new RoleUserAttributes(2, "COUNTINGDATABASE:thepassword2"));
-            assertEquals(2, users.verifyCredentials(new RoleUser("login2", "thepassword2")));
-            hashed.set(0);
+            against.clear();
             assertEquals(-1, users.verifyCredentials(new RoleUser("unknown", "thepassword2")));
-            assertEquals(1, hashed.get());
+            assertEquals(-1, users.verifyCredentials(new RoleUser("login2", "wrong")));
+            against.clear();
+            assertEquals(-1, users.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+            assertEquals(java.util.List.of(), against);
+
+            assertEquals(2, users.verifyCredentials(new RoleUser("login2", "thepassword2")));
+            against.clear();
+            assertEquals(-1, users.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+            assertEquals(java.util.List.of("COUNTINGDATABASE:thepassword2"), against);
         } finally {
             users.remove();
             users.setPasswordEncryptor(null);

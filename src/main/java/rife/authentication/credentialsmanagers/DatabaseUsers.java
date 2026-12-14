@@ -70,6 +70,8 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
         assert dropTableUser != null;
         assert dropTableRoleLink != null;
 
+        forgetStoredAdaptive();
+
         try {
             executeUpdate(dropTableRoleLink);
             executeUpdate(dropTableUser);
@@ -110,6 +112,7 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
             }
 
             var process_verify_credentials = new ProcessVerifyCredentials();
+            var checked_password = new String[1];
 
             if (executeFetchFirst(query, process_verify_credentials, new DbPreparedStatementHandler<>(role_user) {
                 public void setParameters(DbPreparedStatement statement) {
@@ -123,9 +126,7 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
                         // get the existing user password
                         String user_password = getPassword(data_.getLogin());
                         if (user_password != null) {
-                            if (UnknownLogin.isAdaptive(user_password)) {
-                                storedAdaptive_ = user_password;
-                            }
+                            checked_password[0] = user_password;
                             try {
                                 password = StringEncryptor.adaptiveEncrypt(data_.getPassword(), user_password);
                             } catch (NoSuchAlgorithmException e) {
@@ -151,6 +152,11 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
                 }
             })) {
                 result = process_verify_credentials.getUserId();
+                // only a password that let somebody in is a template for
+                // unknown logins, not one that an account was disabled with
+                if (UnknownLogin.isAdaptive(checked_password[0])) {
+                    storedAdaptive_ = checked_password[0];
+                }
             }
         } catch (DatabaseException e) {
             throw new VerifyCredentialsErrorException(credentials, e);
@@ -906,11 +912,27 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
         }
     }
 
-    // a stored adaptive hash that a verification came across, which an
-    // unknown login is hashed against
+    // without an encryptor, a stored adaptive password that let somebody
+    // in, which an unknown login is hashed against
     private volatile String storedAdaptive_ = null;
 
+    /**
+     * Forgets the stored password that a login which doesn't exist is
+     * hashed against when no encryptor is set, for when the users are
+     * removed.
+     *
+     * @since 1.11.0
+     */
+    protected void forgetStoredAdaptive() {
+        storedAdaptive_ = null;
+    }
+
     private void hashInVain(String password) {
-        UnknownLogin.hashInVain(password, passwordEncryptor_, storedAdaptive_);
+        var encryptor = passwordEncryptor_;
+        if (UnknownLogin.isAdaptive(encryptor)) {
+            UnknownLogin.hashWith(encryptor, password);
+        } else {
+            UnknownLogin.hashAgainst(storedAdaptive_, password);
+        }
     }
 }

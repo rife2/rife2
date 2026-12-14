@@ -74,6 +74,8 @@ public class com_mysql_cj_jdbc_Driver extends generic {
 
     public boolean remove()
     throws CredentialsManagerException {
+        forgetStoredAdaptive();
+
         try {
             executeUpdate(dropTableRoleLink_);
             executeUpdate(dropTableUser_);

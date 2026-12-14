@@ -664,13 +664,21 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
     }
 
     private void hashInVain(String password) {
-        String stored_adaptive = null;
+        var encryptor = passwordEncryptor_;
+        if (UnknownLogin.isAdaptive(encryptor)) {
+            UnknownLogin.hashWith(encryptor, password);
+            return;
+        }
+        // a known login is checked with the fast encryptor then
+        if (encryptor != null) {
+            return;
+        }
+        // without an encryptor, a stored adaptive password tells what a
+        // check costs, and one that can't be read is passed over
         for (var attributes : users_.values()) {
-            if (UnknownLogin.isAdaptive(attributes.getPassword())) {
-                stored_adaptive = attributes.getPassword();
-                break;
+            if (UnknownLogin.hashAgainst(attributes.getPassword(), password)) {
+                return;
             }
         }
-        UnknownLogin.hashInVain(password, passwordEncryptor_, stored_adaptive);
     }
 }
