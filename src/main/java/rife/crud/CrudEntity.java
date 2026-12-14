@@ -1093,6 +1093,23 @@ public class CrudEntity<T> {
         return constraint;
     }
 
+    // a date without a format is written for a form in the exact way that
+    // reads it back, which nobody reads well, so where it's only read it
+    // shows the way RIFE takes a date in
+    static java.text.Format readableDateFormat(Object value) {
+        var tools = rife.config.RifeConfig.tools();
+        if (value instanceof java.sql.Date || value instanceof java.time.LocalDate) {
+            return tools.getSimpleDateFormat("yyyy-MM-dd");
+        }
+        if (value instanceof java.sql.Time || value instanceof java.time.LocalTime) {
+            return tools.getDefaultInputTimeFormat();
+        }
+        if (value instanceof java.util.Date || value instanceof java.time.Instant || value instanceof java.time.LocalDateTime) {
+            return tools.getDefaultInputDateFormat();
+        }
+        return null;
+    }
+
     private Number numberValue(T instance, String property) {
         try {
             var value = BeanUtils.getPropertyValue(instance, property);
@@ -1107,6 +1124,9 @@ public class CrudEntity<T> {
 
     /**
      * Formats the value of one of the properties of an instance for display.
+     * <p>A date, a time or a moment without a format shows the way RIFE
+     * takes one in, like {@code 2026-12-10 15:59}, rather than in the exact
+     * form that a form field holds it in.
      *
      * @param instance the instance to format a property value of
      * @param property the name of the property
@@ -1119,7 +1139,14 @@ public class CrudEntity<T> {
             if (value == null) {
                 return "";
             }
-            return BeanUtils.formatPropertyValue(value, formattingConstraint(property));
+            var constraint = formattingConstraint(property);
+            if (null == constraint || null == constraint.getFormat()) {
+                var readable = readableDateFormat(value);
+                if (readable != null) {
+                    return BeanUtils.formatPropertyValue(value, new ConstrainedProperty(property).format(readable));
+                }
+            }
+            return BeanUtils.formatPropertyValue(value, constraint);
         } catch (BeanUtilsException e) {
             // a value that can't be retrieved has to be reported instead of
             // being shown as empty, since an empty edit field would replace

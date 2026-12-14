@@ -710,6 +710,70 @@ public class TestCrudEntity {
         assertFalse(edit.contains("crud-section"), edit);
     }
 
+    public static class Unformatted extends MetaData {
+        private int id_ = -1;
+        private java.util.Date moment_ = null;
+        private java.sql.Timestamp stamp_ = null;
+        private java.time.LocalDateTime local_ = null;
+        private java.time.Instant instant_ = null;
+        private java.time.LocalDate day_ = null;
+        private java.sql.Date sqlDay_ = null;
+        private java.time.LocalTime time_ = null;
+        private java.sql.Time sqlTime_ = null;
+
+        public void activateMetaData() {
+            addConstraint(new ConstrainedProperty("id").identifier(true).editable(false));
+        }
+
+        public void setId(int id) { id_ = id; }
+        public int getId() { return id_; }
+        public void setMoment(java.util.Date v) { moment_ = v; }
+        public java.util.Date getMoment() { return moment_; }
+        public void setStamp(java.sql.Timestamp v) { stamp_ = v; }
+        public java.sql.Timestamp getStamp() { return stamp_; }
+        public void setLocal(java.time.LocalDateTime v) { local_ = v; }
+        public java.time.LocalDateTime getLocal() { return local_; }
+        public void setInstant(java.time.Instant v) { instant_ = v; }
+        public java.time.Instant getInstant() { return instant_; }
+        public void setDay(java.time.LocalDate v) { day_ = v; }
+        public java.time.LocalDate getDay() { return day_; }
+        public void setSqlDay(java.sql.Date v) { sqlDay_ = v; }
+        public java.sql.Date getSqlDay() { return sqlDay_; }
+        public void setTime(java.time.LocalTime v) { time_ = v; }
+        public java.time.LocalTime getTime() { return time_; }
+        public void setSqlTime(java.sql.Time v) { sqlTime_ = v; }
+        public java.sql.Time getSqlTime() { return sqlTime_; }
+    }
+
+    @Test
+    void testADateWithoutAFormatReadsWellWhereItsOnlyRead() {
+        var zone = rife.config.RifeConfig.tools().getDefaultZoneId();
+        var local = java.time.LocalDateTime.of(2026, 12, 10, 15, 59, 34, 996_000_000);
+        var instant = local.atZone(zone).toInstant();
+        var day = java.time.LocalDate.of(2026, 12, 10);
+        var model = new Unformatted();
+        model.setMoment(java.util.Date.from(instant));
+        model.setStamp(java.sql.Timestamp.from(instant));
+        model.setLocal(local);
+        model.setInstant(instant);
+        model.setDay(day);
+        model.setSqlDay(new java.sql.Date(day.atStartOfDay(zone).toInstant().toEpochMilli()));
+        model.setTime(java.time.LocalTime.of(15, 59, 34));
+        model.setSqlTime(new java.sql.Time(local.atZone(zone).toInstant().toEpochMilli()));
+
+        var entity = entity(Unformatted.class);
+        for (var property : List.of("moment", "stamp", "local", "instant")) {
+            assertEquals("2026-12-10 15:59", entity.formattedValue(model, property), property);
+        }
+        assertEquals("2026-12-10", entity.formattedValue(model, "day"));
+        assertEquals("2026-12-10", entity.formattedValue(model, "sqlDay"));
+        assertEquals("15:59", entity.formattedValue(model, "time"));
+        assertEquals("15:59", entity.formattedValue(model, "sqlTime"));
+
+        // the form keeps the exact value, so saving it loses nothing
+        assertTrue(entity.inputValue(model, "moment").startsWith("20261210155934996"), entity.inputValue(model, "moment"));
+    }
+
     public static class Timed extends MetaData {
         private int id_ = -1;
         private java.util.Date publishAt_ = null;
