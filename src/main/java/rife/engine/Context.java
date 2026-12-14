@@ -2300,7 +2300,9 @@ public class Context {
     }
 
     /**
-     * Checks whether a cookie is present.
+     * Checks whether the request brought a cookie.
+     * <p>A cookie that's added to the response isn't seen here: it goes to
+     * the client and comes back with its next request.
      *
      * @param name the name of the cookie
      * @return {@code true} if the cookie was present; or
@@ -2314,7 +2316,7 @@ public class Context {
     }
 
     /**
-     * Retrieves the names of the cookies.
+     * Retrieves the names of the cookies that the request brought.
      *
      * @return a list of strings with the cookie names
      * @see #hasCookie(String)
@@ -2336,7 +2338,9 @@ public class Context {
     }
 
     /**
-     * Retrieves the value of a cookie.
+     * Retrieves the value of a cookie that the request brought.
+     * <p>A cookie that's added to the response isn't seen here: it goes to
+     * the client and comes back with its next request.
      *
      * @param name the name of the cookie
      * @return the value of the cookie; or
@@ -2355,7 +2359,7 @@ public class Context {
     }
 
     /**
-     * Retrieves all current cookies names with their values.
+     * Retrieves the names and values of the cookies that the request brought.
      *
      * @return a new map of all the current cookies names with their values
      * @see #cookieNames()
@@ -2377,8 +2381,8 @@ public class Context {
     }
 
     /**
-     * Retrieves the value of a named cookie, using a default value as
-     * fallback.
+     * Retrieves the value of a cookie that the request brought, using a
+     * default value as fallback.
      *
      * @param name         the name of the cookie
      * @param defaultValue the default value that will be used when no cookie

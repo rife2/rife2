@@ -65,6 +65,10 @@ public class Router {
             router.deploy();
         }
 
+        if (null == parent_) {
+            warnAboutUnreachableRoutes();
+        }
+
         deployed_ = true;
     }
 
@@ -1714,20 +1718,33 @@ public class Router {
         return registerRoute(new RouteInstance(this, methods, path, element));
     }
 
-    final Route registerRoute(Route route) {
-        if (route.path() != null &&
-            route.path().startsWith(RESERVED_PATH_PREFIX)) {
-            Logger.getLogger("rife.engine").warning("The route path '" + route.path() + "' lies under " + RESERVED_PATH_PREFIX +
-                ", which RIFE2 keeps for its own endpoints, they can shadow the route.");
+    // runs at deployment, once groups have prefixed their paths and setup has settled the pass-through suffixes
+    private void warnAboutUnreachableRoutes() {
+        var paths = new TreeSet<String>();
+        for (var routes : List.of(routes_, pathInfoRoutes_)) {
+            for (var list : routes.values()) {
+                for (var route : list) {
+                    if (route.path() != null) {
+                        paths.add(route.path());
+                    }
+                }
+            }
         }
-        if (route.path() != null) {
-            var extension = FileUtils.getExtension(route.path());
+        for (var path : paths) {
+            if (path.startsWith(RESERVED_PATH_PREFIX)) {
+                Logger.getLogger("rife.engine").warning("The route path '" + path + "' lies under " + RESERVED_PATH_PREFIX +
+                    ", which RIFE2 keeps for its own endpoints, they can shadow the route.");
+            }
+            var extension = FileUtils.getExtension(path);
             if (extension != null &&
                 RifeConfig.engine().getPassThroughSuffixes().contains(extension)) {
-                Logger.getLogger("rife.engine").warning("The route path '" + route.path() + "' ends with the pass-through suffix '." + extension +
+                Logger.getLogger("rife.engine").warning("The route path '" + path + "' ends with the pass-through suffix '." + extension +
                     "', so its requests are handed to the static files and don't reach the route, unless that suffix is removed from the pass-through suffixes.");
             }
         }
+    }
+
+    final Route registerRoute(Route route) {
         ensurePreDeployment();
         switch (route.pathInfoHandling().type()) {
             case NONE -> {

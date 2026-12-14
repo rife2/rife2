@@ -204,16 +204,18 @@ public class TestReloadEndpoint {
         var logger = Logger.getLogger("rife.engine");
         logger.addHandler(handler);
         try {
-            new Site() {
+            var site = new Site() {
                 public void setup() {
                     get(Router.RESERVED_PATH_PREFIX + "mine", c -> c.print("shadowed"));
                 }
-            }.setup();
+            };
+            site.setup();
+            site.deploy();
         } finally {
             logger.removeHandler(handler);
         }
         assertTrue(records.stream().anyMatch(record -> record.getMessage().contains(Router.RESERVED_PATH_PREFIX + "mine")),
-            "registering a route under the reserved prefix has to be reported");
+            "a route under the reserved prefix has to be reported");
     }
 
     @Test
