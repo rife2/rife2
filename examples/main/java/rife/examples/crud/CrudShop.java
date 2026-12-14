@@ -79,13 +79,13 @@ public class CrudShop extends Site {
                 .help("active", "Only active products are shown in the storefront.")
                 .section("Catalog", "name", "sku", "categoryId", "description")
                 .section("Sales", "price", "stock", "active")
-                .column("categoryId", (product, value) -> {
+                .column("categoryId", (c, product, value) -> {
                     var category = categories.restore(product.getCategoryId());
                     return CrudCell.text(category == null ? value : category.getName());
                 })
-                .column("price", (product, value) ->
+                .column("price", (c, product, value) ->
                     CrudCell.html("<span class=\"shop-price\">&euro; " + StringUtils.encodeHtml(value) + "</span>"))
-                .column("stock", (product, value) ->
+                .column("stock", (c, product, value) ->
                     product.getStock() == 0 ? CrudCell.badge("Sold out", "out") : CrudCell.text(value))
                 // a rule about a change compares with what is stored
                 .beforeUpdate((c, product) -> {
@@ -104,7 +104,7 @@ public class CrudShop extends Site {
                 .table("shop_order")
                 .pageSize(5)
                 .help("reference", "What the customer quotes when they call.")
-                .column("status", (order, value) -> CrudCell.badge(value, order.getStatus()))
+                .column("status", (c, order, value) -> CrudCell.badge(value, order.getStatus()))
                 .editable((c, order) -> !"shipped".equals(order.getStatus()))
                 .afterAdd((c, order) -> audit.add("added " + order.getReference()))
                 .afterDelete((c, order) -> audit.add("deleted " + order.getReference()))

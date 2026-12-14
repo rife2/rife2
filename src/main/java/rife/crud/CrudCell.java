@@ -66,7 +66,7 @@ public final class CrudCell {
      * {@code draft} renders as
      * {@code <span class="crud-badge crud-badge-draft">}, which your own
      * stylesheet gives a color through {@link CrudAdmin#head(String)}:
-     * <pre>.column("status", (article, value) -&gt; CrudCell.badge(value, article.getStatus()))</pre>
+     * <pre>.column("status", (c, article, value) -&gt; CrudCell.badge(value, article.getStatus()))</pre>
      * <p>A style can only hold letters, digits, hyphens and underscores, and
      * anything else throws an {@code IllegalArgumentException} while the
      * browse page renders. A value of the instance therefore only makes a
@@ -115,8 +115,9 @@ public final class CrudCell {
      * reads as text.
      * <p>The text names the row in its buttons and in the messages about
      * it, like the text of any other cell would:
-     * <pre>.column("name", (model, value) -&gt; CrudCell.html(
-     *     "&lt;a href=\"/models/" + encodeUrl(model.getSlug()) + "\"&gt;" + encodeHtml(value) + "&lt;/a&gt;", value))</pre>
+     * <pre>.column("name", (c, model, value) -&gt; CrudCell.html(
+     *     "&lt;a href=\"" + encodeHtml(c.urlFor(modelPage).pathInfo(model.getSlug()).toString()) + "\"&gt;" +
+     *     encodeHtml(value) + "&lt;/a&gt;", value))</pre>
      * <p>Nothing in the markup is encoded, like with {@link #html(String)}.
      * The text is encoded wherever it's written.
      *

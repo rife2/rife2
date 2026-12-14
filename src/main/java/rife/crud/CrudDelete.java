@@ -49,7 +49,7 @@ public class CrudDelete<T> extends CrudElement<T> {
         // the same check that decides whether the button is shown, so that
         // a forged request can't delete what the browse page refused
         if (!entity_.getOptions().isDeletable(c, instance)) {
-            warn(c, named(instance) + " can't be deleted.");
+            warn(c, named(c, instance) + " can't be deleted.");
             redirectToBrowse(c);
             return;
         }
@@ -79,7 +79,7 @@ public class CrudDelete<T> extends CrudElement<T> {
                     // the commit hooks get the row that was deleted, which can differ
                     // from the one this request read before it was held
                     @SuppressWarnings("unchecked") var deleted = (T) result.deleted();
-                    committed(c, "afterDeleteCommit", entity_.getOptions().getAfterDeleteCommitHooks(), deleted, named(deleted) + " has been deleted");
+                    committed(c, "afterDeleteCommit", entity_.getOptions().getAfterDeleteCommitHooks(), deleted, named(c, deleted) + " has been deleted");
                     redirectToBrowseWithoutRow(c);
                     return;
                 }
@@ -89,11 +89,11 @@ public class CrudDelete<T> extends CrudElement<T> {
                     missingInstance(c);
                     return;
                 }
-                case NOT_DELETABLE -> warn(c, named(instance) + " can't be deleted.");
+                case NOT_DELETABLE -> warn(c, named(c, instance) + " can't be deleted.");
                 case REFUSED -> warn(c, result.message());
-                case NOT_DELETED -> warn(c, named(instance) + " hasn't been deleted.");
-                case CONFLICT -> warn(c, named(instance) + " was changed at the same time and hasn't been deleted, try again.");
-                case CONSTRAINED -> flash(c, FLASH_ERROR, named(instance) + " can't be deleted, since a constraint in the database doesn't allow it.");
+                case NOT_DELETED -> warn(c, named(c, instance) + " hasn't been deleted.");
+                case CONFLICT -> warn(c, named(c, instance) + " was changed at the same time and hasn't been deleted, try again.");
+                case CONSTRAINED -> flash(c, FLASH_ERROR, named(c, instance) + " can't be deleted, since a constraint in the database doesn't allow it.");
             }
             redirectToBrowse(c);
             return;
@@ -101,14 +101,14 @@ public class CrudDelete<T> extends CrudElement<T> {
 
         var t = page(c);
         t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
-        var title = "Delete " + named(instance);
+        var title = "Delete " + named(c, instance);
         t.setValueEncoded(FORM_TITLE_VALUE, title);
         pageTitle(t, title);
         var state = browseState(c);
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.delete).pathInfo(String.valueOf(id)).params(state));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
 
-        appendDetails(t, instance, detailProperties());
+        appendDetails(c, t, instance, detailProperties());
 
         t.setBlock(CONTENT_VALUE, "crud:delete");
         c.print(t);

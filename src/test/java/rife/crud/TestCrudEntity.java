@@ -143,7 +143,7 @@ public class TestCrudEntity {
         // administration that isn't mounted anywhere
         assertThrows(ConfigurationRegisteredException.class, () -> entity.getOptions().pageSize(50));
         assertThrows(ConfigurationRegisteredException.class, () -> entity.getOptions().section("Late", "title"));
-        assertThrows(ConfigurationRegisteredException.class, () -> entity.getOptions().column("title", (article, value) -> null));
+        assertThrows(ConfigurationRegisteredException.class, () -> entity.getOptions().column("title", (c, article, value) -> null));
         assertThrows(ConfigurationRegisteredException.class,
             () -> entity.getOptions().action("archive", "Archive", (c, article) -> null));
         assertThrows(ConfigurationRegisteredException.class, () -> options.pageSize(50));
@@ -811,13 +811,13 @@ public class TestCrudEntity {
     void testAColumnRendererNeedsAColumnToRender() {
         // a renderer that names a property nobody has is the typo that it is
         var unknown = assertThrows(UnknownPropertyException.class, () -> new CrudEntity<>(CrudArticle.class,
-            new CrudEntityOptions<CrudArticle>().column("stauts", (article, value) -> null)));
+            new CrudEntityOptions<CrudArticle>().column("stauts", (c, article, value) -> null)));
         assertTrue(unknown.getMessage().contains("stauts"), unknown.getMessage());
 
         // while one for a property that the browse table doesn't show would
         // never run at all
         var unlisted = assertThrows(UnlistedColumnException.class, () -> new CrudEntity<>(CrudArticle.class,
-            new CrudEntityOptions<CrudArticle>().column("body", (article, value) -> null)));
+            new CrudEntityOptions<CrudArticle>().column("body", (c, article, value) -> null)));
         assertEquals("body", unlisted.getProperty());
     }
 
@@ -884,6 +884,11 @@ public class TestCrudEntity {
         var listed = entity(ListedRelated.class);
         assertTrue(listed.getUndisplayableProperties().containsKey("aliases"));
         assertEquals(List.of("title"), listed.getListedProperties());
+
+        // the details can't show them either
+        for (var property : new String[]{"avatar", "readers", "tags", "aliases"}) {
+            assertThrows(rife.crud.exceptions.UndisplayablePropertyException.class, () -> new CrudEntity<>(Related.class, new CrudEntityOptions<Related>().details(property)), property);
+        }
     }
 
     public static class ListedRelated extends MetaData {

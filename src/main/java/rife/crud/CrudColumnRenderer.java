@@ -4,6 +4,8 @@
  */
 package rife.crud;
 
+import rife.engine.Context;
+
 /**
  * The method of a {@code CrudColumnRenderer} will be executed for every cell
  * of its column, to decide what the browse table shows there. The same
@@ -20,6 +22,8 @@ public interface CrudColumnRenderer<T> {
     /**
      * Renders the cell of one instance.
      *
+     * @param context  the context of the current request, to build a URL
+     *                 that follows the context path or to look at who asks
      * @param instance the instance whose row the cell belongs to
      * @param value    the value as the cell would have shown it, which is
      *                 the label of the value when it has one, and Yes or No
@@ -29,5 +33,5 @@ public interface CrudColumnRenderer<T> {
      * renderer only handle the rows that it cares about
      * @since 1.11.0
      */
-    CrudCell render(T instance, String value);
+    CrudCell render(Context context, T instance, String value);
 }

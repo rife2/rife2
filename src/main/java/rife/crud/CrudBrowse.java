@@ -32,7 +32,7 @@ import java.util.Set;
  * <p>The table is searched through the columns that hold text and the
  * properties that are {@linkplain CrudEntityOptions#searchAlso searched as well},
  * without regard for case, filtered on the properties that have a
- * {@linkplain CrudEntityOptions#filter filter}, and sorted by clicking the
+ * {@linkplain CrudEntityOptions#filterBy filter}, and sorted by clicking the
  * header of any column whose value the database keeps. It opens in the
  * order that {@link CrudEntityOptions#sortBy} sets. A page that searches,
  * filters or sorts doesn't offer the move buttons, since an instance is moved between the neighbours that its
@@ -55,6 +55,23 @@ public class CrudBrowse<T> extends CrudElement<T> {
 
     protected String pageKind() {
         return "browse";
+    }
+
+    private static final java.util.regex.Pattern LINK_SCHEME = java.util.regex.Pattern.compile("^([a-zA-Z][a-zA-Z0-9+.-]*):");
+
+    // a URL that users stored themselves, like a website, could run script
+    // when it's followed; browsers ignore whitespace and control characters
+    // in a scheme, so they're left out before it's read
+    static boolean isSafeLink(String url) {
+        var compact = url.replaceAll("[\\x00-\\x20\\x7f]", "");
+        var scheme = LINK_SCHEME.matcher(compact);
+        if (!scheme.find()) {
+            return true;
+        }
+        return switch (scheme.group(1).toLowerCase(java.util.Locale.ROOT)) {
+            case "http", "https", "mailto", "tel" -> true;
+            default -> false;
+        };
     }
 
     protected void perform(Context c) {
@@ -307,11 +324,11 @@ public class CrudBrowse<T> extends CrudElement<T> {
             var id = entity_.identifierValue(instance);
             t.setValueEncoded("crud:rowId", id);
 
-            var naming = namingProperty(instance);
-            var row_name = null == naming ? null : shownText(instance, naming);
+            var naming = namingProperty(c, instance);
+            var row_name = null == naming ? null : shownText(c, instance, naming);
             t.blankValue("crud:cells");
             for (var property : entity_.getListedProperties()) {
-                var shown = shown(t, instance, property);
+                var shown = shown(c, t, instance, property);
                 t.setValueEncoded("crud:columnLabel", entity_.getPropertyLabel(property));
                 t.setValueEncoded("crud:columnClass", browseColumnClass(property, naming));
                 t.setValue("crud:cellContent", shown.markup());
@@ -339,7 +356,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
 
             for (var link : entity_.getOptions().rowLinks()) {
                 var url = link.link().url(c, instance);
-                if (null == url) {
+                if (null == url || !isSafeLink(url)) {
                     continue;
                 }
                 t.setValueEncoded("crud:rowPageUrl", url);

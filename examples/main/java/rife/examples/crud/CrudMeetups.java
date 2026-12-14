@@ -68,14 +68,14 @@ public class CrudMeetups extends Site {
                 .pageSize(10)
                 .help("meetupId", "The number of the meetup. A talk stays with the meetup that it was added to.")
                 .help("minutes", "Between 5 and 90.")
-                .column("meetupId", (talk, value) -> CrudCell.text(meetupName(talk.getMeetupId(), value))))
+                .column("meetupId", (c, talk, value) -> CrudCell.text(meetupName(talk.getMeetupId(), value))))
             .entity(Attendee.class, e -> e
                 .slug("attendees")
                 .pageSize(5)
                 .help("meetupId", "The number of the meetup that they're coming to.")
-                .column("meetupId", (attendee, value) -> CrudCell.text(meetupName(attendee.getMeetupId(), value)))
+                .column("meetupId", (c, attendee, value) -> CrudCell.text(meetupName(attendee.getMeetupId(), value)))
                 .valueLabels("ticket", Map.of("REGULAR", "Regular", "STUDENT", "Student", "SPEAKER", "Speaker"))
-                .column("ticket", (attendee, value) -> TicketKind.REGULAR == attendee.getTicket()
+                .column("ticket", (c, attendee, value) -> TicketKind.REGULAR == attendee.getTicket()
                     ? CrudCell.text("regular") : CrudCell.badge(value.toLowerCase(), attendee.getTicket().name()))
                 // somebody joins a meetup when they're added, and when an edit
                 // moves them to another one

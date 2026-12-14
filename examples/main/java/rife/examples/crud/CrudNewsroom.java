@@ -85,8 +85,8 @@ public class CrudNewsroom extends Site {
                         .section("Text", "summary", "body", "featured")
                         .help("slug", "This is what the address of the article ends with.")
                         .help("summary", "One or two sentences for the front page and for search engines.")
-                        .column("status", (story, value) -> CrudCell.badge(value, story.getStatus()))
-                        .column("publishedOn", (story, value) -> CrudCell.text(value.isEmpty() ? "not yet" : value))
+                        .column("status", (c, story, value) -> CrudCell.badge(value, story.getStatus()))
+                        .column("publishedOn", (c, story, value) -> CrudCell.text(value.isEmpty() ? "not yet" : value))
                         // a published article is only changed by the editor in chief
                         .editable((c, story) -> !"published".equals(story.getStatus()) || isChief(c))
                         .afterUpdate((c, story) -> history.add(who(c) + " changed " + story.getSlug()))

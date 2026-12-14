@@ -248,7 +248,7 @@ public class TestCrudControl {
         var article = addArticle("Rendered", "draft", 0);
         var conversation = admin(admin -> admin
             .entity(CrudArticle.class, e -> e
-                .column("status", (a, value) -> CrudCell.badge(value, a.getStatus()))
+                .column("status", (c, a, value) -> CrudCell.badge(value, a.getStatus()))
                 .action("publish", "Publish", (c, a) -> null, a -> a.confirm())));
         var badge = "<span class=\"crud-badge crud-badge-draft\">draft</span>";
 
@@ -552,7 +552,7 @@ public class TestCrudControl {
     void testAMessageNamesTheInstanceItIsAbout() {
         // markup has no text to name a row by
         var conversation = admin(admin -> admin.entity(CrudArticle.class, e -> e
-            .column("status", (a, v) -> CrudCell.html("<i>" + v + "</i>"))
+            .column("status", (c, a, v) -> CrudCell.html("<i>" + v + "</i>"))
             .action("skip", "Skip", (c, a) -> null, a -> a.visibleWhen((c, a2) -> false))));
         var named = addArticle("Named one", "draft", 0);
         conversation.doRequest("/admin/crudArticle/action/skip/" + named, post());

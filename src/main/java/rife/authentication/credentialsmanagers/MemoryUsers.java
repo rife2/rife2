@@ -58,12 +58,14 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
         readLock_.lock();
         try {
             if (null == role_user.getLogin()) {
+                hashInVain(role_user.getPassword());
                 return -1;
             }
 
             var user_attributes = users_.get(role_user.getLogin());
 
             if (null == user_attributes) {
+                hashInVain(role_user.getPassword());
                 return -1;
             }
 
@@ -660,5 +662,15 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
             readLock_.unlock();
         }
     }
-}
 
+    private void hashInVain(String password) {
+        String stored_adaptive = null;
+        for (var attributes : users_.values()) {
+            if (UnknownLogin.isAdaptive(attributes.getPassword())) {
+                stored_adaptive = attributes.getPassword();
+                break;
+            }
+        }
+        UnknownLogin.hashInVain(password, passwordEncryptor_, stored_adaptive);
+    }
+}

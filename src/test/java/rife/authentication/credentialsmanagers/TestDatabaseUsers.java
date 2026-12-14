@@ -591,6 +591,40 @@ public class TestDatabaseUsers {
 
     @ParameterizedTest
     @ArgumentsSource(TestDatasources.class)
+    void testAnUnknownLoginIsHashedLikeAKnownOne(Datasource datasource)
+    throws CredentialsManagerException {
+        var hashed = new java.util.concurrent.atomic.AtomicInteger();
+        var users = DatabaseUsersFactory.instance(datasource);
+        users.setPasswordEncryptor(new StringEncryptor("COUNTINGDATABASE", ":", true) {
+            public String performEncryption(String value, String encryptedValue) {
+                hashed.incrementAndGet();
+                return value;
+            }
+        });
+        try {
+            users.install();
+            users.addUser("login1", new RoleUserAttributes(1, "thepassword1"));
+            hashed.set(0);
+
+            assertEquals(-1, users.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+            assertEquals(1, hashed.get());
+
+            // without an encryptor, it's hashed like a stored password that
+            // a verification came across
+            users.setPasswordEncryptor(null);
+            users.addUser("login2", new RoleUserAttributes(2, "COUNTINGDATABASE:thepassword2"));
+            assertEquals(2, users.verifyCredentials(new RoleUser("login2", "thepassword2")));
+            hashed.set(0);
+            assertEquals(-1, users.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+            assertEquals(1, hashed.get());
+        } finally {
+            users.remove();
+            users.setPasswordEncryptor(null);
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
     void testValidUsersDrupal(Datasource datasource) {
         var users = DatabaseUsersFactory.instance(datasource);
         users.setPasswordEncryptor(StringEncryptor.DRUPAL);

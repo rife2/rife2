@@ -812,6 +812,44 @@ public class TestMemoryUsers {
     }
 
     @Test
+    void testAnUnknownLoginIsHashedLikeAKnownOne()
+    throws CredentialsManagerException {
+        var hashed = new java.util.concurrent.atomic.AtomicInteger();
+        var users = new MemoryUsers();
+        users.setPasswordEncryptor(new StringEncryptor("COUNTINGMEMORY", ":", true) {
+            public String performEncryption(String value, String encryptedValue) {
+                hashed.incrementAndGet();
+                return value;
+            }
+        });
+        users.addUser("login1", new RoleUserAttributes("thepassword1"));
+        hashed.set(0);
+
+        assertEquals(-1, users.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+        assertEquals(1, hashed.get());
+        assertEquals(-1, users.verifyCredentials(new RoleUser(null, "thepassword2")));
+        assertEquals(2, hashed.get());
+
+        // without an encryptor, it's hashed like the stored passwords that
+        // need it, and not when none does
+        var plain = new MemoryUsers();
+        plain.addUser("login1", new RoleUserAttributes("thepassword1"));
+        assertEquals(-1, plain.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+        assertEquals(2, hashed.get());
+        plain.addUser("login2", new RoleUserAttributes("COUNTINGMEMORY:thepassword1"));
+        assertEquals(-1, plain.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+        assertEquals(3, hashed.get());
+
+        // an encryptor that's set wins over older stored passwords, since
+        // the new ones are hashed with it
+        var older = new MemoryUsers();
+        older.addUser("login1", new RoleUserAttributes("PBKDF2:1000:c2FsdHNhbHRzYWx0c2FsdA==:2k+fJxLYpLu+IByXYf6Z317gg556PB9HYErpvyzp18w="));
+        older.setPasswordEncryptor(StringEncryptor.getEncryptor("COUNTINGMEMORY"));
+        assertEquals(-1, older.verifyCredentials(new RoleUser("unknown", "thepassword2")));
+        assertEquals(4, hashed.get());
+    }
+
+    @Test
     void testListUserRoles() {
         var users = new MemoryUsers();
 

@@ -273,9 +273,9 @@ public class TestCrudInterface {
         var conversation = new MockConversation(new Site() {
             public void setup() {
                 group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
-                    .column("title", (article, value) ->
+                    .column("title", (c, article, value) ->
                         value.startsWith("secret") ? CrudCell.text("****" + value.substring(value.length() - 4)) : null)
-                    .column("author", (article, value) -> CrudCell.html("<em>" + value + "</em>"))));
+                    .column("author", (c, article, value) -> CrudCell.html("<em>" + value + "</em>"))));
             }
         });
         var browse = conversation.doRequest("/admin/crudArticle").getText();
@@ -301,8 +301,8 @@ public class TestCrudInterface {
             public void setup() {
                 group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
                     .valueLabels("status", Map.of("published", "On the site"))
-                    .column("status", (article, value) -> CrudCell.badge(value, article.getStatus()))
-                    .column("featured", (article, value) -> CrudCell.text("[" + value + "]"))));
+                    .column("status", (c, article, value) -> CrudCell.badge(value, article.getStatus()))
+                    .column("featured", (c, article, value) -> CrudCell.text("[" + value + "]"))));
             }
         });
         var browse = conversation.doRequest("/admin/crudArticle").getText();
@@ -454,7 +454,7 @@ public class TestCrudInterface {
         addArticle("Gamma", "published", false, 2);
         var conversation = admin(e -> e
             .valueLabels("status", Map.of("published", "On the site"))
-            .filter("status", "featured"));
+            .filterBy("status", "featured"));
 
         var all = conversation.doRequest("/admin/crudArticle").getText();
         assertTrue(all.contains("<nav class=\"crud-filter\" aria-label=\"Filter by Status\"><span class=\"crud-filter-label\">Status</span><a class=\"crud-filter-option crud-filter-current\" href=\"http://localhost/admin/crudArticle\" aria-current=\"true\">All</a>"), all);
@@ -501,10 +501,10 @@ public class TestCrudInterface {
         assertTrue(forged.contains(">Alpha<"), forged);
 
         // the pages of the list keep the filter
-        var paged = admin(e -> e.pageSize(1).filter("status")).doRequest("/admin/crudArticle?crudFilter.status=published").getText();
+        var paged = admin(e -> e.pageSize(1).filterBy("status")).doRequest("/admin/crudArticle?crudFilter.status=published").getText();
         assertTrue(paged.contains("crudFilter.status=published&crudOffset=1"), paged);
 
-        assertThrows(InvalidPropertyTypeException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.filter("title")));
+        assertThrows(InvalidPropertyTypeException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.filterBy("title")));
     }
 
     @Test
@@ -535,8 +535,8 @@ public class TestCrudInterface {
             var conversation = new MockConversation(new Site() {
                 public void setup() {
                     group("/admin", new CrudAdmin(datasource_)
-                        .entity(Moody.class, e -> e.slug("moody").filter("mood"))
-                        .entity(rifetestmodels.CrudPriced.class, e -> e.filter("tier")));
+                        .entity(Moody.class, e -> e.slug("moody").filterBy("mood"))
+                        .entity(rifetestmodels.CrudPriced.class, e -> e.filterBy("tier")));
                 }
             });
 
@@ -553,8 +553,9 @@ public class TestCrudInterface {
         }
     }
 
+    // its identifier starts at 0, like a field that isn't given a value
     public static class Moody extends rife.validation.MetaData {
-        private int id_ = -1;
+        private int id_;
         private TestCrudEntity.Mood mood_ = null;
 
         public void activateMetaData() {
@@ -565,6 +566,42 @@ public class TestCrudInterface {
         public int getId() { return id_; }
         public void setMood(TestCrudEntity.Mood mood) { mood_ = mood; }
         public TestCrudEntity.Mood getMood() { return mood_; }
+    }
+
+    @Test
+    void testPrepareCanTellAnAdditionByItsIdentifier() {
+        var manager = GenericQueryManagerFactory.instance(datasource_, Moody.class);
+        try {
+            manager.remove();
+        } catch (Exception e) {
+            // nothing to remove
+        }
+        manager.install();
+        try {
+            var existing = new Moody();
+            existing.setId(-1);
+            existing.setMood(TestCrudEntity.Mood.CALM);
+            var existing_id = manager.save(existing);
+            var seen = new java.util.ArrayList<Integer>();
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    group("/admin", new CrudAdmin(datasource_)
+                        .entity(Moody.class, e -> e.slug("moody").prepare((c, moody) -> {
+                            seen.add(moody.getId());
+                            moody.setId(existing_id);
+                        })));
+                }
+            });
+            conversation.doRequest("/admin/moody/add", new MockRequest()
+                .method(RequestMethod.POST)
+                .parameter("mood", "EAGER"));
+            assertEquals(java.util.List.of(-1), seen);
+            // an addition is always a new row, whatever the hook set
+            assertEquals(2, manager.count());
+            assertEquals(TestCrudEntity.Mood.CALM, manager.restore(existing_id).getMood());
+        } finally {
+            manager.remove();
+        }
     }
 
     @Test
@@ -602,10 +639,67 @@ public class TestCrudInterface {
         // a property that only the details show can be rendered there
         var rendered = admin(e -> e
             .details("ordinal")
-            .column("ordinal", (article, value) -> CrudCell.html("<b>place " + value + "</b>", value)));
+            .column("ordinal", (c, article, value) -> CrudCell.html("<b>place " + value + "</b>", value)));
         var details = rendered.doRequest("/admin/crudArticle/delete/" + id).getText();
         assertTrue(details.contains("<b>place 7</b>"), details);
-        assertThrows(UnlistedColumnException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.column("ordinal", (article, value) -> null)));
+        assertThrows(UnlistedColumnException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.column("ordinal", (c, article, value) -> null)));
+    }
+
+    @Test
+    void testALongDetailOpensInFullOverThePage() {
+        var id = addArticle("Breath", "draft", false, 0);
+        var article = articles_.restore(id);
+        article.setBody("Licence <b>. " + "x".repeat(300));
+        articles_.save(article);
+        var short_id = addArticle("Short", "draft", false, 1);
+        var conversation = admin(e -> e.details("body"));
+
+        var delete = conversation.doRequest("/admin/crudArticle/delete/" + id).getText();
+        assertTrue(delete.contains("<dd class=\"crud-col-body crud-type-text crud-long\"><div class=\"crud-long-start\">Licence &lt;b&gt;. x"), delete);
+        assertTrue(delete.contains("<button class=\"crud-button\" type=\"button\" popovertarget=\"crud-detail-body\">Show all<span class=\"crud-hidden\"> of Body</span></button>"), delete);
+        assertTrue(delete.contains("<div class=\"crud-long-full\" id=\"crud-detail-body\" popover role=\"dialog\" aria-labelledby=\"crud-detail-body-label\"><h2 id=\"crud-detail-body-label\">Body</h2><div class=\"crud-long-text\" role=\"group\" aria-labelledby=\"crud-detail-body-label\" tabindex=\"0\" autofocus>Licence &lt;b&gt;. x"), delete);
+        assertTrue(delete.contains("popovertarget=\"crud-detail-body\" popovertargetaction=\"hide\">Close</button>"), delete);
+
+        var short_delete = conversation.doRequest("/admin/crudArticle/delete/" + short_id).getText();
+        assertFalse(short_delete.contains("popover"), short_delete);
+
+        // a renderer's markup is long by the text it reads as, and markup
+        // without text never is
+        var with_text = admin(e -> e.details("body").column("body", (c, a, value) -> CrudCell.html("<em>rendered for " + c.pathInfo() + "</em>", value)))
+            .doRequest("/admin/crudArticle/delete/" + id).getText();
+        assertTrue(with_text.contains("<div class=\"crud-long-text\" role=\"group\" aria-labelledby=\"crud-detail-body-label\" tabindex=\"0\" autofocus><div class=\"crud-cell-html\"><em>rendered for " + id + "</em></div>"), with_text);
+        var without_text = admin(e -> e.details("body").column("body", (c, a, value) -> CrudCell.html("<em>rendered</em>")))
+            .doRequest("/admin/crudArticle/delete/" + id).getText();
+        assertTrue(without_text.contains("<em>rendered</em>"), without_text);
+        assertFalse(without_text.contains("popover"), without_text);
+
+        assertFalse(CrudElement.isLong(null));
+        assertFalse(CrudElement.isLong("x".repeat(300)));
+        assertTrue(CrudElement.isLong("x".repeat(301)));
+        assertFalse(CrudElement.isLong("a\nb\nc\nd\ne"));
+        assertTrue(CrudElement.isLong("a\nb\nc\nd\ne\nf"));
+    }
+
+    @Test
+    void testARowLinkThatCouldRunScriptIsntShown() {
+        addArticle("Breath", "draft", false, 0);
+        var conversation = admin(e -> e
+            .rowLink("Site", (c, article) -> "https://example.com/a?b=1")
+            .rowLink("Script", (c, article) -> " JaVa\tscript:alert(1)"));
+        var browse = conversation.doRequest("/admin/crudArticle").getText();
+        assertTrue(browse.contains("href=\"https://example.com/a?b=1\""), browse);
+        assertFalse(browse.contains("alert"), browse);
+
+        assertTrue(CrudBrowse.isSafeLink("/articles/1"));
+        assertTrue(CrudBrowse.isSafeLink("articles/1?x=a:b"));
+        assertTrue(CrudBrowse.isSafeLink("//example.com/a"));
+        assertTrue(CrudBrowse.isSafeLink("HTTP://example.com"));
+        assertTrue(CrudBrowse.isSafeLink("mailto:a@example.com"));
+        assertTrue(CrudBrowse.isSafeLink("tel:+3212345"));
+        assertFalse(CrudBrowse.isSafeLink("javascript:alert(1)"));
+        assertFalse(CrudBrowse.isSafeLink("\u0000java\nscript:alert(1)"));
+        assertFalse(CrudBrowse.isSafeLink("data:text/html,<script>"));
+        assertFalse(CrudBrowse.isSafeLink("vbscript:x"));
     }
 
     @Test
@@ -673,6 +767,34 @@ public class TestCrudInterface {
     }
 
     @Test
+    void testTheListOfAnEntityCanBeLinkedTo() {
+        var admin = new CrudAdmin(datasource_);
+        admin.dashboard(c -> "<a href=\"" + c.urlFor(admin.getBrowseRoute(CrudArticle.class)).param("crudFilter.status", "draft") + "\">Drafts</a>")
+            .entity(CrudArticle.class, e -> e.filterBy("status"))
+            .entity(CrudSubscriber.class, e -> e.slug("subscribers"));
+        assertNull(admin.getBrowseRoute(CrudArticle.class));
+
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", admin);
+            }
+        });
+        var overview = conversation.doRequest("/admin/").getText();
+        assertTrue(overview.contains("<a href=\"http://localhost/admin/crudArticle?crudFilter.status=draft\">Drafts</a>"), overview);
+        assertNotNull(admin.getBrowseRoute(CrudSubscriber.class));
+        assertSame(admin.getBrowseRoute("subscribers"), admin.getBrowseRoute(CrudSubscriber.class));
+        assertThrows(IllegalArgumentException.class, () -> admin.getBrowseRoute(CrudChapter.class));
+        assertThrows(IllegalArgumentException.class, () -> admin.getBrowseRoute("nosuch"));
+
+        // a class in two tables is told apart by its slug
+        var twice = new CrudAdmin(datasource_)
+            .entity(CrudArticle.class)
+            .entity(CrudArticle.class, e -> e.slug("archived").table("archived_articles"));
+        assertThrows(IllegalArgumentException.class, () -> twice.getBrowseRoute(CrudArticle.class));
+        assertNull(twice.getBrowseRoute("archived"));
+    }
+
+    @Test
     void testTheOverviewShowsYourOwnContentAndSummaries() {
         addArticle("Draft", "draft", false, 0);
         var conversation = new MockConversation(new Site() {
@@ -696,7 +818,7 @@ public class TestCrudInterface {
         var conversation = new MockConversation(new Site() {
             public void setup() {
                 group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
-                    .column("title", (article, value) -> CrudCell.html("<a href=\"/articles/1\">" + value + "</a>", value))));
+                    .column("title", (c, article, value) -> CrudCell.html("<a href=\"/articles/1\">" + value + "</a>", value))));
             }
         });
         var browse = conversation.doRequest("/admin/crudArticle").getText();

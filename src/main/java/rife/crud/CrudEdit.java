@@ -82,7 +82,7 @@ public class CrudEdit<T> extends CrudElement<T> {
         }
 
         // the page is titled by what is stored, not by what was typed
-        var title = "Edit " + named(instance);
+        var title = "Edit " + named(c, instance);
         var manager = entity_.createManager(admin_.datasource());
         var routes = admin_.routes(entity_);
         var id = requestedIdentifier(c);
@@ -160,16 +160,16 @@ public class CrudEdit<T> extends CrudElement<T> {
                     switch (outcome) {
                         case MISSING -> missingInstance(c);
                         case UPDATED -> {
-                            committed(c, "afterUpdateCommit", entity_.getOptions().getAfterUpdateCommitHooks(), instance, named(instance) + " has been updated");
+                            committed(c, "afterUpdateCommit", entity_.getOptions().getAfterUpdateCommitHooks(), instance, named(c, instance) + " has been updated");
                             redirectToBrowse(c);
                         }
                         case REFUSED -> {
-                            warn(c, named(storedOr(manager, id, instance)) + " hasn't been updated.");
+                            warn(c, named(c, storedOr(manager, id, instance)) + " hasn't been updated.");
                             redirectToBrowse(c);
                         }
                         case NOT_EDITABLE -> notEditable(c, storedOr(manager, id, instance));
                         case MOVED_AWAY -> {
-                            warn(c, named(storedOr(manager, id, instance)) + " was moved at the same time and hasn't been updated, try again.");
+                            warn(c, named(c, storedOr(manager, id, instance)) + " was moved at the same time and hasn't been updated, try again.");
                             redirectToBrowse(c);
                         }
                         default -> {
@@ -209,7 +209,7 @@ public class CrudEdit<T> extends CrudElement<T> {
         if (unentered.isEmpty()) {
             t.blankValue("crud:formDetails");
         } else {
-            appendDetails(t, instance, unentered);
+            appendDetails(c, t, instance, unentered);
             t.setBlock("crud:formDetails", "crud:formDetails:present");
         }
         t.setBlock(CONTENT_VALUE, "crud:form");
@@ -224,7 +224,7 @@ public class CrudEdit<T> extends CrudElement<T> {
     }
 
     private void notEditable(Context c, T instance) {
-        warn(c, named(instance) + " can't be edited.");
+        warn(c, named(c, instance) + " can't be edited.");
         redirectToBrowse(c);
     }
 

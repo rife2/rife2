@@ -1352,11 +1352,11 @@ public class TestCrudAdmin {
             public void setup() {
                 group("/admin", new CrudAdmin(datasource_)
                     .entity(CrudArticle.class, e -> e
-                        .column("status", (article, value) -> CrudCell.badge(value, article.getStatus()))
-                        .column("author", (article, value) -> CrudCell.badge("<" + value + ">"))
-                        .column("title", (article, value) ->
+                        .column("status", (c, article, value) -> CrudCell.badge(value, article.getStatus()))
+                        .column("author", (c, article, value) -> CrudCell.badge("<" + value + ">"))
+                        .column("title", (c, article, value) ->
                             "published".equals(article.getStatus()) ? CrudCell.text(value + " (live)") : null)
-                        .column("featured", (article, value) -> CrudCell.html("<progress max=\"2\" value=\"1\"></progress>"))));
+                        .column("featured", (c, article, value) -> CrudCell.html("<progress max=\"2\" value=\"1\"></progress>"))));
             }
         });
         var browse = conversation.doRequest("/admin/crudArticle").getText();
@@ -1595,6 +1595,33 @@ public class TestCrudAdmin {
         // and the styles say what a page of an application can change without
         // replacing anything of the administration
         assertTrue(styles.getText().contains("--crud-accent"), "the custom properties are the way to restyle this");
+    }
+
+    @Test
+    void testTheStylesKeepLongDetailsAndCurrentFiltersReadable() {
+        var page = conversation_.doRequest("/admin/crudArticle").getText();
+        var url = page.replaceAll("(?s).*<link rel=\"stylesheet\" href=\"([^\"]+)\".*", "$1");
+        var styles = conversation_.doRequest(url).getText();
+
+        // a long value scrolls inside its details instead of pushing the
+        // form off the screen
+        assertTrue(styles.contains(".crud-details dd { margin: -3px; padding: 3px; max-height: var(--crud-details-height); overflow-y: auto; }"), styles);
+        assertTrue(styles.contains("--crud-details-height:"), styles);
+        // a value that opens over the page shows only its start in place
+        assertTrue(styles.contains(".crud-details dd.crud-long { max-height: none; overflow: visible;"), styles);
+        // its full text scrolls on its own, between the heading and Close
+        assertTrue(styles.contains(".crud-long-text { min-height: 0; overflow-y: auto;"), styles);
+        assertTrue(styles.contains("max-height: calc(100dvh - 4rem);"), styles);
+        assertTrue(styles.contains("-webkit-line-clamp: 3;"), styles);
+        // the page stays usable behind it, so it isn't dimmed like a modal
+        assertFalse(styles.contains("::backdrop"), styles);
+        // the current filter keeps its fill when it's hovered or focused,
+        // where the accent text would vanish on the accent
+        assertTrue(styles.contains(".crud-filter-current, .crud-filter-current:hover, .crud-filter-current:focus-visible {"), styles);
+        // the label of a card's name stays a label
+        var label = java.util.regex.Pattern.compile("\\.crud-table td::before \\{([^}]*)}").matcher(styles);
+        assertTrue(label.find(), styles);
+        assertTrue(label.group(1).contains("font-weight: 400"), label.group(1));
     }
 
     @Test

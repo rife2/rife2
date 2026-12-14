@@ -123,11 +123,16 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
                         // get the existing user password
                         String user_password = getPassword(data_.getLogin());
                         if (user_password != null) {
+                            if (UnknownLogin.isAdaptive(user_password)) {
+                                storedAdaptive_ = user_password;
+                            }
                             try {
                                 password = StringEncryptor.adaptiveEncrypt(data_.getPassword(), user_password);
                             } catch (NoSuchAlgorithmException e) {
                                 throw new VerifyCredentialsErrorException(credentials, e);
                             }
+                        } else {
+                            hashInVain(data_.getPassword());
                         }
 
                         statement.setString("passwd", password);
@@ -900,5 +905,12 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
             return listUsers_.foundUser(resultSet.getLong("userId"), resultSet.getString("login"), resultSet.getString("passwd"));
         }
     }
-}
 
+    // a stored adaptive hash that a verification came across, which an
+    // unknown login is hashed against
+    private volatile String storedAdaptive_ = null;
+
+    private void hashInVain(String password) {
+        UnknownLogin.hashInVain(password, passwordEncryptor_, storedAdaptive_);
+    }
+}

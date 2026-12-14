@@ -325,6 +325,10 @@ public class CrudEntity<T> {
             if (!properties.contains(detail)) {
                 throw new UnknownPropertyException(beanClass, detail, "detail");
             }
+            var reason = undisplayable(detail);
+            if (reason != null) {
+                throw new UndisplayablePropertyException(beanClass, detail, "detail", reason);
+            }
         }
 
         // a label for a value that the property can't hold would never show

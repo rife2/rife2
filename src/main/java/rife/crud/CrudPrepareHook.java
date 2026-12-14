@@ -18,6 +18,9 @@ import rife.engine.Context;
  * <p>The hook runs before the validation, so a value can still be missing,
  * or hold what couldn't be converted. It can redirect, like a
  * {@link CrudBeforeHook before hook}.
+ * <p>On an addition, the hook runs before the transaction, and the
+ * identifier of the instance is {@code -1}, so the hook can tell an
+ * addition from an update.
  * <p>For an update, the hook runs inside the transaction, while the row or
  * the list of the instance is held, and the instance holds what was
  * submitted for the fields of the form and what is stored for the other

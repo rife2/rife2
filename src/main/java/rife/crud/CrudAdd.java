@@ -62,6 +62,9 @@ public class CrudAdd<T> extends CrudElement<T> {
             // so that a forged request can't reach the ones that it hides
             c.parametersBean(instance, null, entity_.getAddableProperties());
             normalizeLineEndings(instance, entity_.getAddableProperties());
+            // a hook can tell an addition by its identifier, which it
+            // can't change
+            forceNewIdentifier(instance);
             var unprepared = beforePrepare(instance);
             prepare(c, instance);
             forceNewIdentifier(instance);
@@ -74,7 +77,7 @@ public class CrudAdd<T> extends CrudElement<T> {
                 // a callback of the bean can refuse the addition, which
                 // isn't the same as it having been stored
                 if (outcome == Outcome.ADDED) {
-                    committed(c, "afterAddCommit", entity_.getOptions().getAfterAddCommitHooks(), instance, named(instance) + " has been added");
+                    committed(c, "afterAddCommit", entity_.getOptions().getAfterAddCommitHooks(), instance, named(c, instance) + " has been added");
                     redirectToAdded(c, instance);
                 } else {
                     warn(c, "This " + entity_.getLabel() + " hasn't been added.");

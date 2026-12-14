@@ -110,14 +110,14 @@ public class CrudMove<T> extends CrudElement<T> {
                 if (moving != null) {
                     forceRequestedIdentifier(moving, id);
                     if (!entity_.getOptions().isMovable(c, moving)) {
-                        refused(c, named(moving) + " stays where it is.");
+                        refused(c, named(c, moving) + " stays where it is.");
                         outcome[0] = Outcome.REFUSED;
                         return;
                     }
                     var other_id = sequence.neighbour(id, restriction, upwards);
                     var other = null == other_id ? null : manager.restore(other_id);
                     if (other != null && !entity_.getOptions().isMovable(c, other)) {
-                        refused(c, named(other) + " stays where it is, so " + named(moving) + " can't be moved past it.");
+                        refused(c, named(c, other) + " stays where it is, so " + named(c, moving) + " can't be moved past it.");
                         outcome[0] = Outcome.REFUSED;
                         return;
                     }

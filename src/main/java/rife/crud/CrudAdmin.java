@@ -802,11 +802,73 @@ public class CrudAdmin extends Router {
     /**
      * Retrieves the route of the dashboard of this administration.
      *
-     * @return the dashboard route
+     * @return the dashboard route; or
+     * <p>{@code null} when the administration isn't grouped yet
      * @since 1.11.0
      */
     public Route getDashboardRoute() {
         return dashboardRoute_;
+    }
+
+    /**
+     * Retrieves the route of the list of an entity, to link to it from a
+     * page of your own or from the overview, with a filter for instance:
+     * <pre>c.urlFor(admin.getBrowseRoute(Model.class)).param("crudFilter.status", "hidden")</pre>
+     * <p>Like {@link #getDashboardRoute()}, it exists once the
+     * administration is grouped.
+     *
+     * @param beanClass the class of the entity
+     * @return the route of the list; or
+     * <p>{@code null} when the administration isn't grouped yet
+     * @throws IllegalArgumentException when the class isn't registered, or
+     *                                  is registered several times, which
+     *                                  {@link #getBrowseRoute(String)} tells
+     *                                  apart by their slugs
+     * @since 1.11.0
+     */
+    public Route getBrowseRoute(Class<?> beanClass) {
+        if (null == beanClass) throw new IllegalArgumentException("beanClass can't be null.");
+
+        CrudEntity<?> found = null;
+        for (var entity : entities_) {
+            if (entity.getBeanClass().equals(beanClass)) {
+                if (found != null) {
+                    throw new IllegalArgumentException("The class '" + beanClass.getName() + "' is registered several times, ask for its list by its slug.");
+                }
+                found = entity;
+            }
+        }
+        if (null == found) {
+            throw new IllegalArgumentException("The class '" + beanClass.getName() + "' isn't registered.");
+        }
+        return getBrowseRoute(found.getSlug());
+    }
+
+    /**
+     * Retrieves the route of the list of an entity by its slug.
+     *
+     * @param slug the slug of the entity
+     * @return the route of the list; or
+     * <p>{@code null} when the administration isn't grouped yet
+     * @throws IllegalArgumentException when no entity has that slug
+     * @see #getBrowseRoute(Class)
+     * @since 1.11.0
+     */
+    public Route getBrowseRoute(String slug) {
+        if (null == slug) throw new IllegalArgumentException("slug can't be null.");
+
+        var found = false;
+        for (var entity : entities_) {
+            if (entity.getSlug().equals(slug)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            throw new IllegalArgumentException("No entity has the slug '" + slug + "'.");
+        }
+        var routes = routes_.get(slug);
+        return null == routes ? null : routes.browse;
     }
 
     CrudRoutes routes(CrudEntity<?> entity) {

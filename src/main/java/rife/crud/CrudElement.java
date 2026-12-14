@@ -239,11 +239,11 @@ public abstract class CrudElement<T> implements Element {
 
     // a value reads the same in the table, in the details of a confirmation
     // and above the edit form
-    Shown shown(Template t, T instance, String property) {
+    Shown shown(Context c, Template t, T instance, String property) {
         var value = entity_.formattedValue(instance, property);
         var displayed = entity_.displayedValue(instance, property);
         var renderer = entity_.getOptions().column(property);
-        var cell = renderer == null ? null : renderer.render(instance, displayed);
+        var cell = renderer == null ? null : renderer.render(c, instance, displayed);
         if (null == cell) {
             t.setValueEncoded("crud:shownText", displayed);
             if ("bool".equals(entity_.valueKind(property)) && !displayed.equals(value)) {
@@ -278,10 +278,10 @@ public abstract class CrudElement<T> implements Element {
 
     // the text that a value shows, without its markup, or null when a
     // renderer writes markup without saying what it reads as
-    String shownText(T instance, String property) {
+    String shownText(Context c, T instance, String property) {
         var displayed = entity_.displayedValue(instance, property);
         var renderer = entity_.getOptions().column(property);
-        var cell = renderer == null ? null : renderer.render(instance, displayed);
+        var cell = renderer == null ? null : renderer.render(c, instance, displayed);
         if (null == cell) {
             return displayed;
         }
@@ -293,16 +293,16 @@ public abstract class CrudElement<T> implements Element {
     // identifier is always a number
     // trimming also drops the control characters, like the one that an
     // unset char holds
-    String nameOf(T instance) {
-        var property = namingProperty(instance);
-        return null == property ? null : shownText(instance, property);
+    String nameOf(Context c, T instance) {
+        var property = namingProperty(c, instance);
+        return null == property ? null : shownText(c, instance, property);
     }
 
     // the column whose text names an instance
-    String namingProperty(T instance) {
+    String namingProperty(Context c, T instance) {
         for (var property : entity_.getListedProperties()) {
             if ("text".equals(entity_.valueKind(property))) {
-                var text = shownText(instance, property);
+                var text = shownText(c, instance, property);
                 if (text != null && !text.trim().isEmpty()) {
                     return property;
                 }
@@ -313,8 +313,8 @@ public abstract class CrudElement<T> implements Element {
 
     // names an instance for a message that is read on another page, where
     // the row that it was about isn't in front of the reader anymore
-    String named(T instance) {
-        var name = nameOf(instance);
+    String named(Context c, T instance) {
+        var name = nameOf(c, instance);
         return entity_.getLabel() + (null == name ? " " + entity_.identifierValue(instance) : " \"" + name + "\"");
     }
 
@@ -348,14 +348,25 @@ public abstract class CrudElement<T> implements Element {
     }
 
     // the details of an instance, the way its row shows them
-    void appendDetails(Template t, T instance, List<String> properties) {
+    void appendDetails(Context c, Template t, T instance, List<String> properties) {
         t.blankValue("crud:details");
         for (var property : properties) {
+            var shown = shown(c, t, instance, property);
             t.setValueEncoded("crud:detailLabel", entity_.getPropertyLabel(property));
-            t.setValue("crud:detailValue", shown(t, instance, property).markup());
+            t.setValue("crud:detailValue", shown.markup());
             t.setValueEncoded("crud:columnClass", columnClass(property));
-            t.appendBlock("crud:details", "crud:detail");
+            if (isLong(shown.text())) {
+                t.setValueEncoded("crud:detailId", "crud-detail-" + property);
+                t.appendBlock("crud:details", "crud:detail:long");
+            } else {
+                t.appendBlock("crud:details", "crud:detail");
+            }
         }
+    }
+
+    // a value this long shows its start, and the rest over the page
+    static boolean isLong(String text) {
+        return text != null && (text.length() > 300 || text.chars().filter(ch -> ch == '\n').count() > 4);
     }
 
     /**

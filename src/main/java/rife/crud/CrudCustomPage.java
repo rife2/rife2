@@ -40,7 +40,7 @@ class CrudCustomPage<T> extends CrudElement<T> {
             forceRequestedIdentifier(instance, requestedIdentifier(c));
             // the same check that decides whether the button is shown
             if (!page_.isVisible(c, instance)) {
-                warn(c, "The '" + page_.label() + "' page doesn't apply to " + named(instance) + ".");
+                warn(c, "The '" + page_.label() + "' page doesn't apply to " + named(c, instance) + ".");
                 redirectToBrowse(c);
                 return;
             }

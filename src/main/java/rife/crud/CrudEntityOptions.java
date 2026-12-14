@@ -253,7 +253,7 @@ public class CrudEntityOptions<T> {
      * <p>The renderer is executed for every cell of its column and returns
      * what that cell shows, so a status can be a badge instead of text:
      * <pre>.entity(Article.class, e -&gt; e
-     *    .column("status", (article, value) -&gt; CrudCell.badge(value, article.getStatus())))</pre>
+     *    .column("status", (c, article, value) -&gt; CrudCell.badge(value, article.getStatus())))</pre>
      * <p>Only what the cell shows changes, the header and the place of the
      * column stay what the constraints made them. The value shows the same
      * way in the details on the pages that ask before a deletion or an
@@ -686,10 +686,10 @@ public class CrudEntityOptions<T> {
      * <pre>.rowLink("View", (c, model) -&gt; model.isPublished() ? "/models/" + encodeUrl(model.getSlug()) : null)</pre>
      * <p>The URL is written as it is returned, so encode the values of the
      * instance that you put into it, for instance through
-     * {@link rife.tools.StringUtils#encodeUrl}. A URL that users stored
-     * themselves, like the website of a contact, can start with
-     * {@code javascript:}, so check that it starts with {@code https://}
-     * before you return it.
+     * {@link rife.tools.StringUtils#encodeUrl}. A URL with a scheme other
+     * than {@code http}, {@code https}, {@code mailto} or {@code tel} isn't
+     * shown, so a website that users stored themselves can't run script
+     * from the list, like with {@code javascript:}.
      *
      * @param label the label of the link
      * @param link  decides where the link of each row leads
@@ -814,7 +814,7 @@ public class CrudEntityOptions<T> {
      * Offers filters on the browse table, with a link for each value of a
      * property, so that the table can show only the hidden instances, for
      * example:
-     * <pre>.filter("status", "featured")</pre>
+     * <pre>.filterBy("status", "featured")</pre>
      * <p>Each property has to be a boolean, an enum or have an
      * {@code inList} constraint, and be stored in the database, but it
      * doesn't have to be listed. Its values
@@ -826,7 +826,7 @@ public class CrudEntityOptions<T> {
      * @see #valueLabels
      * @since 1.11.0
      */
-    public CrudEntityOptions<T> filter(String... properties) {
+    public CrudEntityOptions<T> filterBy(String... properties) {
         verifyChangeable();
         if (null == properties || 0 == properties.length) throw new IllegalArgumentException("properties can't be empty.");
         for (var property : properties) {
@@ -877,7 +877,11 @@ public class CrudEntityOptions<T> {
      * the ones that the browse table lists:
      * <pre>.details("ipAddress", "userAgent")</pre>
      * <p>The details above the edit form leave out the properties that the
-     * form enters itself.
+     * form enters itself. A long text shows its first lines, with a button
+     * that opens all of it over the page.
+     * <p>A property that the administration can't show, like a file or a
+     * list, throws an
+     * {@link rife.crud.exceptions.UndisplayablePropertyException}.
      *
      * @param properties the properties that the details show as well
      * @return this options instance
@@ -931,6 +935,12 @@ public class CrudEntityOptions<T> {
      * they're validated and stored with the rest. The hook runs before the
      * validation, so a value can still be missing:
      * <pre>.prepare((c, model) -&gt; model.setSearchText(Objects.toString(model.getName(), "") + " " + Objects.toString(model.getTags(), "")))</pre>
+     * <p>On an addition the identifier of the instance is {@code -1}, so a
+     * hook can tell an addition from an update:
+     * <pre>.prepare((c, model) -&gt; {
+     *    if (model.getId() &lt; 0) model.setCreated(new Date());
+     *    model.setUpdated(new Date());
+     *})</pre>
      * <p>Hooks can be added several times and run in the order they were
      * added.
      *

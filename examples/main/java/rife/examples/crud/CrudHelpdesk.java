@@ -68,7 +68,7 @@ public class CrudHelpdesk extends Site {
             .entity(Agent.class, e -> e
                 .slug("agents")
                 .help("extension", "The three digits of the desk phone.")
-                .column("email", (agent, value) -> CrudCell.html("<a href=\"mailto:" + StringUtils.encodeHtml(value) + "\">" + StringUtils.encodeHtml(value) + "</a>"))
+                .column("email", (c, agent, value) -> CrudCell.html("<a href=\"mailto:" + StringUtils.encodeHtml(value) + "\">" + StringUtils.encodeHtml(value) + "</a>"))
                 .beforeDelete((c, agent) -> {
                     var assigned = tickets.count(tickets.getCountQuery().where("assigneeId", "=", agent.getId()));
                     return assigned > 0 ? agent.getName() + " still has " + (assigned == 1 ? "a ticket." : assigned + " tickets.") : null;
@@ -106,9 +106,9 @@ public class CrudHelpdesk extends Site {
             help("internalNotes", "The requester never sees these.");
 
             valueLabels("priority", Map.of("LOW", "Low", "NORMAL", "Normal", "HIGH", "High", "URGENT", "Urgent"));
-            column("priority", (ticket, value) -> CrudCell.badge(value.toLowerCase(), ticket.getPriority().name()));
-            column("status", (ticket, value) -> CrudCell.badge(value, ticket.getStatus()));
-            column("assigneeId", (ticket, value) -> {
+            column("priority", (c, ticket, value) -> CrudCell.badge(value.toLowerCase(), ticket.getPriority().name()));
+            column("status", (c, ticket, value) -> CrudCell.badge(value, ticket.getStatus()));
+            column("assigneeId", (c, ticket, value) -> {
                 if (ticket.getAssigneeId() == null) {
                     return CrudCell.html("<span class=\"helpdesk-unassigned\">nobody</span>");
                 }
