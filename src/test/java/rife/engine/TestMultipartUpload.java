@@ -5,6 +5,8 @@
 package rife.engine;
 
 import org.junit.jupiter.api.Test;
+import rife.config.RifeConfig;
+import rife.engine.annotations.FileUpload;
 import rife.test.MockConversation;
 import rife.test.MockFileUpload;
 import rife.test.MockRequest;
@@ -85,5 +87,46 @@ public class TestMultipartUpload {
             .method(RequestMethod.POST)
             .file("doc", new MockFileUpload("doc.txt", new ByteArrayInputStream("the file content".getBytes(StandardCharsets.UTF_8)), "text/plain"));
         assertEquals("false;the file content", conversation.doRequest("/upload", request).getText());
+    }
+
+    private static MockRequest uploadOverTheLimit() {
+        RifeConfig.engine().setFileUploadSizeLimit(10).setFileUploadSizeCheck(true).setFileUploadSizeException(false);
+        return new MockRequest()
+            .method(RequestMethod.POST)
+            .file("doc", new MockFileUpload("big.txt", new ByteArrayInputStream("x".repeat(3000).getBytes(StandardCharsets.UTF_8)), "text/plain"));
+    }
+
+    @Test
+    void testAnUploadOverTheLimitHasNoFile()
+    throws Exception {
+        try (var saved = RifeConfig.instance().save()) {
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    post("/upload", c -> c.print(c.file("doc").wasSizeExceeded() + ";" + c.file("doc").getFile()));
+                }
+            });
+            assertEquals("true;null", conversation.doRequest("/upload", uploadOverTheLimit()).getText());
+        }
+    }
+
+    public static class AnnotatedUpload implements Element {
+        @FileUpload String doc;
+
+        public void process(Context c) {
+            c.print("doc:" + doc);
+        }
+    }
+
+    @Test
+    void testAnAnnotatedUploadOverTheLimitIsLeftEmpty()
+    throws Exception {
+        try (var saved = RifeConfig.instance().save()) {
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    post("/upload", AnnotatedUpload.class);
+                }
+            });
+            assertEquals("doc:null", conversation.doRequest("/upload", uploadOverTheLimit()).getText());
+        }
     }
 }

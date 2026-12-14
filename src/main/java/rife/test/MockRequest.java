@@ -398,7 +398,9 @@ public class MockRequest extends SiteRequest {
 
                 return_value = input_stream.read(buffer);
                 while (-1 != return_value) {
-                    output.write(buffer, 0, return_value);
+                    if (output != null) {
+                        output.write(buffer, 0, return_value);
+                    }
 
                     // increase size count
                     if (output != null &&

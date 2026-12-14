@@ -337,6 +337,8 @@ abstract class RouteAnnotated implements Route {
                             value = uploaded_file;
                         } else if (File.class.isAssignableFrom(type)) {
                             value = uploaded_file.getFile();
+                        } else if (null == uploaded_file.getFile()) {
+                            value = Convert.getDefaultValue(type);
                         } else {
                             try {
                                 value = Convert.toType(uploaded_file.getFile().getAbsolutePath(), type);
