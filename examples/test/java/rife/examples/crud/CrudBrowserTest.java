@@ -156,8 +156,8 @@ class CrudBrowserTest {
             page = credentials.<HtmlElement>getFirstByXPath(".//input[@type='submit']").click();
             assertEquals("Overview · The Harbour Gazette", page.getTitleText());
 
-            page = page.<HtmlAnchor>getFirstByXPath("//nav[@class='crud-menu']/a[.='Articles']").click();
-            assertEquals("page", page.<HtmlAnchor>getFirstByXPath("//nav[@class='crud-menu']/a[.='Articles']").getAttribute("aria-current"));
+            page = page.<HtmlAnchor>getFirstByXPath("//nav[@id='crud-main-menu']//a[.='Articles']").click();
+            assertEquals("page", page.<HtmlAnchor>getFirstByXPath("//nav[@id='crud-main-menu']//a[.='Articles']").getAttribute("aria-current"));
 
             // the menu of the site isn't an editor's to arrange
             HtmlPage refused = client.getPage(ROOT + "/newsroom/admin/menu");
@@ -184,7 +184,7 @@ class CrudBrowserTest {
             assertEquals("'Rowing club takes the regional cup' is on the site.", flash(page));
             assertEquals("published", site_.newsroom.stories.restore(4).getStatus());
 
-            HtmlElement logout = page.getFirstByXPath("//nav[contains(@class,'crud-menu')]//button[normalize-space()='Log out']");
+            HtmlElement logout = page.getFirstByXPath("//nav[@class='crud-links']//button[normalize-space()='Log out']");
             page = logout.click();
             assertTrue(page.asNormalizedText().contains("Logged out"), page.asNormalizedText());
             page = client.getPage(ROOT + "/newsroom/admin/articles");
@@ -212,7 +212,7 @@ class CrudBrowserTest {
             form.getTextAreaByName("description").setText("It hums.\nSince Monday.");
             form.getSelectByName("priority").setSelectedAttribute("URGENT", true);
             form.getInputByName("due").setValue("2031-03-04");
-            form.getInputByName("assigneeId").setValue("1");
+            form.getSelectByName("assigneeId").setSelectedAttribute("1", true);
             form.getSelectByName("confirmed").setSelectedAttribute("false", true);
             form.getInputByName("hours").setValue("0.25");
             ((HtmlCheckBoxInput) form.getInputByName("billable")).setChecked(true);
@@ -235,7 +235,7 @@ class CrudBrowserTest {
             assertTrue(((HtmlCheckBoxInput) mine.getInputByName("billable")).isChecked());
             assertEquals("false", mine.getSelectByName("confirmed").getSelectedOptions().get(0).getValueAttribute());
 
-            theirs.<HtmlForm>getFirstByXPath("//form[@class='crud-form']").getInputByName("assigneeId").setValue("2");
+            theirs.<HtmlForm>getFirstByXPath("//form[@class='crud-form']").getSelectByName("assigneeId").setSelectedAttribute("2", true);
             assertEquals("Ticket \"HD-0200\" has been updated.", flash(save(theirs)));
 
             mine.getInputByName("subject").setValue("Monitor hums");
@@ -243,12 +243,12 @@ class CrudBrowserTest {
             assertNull(flash(page));
             assertTrue(page.<HtmlElement>getFirstByXPath("//div[@class='crud-errors']").getTextContent()
                 .contains("This Ticket was changed while you were editing it."));
-            assertEquals("Now stored: 2", page.getElementById("crud-assigneeId-conflict").getTextContent());
+            assertEquals("Now stored: Ben Visser", page.getElementById("crud-assigneeId-conflict").getTextContent());
             assertEquals("Now stored: Monitor shows <nothing> & hums", page.getElementById("crud-subject-conflict").getTextContent());
             assertEquals(2, site_.helpdesk.tickets.restore(7).getAssigneeId());
 
             // saving what is in the form now is a decision
-            page.<HtmlForm>getFirstByXPath("//form[@class='crud-form']").getInputByName("assigneeId").setValue("2");
+            page.<HtmlForm>getFirstByXPath("//form[@class='crud-form']").getSelectByName("assigneeId").setSelectedAttribute("2", true);
             page = save(page);
             assertEquals("Ticket \"HD-0200\" has been updated.", flash(page));
             assertEquals("Monitor hums", site_.helpdesk.tickets.restore(7).getSubject());

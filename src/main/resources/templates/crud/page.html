@@ -11,19 +11,26 @@
 <body class="crud-admin{{v crud:entityClass/}}{{v crud:pageClass/}}">
 <a class="crud-skip" href="#crud-main-content">Skip to content</a>
 <header class="crud-header">
+  <button class="crud-menu-toggle" type="button" popovertarget="crud-main-menu">Menu</button>
   <a class="crud-brand" href="{{v crud:dashboardUrl/}}">{{v crud:title/}}</a>
   <!--v crud:environment--><!--/v-->
-  <nav class="crud-menu" aria-label="Menu"><!--v crud:menu--><!--/v--></nav>
+  <!--v crud:links--><!--/v-->
 </header>
+<div class="crud-layout">
+<nav class="crud-menu" id="crud-main-menu" popover aria-label="Menu"><ul><!--v crud:menu--><!--/v--></ul></nav>
 <main class="crud-main" id="crud-main-content">
 <!--v crud:flash--><!--/v-->
 <!--v crud:content--><!--/v-->
 </main>
+</div>
 
 <!--b crud:environment:present--><span class="crud-env">{{v crud:environmentName/}}</span><!--/b-->
 
-<!--b crud:menuItem--><a{{v crud:menuCurrent/}} href="{{v crud:menuUrl/}}">{{v crud:menuLabel/}}</a><!--/b-->
-<!--b crud:menuItem:post--><form method="post" action="{{v crud:menuUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit"><!--v crud:menuLabel/--></button></form><!--/b-->
+<!--b crud:menuItem--><li><a{{v crud:menuCurrent/}} href="{{v crud:menuUrl/}}"><!--v crud:menuLabel/--></a></li><!--/b-->
+<!--b crud:menuGroup--><li class="crud-menu-group"><span class="crud-menu-group-label" id="crud-menu-group-{{v crud:menuGroupIndex/}}"><!--v crud:menuGroupLabel/--></span><ul aria-labelledby="crud-menu-group-{{v crud:menuGroupIndex/}}"><!--v crud:menuGroupItems/--></ul></li><!--/b-->
+<!--b crud:links:present--><nav class="crud-links" aria-label="Links"><!--v crud:linkItems/--></nav><!--/b-->
+<!--b crud:linkItem--><a href="{{v crud:menuUrl/}}"><!--v crud:menuLabel/--></a><!--/b-->
+<!--b crud:linkItem:post--><form method="post" action="{{v crud:menuUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit"><!--v crud:menuLabel/--></button></form><!--/b-->
 <!--b crud:menuCurrent:present--> class="crud-current" aria-current="page"<!--/b-->
 
 <!--b crud:flash:present--><p class="crud-flash crud-flash-{{v crud:flashKind/}}" role="{{v crud:flashRole/}}">{{v crud:flashMessage/}}</p><!--/b-->

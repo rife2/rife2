@@ -22,6 +22,8 @@ import rife.validation.Validated;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -128,35 +130,63 @@ public abstract class CrudElement<T> implements Element {
         t.setValueEncoded("crud:entityClass", slug == null ? "" : " crud-entity-" + slug);
         t.setValueEncoded("crud:pageClass", " crud-page-" + pageKind());
 
-        t.setValueEncoded("crud:dashboardUrl", c.urlFor(admin_.getDashboardRoute()));
+        var dashboard_url = c.urlFor(admin_.getDashboardRoute()).toString();
+        t.setValueEncoded("crud:dashboardUrl", dashboard_url);
+
+        // the entities and the pages, by the name that a group of the menu
+        // knows them by, in the order that they were added
+        var entries = new LinkedHashMap<String, String>();
         for (var registered : admin_.getEntities()) {
-            if (!isVisible(c, registered)) {
-                continue;
+            if (isVisible(c, registered)) {
+                entries.put(registered.getSlug(), menuItem(t, registered.getLabelPlural(),
+                    c.urlFor(admin_.routes(registered).browse).toString(), registered.getSlug().equals(entitySlug())));
             }
-            t.setValueEncoded("crud:menuLabel", registered.getLabelPlural());
-            t.setValueEncoded("crud:menuUrl", c.urlFor(admin_.routes(registered).browse));
-            if (registered.getSlug().equals(entitySlug())) {
-                t.setBlock("crud:menuCurrent", "crud:menuCurrent:present");
-            } else {
-                t.blankValue("crud:menuCurrent");
-            }
-            t.appendBlock("crud:menu", "crud:menuItem");
         }
         for (var page : admin_.pages()) {
-            t.setValueEncoded("crud:menuLabel", page.label());
-            t.setValueEncoded("crud:menuUrl", c.urlFor(admin_.pageRoute(page.name())));
-            if (page.name().equals(currentPageName())) {
-                t.setBlock("crud:menuCurrent", "crud:menuCurrent:present");
-            } else {
-                t.blankValue("crud:menuCurrent");
-            }
-            t.appendBlock("crud:menu", "crud:menuItem");
+            entries.put(page.name(), menuItem(t, page.label(),
+                c.urlFor(admin_.pageRoute(page.name())).toString(), page.name().equals(currentPageName())));
         }
-        for (var link : admin_.links().entrySet()) {
-            t.setValueEncoded("crud:menuLabel", link.getKey());
-            t.setValueEncoded("crud:menuUrl", link.getValue().apply(c));
-            t.blankValue("crud:menuCurrent");
-            t.appendBlock("crud:menu", admin_.isPostLink(link.getKey()) ? "crud:menuItem:post" : "crud:menuItem");
+
+        var menu = new StringBuilder(menuItem(t, "Overview", dashboard_url, "dashboard".equals(pageKind())));
+        var groups = admin_.menuGroups();
+        var grouped = new HashSet<String>();
+        groups.values().forEach(grouped::addAll);
+        for (var entry : entries.entrySet()) {
+            if (!grouped.contains(entry.getKey())) {
+                menu.append(entry.getValue());
+            }
+        }
+        var index = 0;
+        for (var group : groups.entrySet()) {
+            index++;
+            var items = new StringBuilder();
+            for (var name : group.getValue()) {
+                if (entries.containsKey(name)) {
+                    items.append(entries.get(name));
+                }
+            }
+            // a group with nothing that the user can see is left out
+            if (items.isEmpty()) {
+                continue;
+            }
+            t.setValueEncoded("crud:menuGroupLabel", group.getKey());
+            t.setValue("crud:menuGroupIndex", index);
+            t.setValue("crud:menuGroupItems", items.toString());
+            menu.append(t.getBlock("crud:menuGroup"));
+        }
+        t.setValue("crud:menu", menu.toString());
+
+        // the links lead out of the administration, like a way to log out,
+        // so they're kept apart from what it administers
+        // appended rather than rendered to text, since the form of a link
+        // that only takes a post gets its token when the page is printed
+        if (!admin_.links().isEmpty()) {
+            for (var link : admin_.links().entrySet()) {
+                t.setValueEncoded("crud:menuLabel", link.getKey());
+                t.setValueEncoded("crud:menuUrl", link.getValue().apply(c));
+                t.appendBlock("crud:linkItems", admin_.isPostLink(link.getKey()) ? "crud:linkItem:post" : "crud:linkItem");
+            }
+            t.setBlock("crud:links", "crud:links:present");
         }
 
         var flash = c.attribute(FLASH_SHOWN_ATTRIBUTE);
@@ -235,6 +265,17 @@ public abstract class CrudElement<T> implements Element {
     // what a page shows for the value of a property, as markup, with the text
     // that it reads as, which is null for markup that a renderer wrote
     record Shown(String markup, String text) {
+    }
+
+    private String menuItem(Template t, String label, String url, boolean current) {
+        t.setValueEncoded("crud:menuLabel", label);
+        t.setValueEncoded("crud:menuUrl", url);
+        if (current) {
+            t.setBlock("crud:menuCurrent", "crud:menuCurrent:present");
+        } else {
+            t.blankValue("crud:menuCurrent");
+        }
+        return t.getBlock("crud:menuItem");
     }
 
     // a value reads the same in the table, in the details of a confirmation

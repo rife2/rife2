@@ -46,7 +46,9 @@ class CrudNewsroomTest {
     }
 
     private static List<String> menu(Document page) {
-        return page.select("nav.crud-menu a, nav.crud-menu button").eachText();
+        var entries = new java.util.ArrayList<>(page.select("nav.crud-menu a").eachText());
+        entries.addAll(page.select("nav.crud-links a, nav.crud-links button").eachText());
+        return entries;
     }
 
     @Test
@@ -69,7 +71,7 @@ class CrudNewsroomTest {
         var erin = loggedIn("erin.e");
         var page = erin.open(ADMIN);
         assertEquals(List.of("Articles"), page.select(".crud-card-label").eachText());
-        assertEquals(List.of("Articles", "Log out"), menu(page));
+        assertEquals(List.of("Overview", "Articles", "Log out"), menu(page));
 
         // and typing the address of the menu doesn't get around it
         page = erin.open(ADMIN + "menu");
@@ -91,7 +93,7 @@ class CrudNewsroomTest {
         var ivo = loggedIn("ivo.intern");
         var page = ivo.open(ADMIN);
         assertTrue(page.select(".crud-cards li").isEmpty());
-        assertEquals(List.of("Log out"), menu(page));
+        assertEquals(List.of("Overview", "Log out"), menu(page));
         ivo.open(ADMIN + "articles");
         assertEquals(403, ivo.status);
     }
@@ -100,15 +102,15 @@ class CrudNewsroomTest {
     void theEditorInChiefSeesEverythingAndLogsOut() {
         var chiara = loggedIn("chiara.c");
         var page = chiara.open(ADMIN);
-        assertEquals(List.of("Articles", "Menu items", "Log out"), menu(page));
+        assertEquals(List.of("Overview", "Articles", "Menu items", "Log out"), menu(page));
         // logging out is a form that follows the route, so another page
         // can't log anybody out with a link
-        var logout = page.selectFirst("nav.crud-menu form:has(button:contains(Log out))");
+        var logout = page.selectFirst("nav.crud-links form:has(button:contains(Log out))");
         assertEquals("http://localhost/newsroom/logout", logout.attr("action"));
         assertEquals("post", logout.attr("method"));
         assertEquals("http://localhost/newsroom-style", page.select("head link[rel=stylesheet]").last().attr("href"));
 
-        chiara.submit(page, "nav.crud-menu form:has(button:contains(Log out))");
+        chiara.submit(page, "nav.crud-links form:has(button:contains(Log out))");
         assertEquals(200, chiara.status);
         chiara.open(ADMIN + "articles");
         assertTrue(chiara.landedOn.endsWith("/newsroom/login"), chiara.landedOn);

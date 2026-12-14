@@ -75,14 +75,9 @@ public class CrudShop extends Site {
                 .slug("products")
                 .pageSize(5)
                 .help("sku", "Three capitals, a hyphen and four digits, like TEA-0042.")
-                .help("categoryId", "The number of the category, as shown in the address of its edit page.")
                 .help("active", "Only active products are shown in the storefront.")
                 .section("Catalog", "name", "sku", "categoryId", "description")
                 .section("Sales", "price", "stock", "active")
-                .column("categoryId", (c, product, value) -> {
-                    var category = categories.restore(product.getCategoryId());
-                    return CrudCell.text(category == null ? value : category.getName());
-                })
                 .column("price", (c, product, value) ->
                     CrudCell.html("<span class=\"shop-price\">&euro; " + StringUtils.encodeHtml(value) + "</span>"))
                 .column("stock", (c, product, value) ->

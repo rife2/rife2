@@ -90,13 +90,13 @@ class CrudMeetupsTest {
     @Test
     void aNewTalkGoesLastInItsOwnMeetup() {
         var page = admin_.click(admin_.open("/meetups/talks"), "Add Talk");
-        assertEquals("The number of the meetup. A talk stays with the meetup that it was added to.", page.getElementById("crud-meetupId-help").text());
+        assertEquals("A talk stays with the meetup that it was added to.", page.getElementById("crud-meetupId-help").text());
         assertEquals("30", page.getElementById("crud-minutes").val());
 
         page = admin_.submit(page, "form.crud-form", "meetupId", "7", "title", "Closing words", "speaker", "Geert", "minutes", "120");
         var errors = errors(page);
         assertEquals(2, errors.size(), errors.toString());
-        assertTrue(errors.containsAll(List.of("There's no Meetup with that number.", "Minutes has to be between 5 and 90.")), errors.toString());
+        assertTrue(errors.containsAll(List.of("Meetup has to be chosen.", "Minutes has to be between 5 and 90.")), errors.toString());
 
         page = admin_.submit(page, "form.crud-form", "meetupId", "1", "minutes", "10");
         assertEquals("Talk \"Closing words\" has been added.", flash(page));
@@ -197,13 +197,16 @@ class CrudMeetupsTest {
     }
 
     @Test
-    void attendeesAreSearchedByNameAndAddressAndSortedByMeetup() {
+    void attendeesAreSearchedByNameAndAddressAndSortedByTicket() {
         var page = admin_.submit(admin_.open("/meetups/attendees"), "form.crud-search", "crudSearch", "tom@");
         assertEquals("Attendees matching 'tom@': 2", page.selectFirst(".crud-count").text());
         assertEquals(List.of("Winter Meetup", "Spring Meetup"), column(page, "meetupId"));
+        // the meetup is shown by its name and stored by its number, so it
+        // isn't sorted on
+        assertNull(page.selectFirst("th.crud-col-meetupId a"));
 
-        page = admin_.open(page.selectFirst("th.crud-col-meetupId a").attr("href"));
-        page = admin_.open(page.selectFirst("th.crud-col-meetupId a").attr("href"));
+        page = admin_.open(page.selectFirst("th.crud-col-ticket a").attr("href"));
+        page = admin_.open(page.selectFirst("th.crud-col-ticket a").attr("href"));
         assertEquals(List.of("Spring Meetup", "Winter Meetup"), column(page, "meetupId"));
         assertEquals("tom@", page.selectFirst("input[name=crudSearch]").val());
         assertEquals("desc", page.selectFirst("form.crud-search input[name=crudDir]").val());

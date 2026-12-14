@@ -66,14 +66,11 @@ public class CrudMeetups extends Site {
             .entity(Talk.class, e -> e
                 .slug("talks")
                 .pageSize(10)
-                .help("meetupId", "The number of the meetup. A talk stays with the meetup that it was added to.")
-                .help("minutes", "Between 5 and 90.")
-                .column("meetupId", (c, talk, value) -> CrudCell.text(meetupName(talk.getMeetupId(), value))))
+                .help("meetupId", "A talk stays with the meetup that it was added to.")
+                .help("minutes", "Between 5 and 90."))
             .entity(Attendee.class, e -> e
                 .slug("attendees")
                 .pageSize(5)
-                .help("meetupId", "The number of the meetup that they're coming to.")
-                .column("meetupId", (c, attendee, value) -> CrudCell.text(meetupName(attendee.getMeetupId(), value)))
                 .valueLabels("ticket", Map.of("REGULAR", "Regular", "STUDENT", "Student", "SPEAKER", "Speaker"))
                 .column("ticket", (c, attendee, value) -> TicketKind.REGULAR == attendee.getTicket()
                     ? CrudCell.text("regular") : CrudCell.badge(value.toLowerCase(), attendee.getTicket().name()))
@@ -100,11 +97,6 @@ public class CrudMeetups extends Site {
                 group(admin);
             }
         });
-    }
-
-    private String meetupName(Integer id, String fallback) {
-        var meetup = id == null ? null : meetups.restore(id);
-        return meetup == null ? fallback : meetup.getName();
     }
 
     public void seed() {

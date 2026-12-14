@@ -100,7 +100,7 @@ public class CrudHelpdesk extends Site {
 
             help("reference", "HD- followed by four digits, as printed on the request form.");
             help("requester", "The email address that the answer goes to.");
-            help("assigneeId", "The number of an agent, leave it empty for a ticket that nobody took yet.");
+            help("assigneeId", "None for a ticket that nobody took yet.");
             help("confirmed", "Whether the requester said that the problem is solved, or None when nobody asked.");
             help("hours", "At most 100, with quarters as .25, .5 and .75.");
             help("internalNotes", "The requester never sees these.");
@@ -108,13 +108,8 @@ public class CrudHelpdesk extends Site {
             valueLabels("priority", Map.of("LOW", "Low", "NORMAL", "Normal", "HIGH", "High", "URGENT", "Urgent"));
             column("priority", (c, ticket, value) -> CrudCell.badge(value.toLowerCase(), ticket.getPriority().name()));
             column("status", (c, ticket, value) -> CrudCell.badge(value, ticket.getStatus()));
-            column("assigneeId", (c, ticket, value) -> {
-                if (ticket.getAssigneeId() == null) {
-                    return CrudCell.html("<span class=\"helpdesk-unassigned\">nobody</span>");
-                }
-                var agent = agents.restore(ticket.getAssigneeId());
-                return CrudCell.text(agent == null ? value : agent.getName());
-            });
+            column("assigneeId", (c, ticket, value) -> ticket.getAssigneeId() == null
+                ? CrudCell.html("<span class=\"helpdesk-unassigned\">nobody</span>") : null);
 
             beforeAdd((c, ticket) -> ticket.getDue() != null && ticket.getDue().isBefore(LocalDate.now())
                 ? "A new ticket can't be due in the past." : null);

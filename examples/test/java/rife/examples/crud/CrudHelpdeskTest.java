@@ -43,7 +43,8 @@ class CrudHelpdeskTest {
         assertEquals("staging", page.selectFirst(".crud-env").text());
         assertEquals(List.of("Agents", "Tickets", "Log entries"), page.select(".crud-card-label").eachText());
         assertEquals(List.of("3", "6", "0"), page.select(".crud-card-count").eachText());
-        assertEquals(List.of("Agents", "Tickets", "Log entries", "Intranet"), page.select("nav.crud-menu a").eachText());
+        assertEquals(List.of("Overview", "Agents", "Tickets", "Log entries"), page.select("nav.crud-menu a").eachText());
+        assertEquals(List.of("Intranet"), page.select("nav.crud-links a").eachText());
     }
 
     @Test
@@ -84,10 +85,10 @@ class CrudHelpdeskTest {
         var errors = errors(page);
         assertEquals(7, errors.size(), errors.toString());
         assertTrue(errors.containsAll(List.of("Reference isn't written the way it has to be.", "Subject is required.",
-            "Requester has to be an email address.", "Due has to be a date.", "There's no Assignee with that number.",
+            "Requester has to be an email address.", "Due has to be a date.", "Assignee has to be chosen.",
             "Hours has to be between 0.00 and 100.00.", "Description is required.")), errors.toString());
         // each mistake is also said at its field, and leads there from the list
-        assertEquals("There's no Assignee with that number.", page.getElementById("crud-assigneeId-error").text());
+        assertEquals("Assignee has to be chosen.", page.getElementById("crud-assigneeId-error").text());
         assertEquals("#crud-assigneeId", page.selectFirst(".crud-errors a:contains(Assignee)").attr("href"));
         assertEquals("crud-assigneeId-help crud-assigneeId-error", page.getElementById("crud-assigneeId").attr("aria-describedby"));
         assertEquals("12/12/2026", page.getElementById("crud-due").val());

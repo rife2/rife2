@@ -18,6 +18,7 @@ import rife.test.MockConversation;
 import rife.test.MockRequest;
 import rifetestmodels.CrudArticle;
 import rifetestmodels.CrudChapter;
+import rifetestmodels.CrudDish;
 import rifetestmodels.CrudSubscriber;
 import rifetestmodels.CrudNumbered;
 import rifetestmodels.CrudUnlisted;
@@ -141,10 +142,14 @@ public class TestCrudInterface {
     @Test
     void testTheMenuMarksTheEntityThatIsShown() {
         var browse = get("/admin/crudArticle");
-        assertTrue(browse.contains("<nav class=\"crud-menu\" aria-label=\"Menu\">"), browse);
-        assertTrue(browse.contains("<a class=\"crud-current\" aria-current=\"page\" href=\"http://localhost/admin/crudArticle\">Articles</a>"), browse);
-        assertTrue(browse.contains("<a href=\"http://localhost/admin/subscribers\">Subscribers</a>"), browse);
-        assertTrue(browse.contains("<a href=\"/\">Website</a>"), browse);
+        // a narrow page opens the menu as a popover, which needs no script
+        assertTrue(browse.contains("<header class=\"crud-header\">\n  <button class=\"crud-menu-toggle\" type=\"button\" popovertarget=\"crud-main-menu\">Menu</button>"), browse);
+        assertTrue(browse.contains("<nav class=\"crud-menu\" id=\"crud-main-menu\" popover aria-label=\"Menu\"><ul><li><a href=\"http://localhost/admin/\">Overview</a></li>"), browse);
+        assertTrue(browse.contains("<li><a class=\"crud-current\" aria-current=\"page\" href=\"http://localhost/admin/crudArticle\">Articles</a></li>"), browse);
+        assertTrue(browse.contains("<li><a href=\"http://localhost/admin/subscribers\">Subscribers</a></li>"), browse);
+        // the links that lead out of the administration stay in the header
+        assertTrue(browse.contains("<nav class=\"crud-links\" aria-label=\"Links\"><a href=\"/\">Website</a></nav>"), browse);
+        assertTrue(get("/admin/").contains("<li><a class=\"crud-current\" aria-current=\"page\" href=\"http://localhost/admin/\">Overview</a></li>"));
         assertFalse(browse.contains("class=\"\""), browse);
         // and the content can be reached without going through it
         // through an id that no field can have, since those are named
@@ -661,7 +666,7 @@ public class TestCrudInterface {
         assertTrue(delete.contains("popovertarget=\"crud-detail-body\" popovertargetaction=\"hide\">Close</button>"), delete);
 
         var short_delete = conversation.doRequest("/admin/crudArticle/delete/" + short_id).getText();
-        assertFalse(short_delete.contains("popover"), short_delete);
+        assertFalse(short_delete.contains("crud-long-full"), short_delete);
 
         // a renderer's markup is long by the text it reads as, and markup
         // without text never is
@@ -671,7 +676,7 @@ public class TestCrudInterface {
         var without_text = admin(e -> e.details("body").column("body", (c, a, value) -> CrudCell.html("<em>rendered</em>")))
             .doRequest("/admin/crudArticle/delete/" + id).getText();
         assertTrue(without_text.contains("<em>rendered</em>"), without_text);
-        assertFalse(without_text.contains("popover"), without_text);
+        assertFalse(without_text.contains("crud-long-full"), without_text);
 
         assertFalse(CrudElement.isLong(null));
         assertFalse(CrudElement.isLong("x".repeat(300)));
@@ -744,6 +749,18 @@ public class TestCrudInterface {
         assertTrue(overview.contains("<a href=\"http://localhost/help\">Help</a>"), overview);
         assertTrue(overview.contains("<form method=\"post\" action=\"http://localhost/logout\">"), overview);
         assertTrue(overview.contains("<button type=\"submit\">Log out</button></form>"), overview);
+
+        // and it carries the token of a site that's protected against forged forms
+        var protectedOverview = new MockConversation(new Site() {
+            public void setup() {
+                before(new rife.engine.elements.CsrfProtected());
+                var logout = post("/logout", c -> c.print("out"));
+                group("/admin", new CrudAdmin(datasource_)
+                    .link("Log out", logout)
+                    .entity(CrudArticle.class));
+            }
+        }).doRequest("/admin/").getText();
+        assertTrue(java.util.regex.Pattern.compile("<form method=\"post\" action=\"http://localhost/logout\"><input type=\"hidden\" name=\"csrfToken\" value=\"[^\"]+\"").matcher(protectedOverview).find(), protectedOverview);
 
         // a label that's given another link is that link
         var relinked = new MockConversation(new Site() {
@@ -1073,5 +1090,58 @@ public class TestCrudInterface {
         while (last.find()) {
             assertFalse(last.group(1).contains("display"), last.group(1));
         }
+    }
+
+    @Test
+    void testTheMenuGroupsEntitiesAndPages() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_)
+                    .entity(CrudArticle.class, e -> e.slug("articles"))
+                    .entity(CrudSubscriber.class, e -> e.slug("subscribers"))
+                    .entity(CrudChapter.class, e -> e.slug("chapters").role("editor"))
+                    .page("stats", "Statistics", (c, page) -> page.content("<p>Stats</p>"))
+                    .menuGroup("People", "chapters")
+                    .menuGroup("Writing", "stats", "articles"));
+            }
+        });
+        var browse = conversation.doRequest("/admin/articles").getText();
+        // the entries outside a group come first, then each group in its own
+        // order, and a group with nothing the user can see is left out
+        assertTrue(browse.contains("<ul><li><a href=\"http://localhost/admin/\">Overview</a></li>" +
+            "<li><a href=\"http://localhost/admin/subscribers\">CrudSubscribers</a></li>" +
+            "<li class=\"crud-menu-group\"><span class=\"crud-menu-group-label\" id=\"crud-menu-group-2\">Writing</span><ul aria-labelledby=\"crud-menu-group-2\">" +
+            "<li><a href=\"http://localhost/admin/stats\">Statistics</a></li>" +
+            "<li><a class=\"crud-current\" aria-current=\"page\" href=\"http://localhost/admin/articles\">CrudArticles</a></li></ul></li></ul></nav>"), browse);
+        assertFalse(browse.contains("People"), browse);
+        assertFalse(browse.contains("crud-links"), browse);
+    }
+
+    @Test
+    void testTheMenuKeepsItsIdApartFromAFieldNamedMenu() {
+        var page = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudDish.class, e -> e.slug("dishes")));
+            }
+        }).doRequest("/admin/dishes/add").getText();
+        assertTrue(page.contains("<label for=\"crud-menu\">"), page);
+        var ids = java.util.regex.Pattern.compile(" id=\"([^\"]+)\"").matcher(page).results().map(m -> m.group(1)).toList();
+        assertEquals(ids.size(), new java.util.HashSet<>(ids).size(), ids.toString());
+    }
+
+    @Test
+    void testAMenuGroupNamesWhatTheAdministrationHas() {
+        assertThrows(rife.crud.exceptions.DuplicateMenuEntryException.class, () -> new CrudAdmin(datasource_)
+            .menuGroup("Writing", "articles").menuGroup("Writing", "stats"));
+        assertThrows(rife.crud.exceptions.DuplicateMenuEntryException.class, () -> new CrudAdmin(datasource_)
+            .menuGroup("Writing", "articles").menuGroup("Reading", "articles"));
+        assertThrows(rife.crud.exceptions.DuplicateMenuEntryException.class, () -> new CrudAdmin(datasource_)
+            .menuGroup("Writing", "articles", "articles"));
+
+        var unknown = new CrudAdmin(datasource_)
+            .entity(CrudArticle.class, e -> e.slug("articles"))
+            .menuGroup("Writing", "articles", "drafts");
+        var thrown = assertThrows(rife.crud.exceptions.UnknownMenuEntryException.class, unknown::setup);
+        assertEquals("drafts", thrown.getEntry());
     }
 }

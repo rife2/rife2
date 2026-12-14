@@ -295,10 +295,10 @@ public class CrudAdmin extends Router {
     }
 
     /**
-     * Adds a link to the navigation of this administration.
-     * <p>This makes it possible for the pages that you write yourself to sit
-     * next to the ones that are generated, so that the whole administration
-     * shares a single navigation.
+     * Adds a link to the header of this administration.
+     * <p>The links lead out of the administration, like to the site that it
+     * administers, and sit apart from its menu. A page that you want in the
+     * menu is added with {@link #page}.
      *
      * @param label the label of the link
      * @param url   the URL that the link points to
@@ -318,7 +318,7 @@ public class CrudAdmin extends Router {
     }
 
     /**
-     * Adds a link to a route of your site to the navigation of this
+     * Adds a link to a route of your site to the header of this
      * administration.
      * <p>The URL is built for every request, so it follows the context path
      * that the site is deployed under. A route that only accepts
@@ -349,7 +349,8 @@ public class CrudAdmin extends Router {
 
     /**
      * Adds a page of your own to this administration, which its menu
-     * links to after the entities.
+     * links to after the entities, or in the group that
+     * {@link #menuGroup} puts it in.
      * <p>The page is shown inside the administration, so the handler only
      * decides its title and its content:
      * <pre>new CrudAdmin(datasource)
@@ -385,6 +386,56 @@ public class CrudAdmin extends Router {
 
     List<CrudPageEntry<Void>> pages() {
         return pages_;
+    }
+
+    /**
+     * Groups entries of the menu under a heading, for an administration with
+     * enough entities and pages that a single list gets long:
+     * <pre>new CrudAdmin(datasource)
+     *    .entity(Model.class, e -&gt; e.slug("models"))
+     *    .entity(Preset.class, e -&gt; e.slug("presets"))
+     *    .page("stats", "Statistics", handler)
+     *    .menuGroup("Catalog", "models", "presets", "stats")</pre>
+     * <p>The menu lists the entries that aren't in a group first, then each
+     * group in the order they're declared, with its entries in the order
+     * they're named. A group whose entries the user can't see isn't shown.
+     *
+     * @param label   the heading of the group
+     * @param entries the slugs of entities and the names of pages that are
+     *                in the group, which are verified once the
+     *                administration is set up
+     * @return this administration instance
+     * @throws IllegalArgumentException    when the label is null or blank,
+     *                                     or when there are no entries
+     * @throws DuplicateMenuEntryException when a group with that label was
+     *                                     already declared, or one of its
+     *                                     entries is already in a group
+     * @since 1.11.0
+     */
+    public CrudAdmin menuGroup(String label, String... entries) {
+        verifyChangeable();
+        if (null == label) throw new IllegalArgumentException("label can't be null.");
+        if (label.isBlank()) throw new IllegalArgumentException("label can't be blank.");
+        if (null == entries || 0 == entries.length) throw new IllegalArgumentException("entries can't be empty.");
+        if (menuGroups_.containsKey(label)) {
+            throw new DuplicateMenuEntryException(label);
+        }
+        var named = new ArrayList<String>();
+        for (var entry : entries) {
+            if (null == entry) throw new IllegalArgumentException("entries can't contain null.");
+            if (named.contains(entry) || menuGroups_.values().stream().anyMatch(group -> group.contains(entry))) {
+                throw new DuplicateMenuEntryException(entry);
+            }
+            named.add(entry);
+        }
+        menuGroups_.put(label, List.copyOf(named));
+        return this;
+    }
+
+    private final Map<String, List<String>> menuGroups_ = new LinkedHashMap<>();
+
+    Map<String, List<String>> menuGroups() {
+        return menuGroups_;
     }
 
     Route pageRoute(String name) {
@@ -551,6 +602,14 @@ public class CrudAdmin extends Router {
 
     public void setup() {
         setup_ = true;
+        for (var group : menuGroups_.entrySet()) {
+            for (var entry : group.getValue()) {
+                if (entities_.stream().noneMatch(entity -> entity.getSlug().equals(entry)) &&
+                    pages_.stream().noneMatch(page -> page.name().equals(entry))) {
+                    throw new UnknownMenuEntryException(group.getKey(), entry);
+                }
+            }
+        }
         // every operation is a form that changes something, which another
         // site can submit in the name of somebody who is logged in
         if (!isPrecededBy(CsrfProtected.class)) {

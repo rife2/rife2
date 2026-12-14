@@ -38,7 +38,7 @@ class CrudShopTest {
         assertEquals(List.of("Categories", "Products", "Orders"), page.select(".crud-card-label").eachText());
         assertEquals(List.of("3", "7", "7"), page.select(".crud-card-count").eachText());
         assertEquals("demo", page.selectFirst(".crud-env").text());
-        assertEquals("https://example.com", page.selectFirst("nav.crud-menu a:contains(Storefront)").attr("href"));
+        assertEquals("https://example.com", page.selectFirst("nav.crud-links a:contains(Storefront)").attr("href"));
         assertEquals("http://localhost/shop-style", page.select("head link[rel=stylesheet]").last().attr("href"));
 
         page = admin_.open(page.selectFirst(".crud-cards a:contains(Orders)").attr("href"));
@@ -105,7 +105,7 @@ class CrudShopTest {
         var errors = errors(page);
         assertEquals(5, errors.size(), errors.toString());
         assertTrue(errors.containsAll(List.of("Name is required.", "SKU isn't written the way it has to be.",
-            "There's no Category with that number.", "Price has to be at least 0.00.", "Stock has to be a number.")), errors.toString());
+            "Category has to be chosen.", "Price has to be at least 0.00.", "Stock has to be a number.")), errors.toString());
         assertEquals("SKU isn't written the way it has to be.", page.getElementById("crud-sku-error").text());
         // nothing that was typed is lost
         assertEquals("tea-1", page.getElementById("crud-sku").val());
