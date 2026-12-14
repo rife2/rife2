@@ -60,7 +60,7 @@ public class CrudAdd<T> extends CrudElement<T> {
             resetValidation(instance);
             // only the properties that the form actually shows are filled in,
             // so that a forged request can't reach the ones that it hides
-            c.parametersBean(instance, null, entity_.getAddableProperties());
+            fillFromForm(c, instance, entity_.getAddableProperties());
             normalizeLineEndings(instance, entity_.getAddableProperties());
             // a hook can tell an addition by its identifier, which it
             // can't change

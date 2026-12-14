@@ -12,11 +12,13 @@ import rife.database.exceptions.DatabaseException;
 import rife.database.TransactionUserWithoutResult;
 import rife.database.queries.Update;
 import rife.database.querymanagers.generic.GenericQueryManager;
+import rife.database.querymanagers.generic.GenericQueryManagerFactory;
 import rife.engine.Context;
 import rife.engine.Element;
 import rife.template.Template;
 import rife.tools.BeanUtils;
 import rife.tools.Convert;
+import rife.tools.exceptions.BeanUtilsException;
 import rife.tools.exceptions.ControlFlowRuntimeException;
 import rife.validation.Validated;
 
@@ -403,8 +405,8 @@ public abstract class CrudElement<T> implements Element {
         if (null == related) {
             return null;
         }
-        var raw = entity_.rawValue(instance, property);
-        if (!(raw instanceof Number number)) {
+        var number = entity_.referenceValue(instance, property);
+        if (null == number) {
             return null;
         }
         @SuppressWarnings("unchecked")
@@ -472,6 +474,184 @@ public abstract class CrudElement<T> implements Element {
     static <R> String nameOf(Context c, CrudEntity<R> entity, R instance) {
         var property = namingProperty(c, entity, instance);
         return null == property ? entity.getLabel() + " " + entity.identifierValue(instance) : shownText(c, entity, instance, property);
+    }
+
+    // how many of the instances that point back are named on a page
+    static final int RELATED_SHOWN = 20;
+
+    // the instances that point at one, under what they point with, with how
+    // many more there are than the ones that are named
+    record Related(String title, List<Referenced> items, long rest) {
+    }
+
+    List<Related> pointingBack(Context c, T instance) {
+        var identifier = entity_.identifierValue(instance);
+        var result = new ArrayList<Related>();
+        var covered = new java.util.HashSet<String>();
+        for (var other : admin_.getEntities()) {
+            for (var property : other.referenceProperties()) {
+                if (admin_.referencedEntity(other, property) != entity_) {
+                    continue;
+                }
+                covered.add(other.getBeanClass().getName() + "#" + property);
+                if (isVisible(c, other)) {
+                    var related = pointingBack(c, other, property, identifier);
+                    if (related != null) {
+                        result.add(related);
+                    }
+                }
+            }
+        }
+        // a collection of the instances that point back is already listed
+        // when their entity is in the administration, while the others are
+        // listed by their identifiers, without loading the whole collection
+        var associations = entity_.associationProperties();
+        if (!associations.isEmpty()) {
+            var declarations = rife.database.querymanagers.generic.GenericQueryManagerRelationalUtils.obtainManyToOneAssociationDeclarations(
+                entity_.createManager(admin_.datasource()), rife.validation.ConstrainedUtils.getConstrainedInstance(entity_.getBeanClass()));
+            for (var property : associations) {
+                var declaration = declarations.get(property);
+                if (covered.contains(declaration.getMainType().getName() + "#" + declaration.getMainProperty())) {
+                    continue;
+                }
+                var related = associated(declaration, entity_.getPropertyLabel(property), identifier);
+                if (related != null) {
+                    result.add(related);
+                }
+            }
+        }
+        return result;
+    }
+
+    private <R> Related associated(rife.database.querymanagers.generic.ManyToOneAssociationDeclaration declaration, String title, int identifier) {
+        @SuppressWarnings("unchecked")
+        var main_class = (Class<R>) declaration.getMainType();
+        var manager = GenericQueryManagerFactory.instance(admin_.datasource(), main_class);
+        var column = rife.database.querymanagers.generic.GenericQueryManagerRelationalUtils.generateManyToOneJoinColumnName(
+            rife.validation.ConstrainedUtils.getConstrainedInstance(main_class), declaration.getMainProperty(), declaration.getMainDeclaration());
+        var count = manager.count(manager.getCountQuery().where(column, "=", identifier));
+        if (0 == count) {
+            return null;
+        }
+        var items = new ArrayList<Referenced>();
+        for (var found : manager.restore(manager.getRestoreQuery().where(column, "=", identifier).orderBy(manager.getIdentifierColumn()).limit(RELATED_SHOWN))) {
+            items.add(new Referenced(String.valueOf(CrudEntity.identifierOf(found)), null));
+        }
+        return new Related(title, items, count - items.size());
+    }
+
+    private <R> Related pointingBack(Context c, CrudEntity<R> other, String property, int identifier) {
+        var manager = other.createManager(admin_.datasource());
+        var column = other.referenceColumn(property, manager);
+        var count = manager.count(manager.getCountQuery().where(column, "=", identifier));
+        if (0 == count) {
+            return null;
+        }
+        var query = manager.getRestoreQuery().where(column, "=", identifier).limit(RELATED_SHOWN);
+        // in the order of their names, when the names are text that's stored
+        for (var listed : other.getListedProperties()) {
+            if ("text".equals(other.valueKind(listed)) && other.getSearchableProperties().contains(listed)) {
+                query.orderBy(other.getColumnName(listed));
+                break;
+            }
+        }
+        query.orderBy(other.getIdentifierColumn());
+        var items = new ArrayList<Referenced>();
+        for (var found : manager.restore(query)) {
+            String url = null;
+            if (other.getOptions().isEditable(c, found)) {
+                url = c.urlFor(admin_.routes(other).edit).pathInfo(String.valueOf(other.identifierValue(found))).toString();
+            }
+            items.add(new Referenced(nameOf(c, other, found), url));
+        }
+        return new Related(other.getLabelPlural() + " with this " + other.getPropertyLabel(property), items, count - items.size());
+    }
+
+    // lists them below what a page shows of an instance
+    void appendPointingBack(Context c, Template t, T instance) {
+        for (var related : pointingBack(c, instance)) {
+            var items = new StringBuilder();
+            for (var item : related.items()) {
+                t.setValueEncoded("crud:shownText", item.name());
+                if (item.editUrl() != null) {
+                    t.setValueEncoded("crud:referenceUrl", item.editUrl());
+                    t.setValue("crud:relatedName", t.getBlock("crud:shown:reference"));
+                } else {
+                    t.setValue("crud:relatedName", t.getBlock("crud:shown:text"));
+                }
+                items.append(t.getBlock("crud:relatedItem"));
+            }
+            t.setValueEncoded("crud:relatedTitle", related.title());
+            t.setValue("crud:relatedItems", items.toString());
+            if (related.rest() > 0) {
+                t.setValue("crud:relatedRest", related.rest());
+                t.setBlock("crud:relatedMore", "crud:relatedMore:present");
+            } else {
+                t.blankValue("crud:relatedMore");
+            }
+            t.appendBlock("crud:related", "crud:relatedList");
+        }
+    }
+
+    // a reference that holds the other instance is submitted as its
+    // identifier, which is looked up instead of converted; one that names
+    // no instance is reported the way a value that can't be converted is
+    void fillFromForm(Context c, T instance, List<String> properties) {
+        var plain = new ArrayList<String>();
+        for (var property : properties) {
+            if (!entity_.isInstanceReference(property)) {
+                plain.add(property);
+            }
+        }
+        c.parametersBean(instance, null, plain);
+        for (var property : properties) {
+            if (!entity_.isInstanceReference(property) || null == c.parameter(property)) {
+                continue;
+            }
+            var submitted = c.parameter(property);
+            Object referenced = null;
+            if (submitted != null && !submitted.isEmpty()) {
+                try {
+                    referenced = GenericQueryManagerFactory.instance(admin_.datasource(), entity_.referencedClass(property))
+                        .restore(Integer.parseInt(submitted));
+                } catch (NumberFormatException e) {
+                    referenced = null;
+                }
+                if (null == referenced) {
+                    if (instance instanceof rife.validation.Validated validated) {
+                        validated.addValidationError(new rife.validation.ValidationError.INVALID(entity_.subjectOfProperty(property)));
+                    }
+                    continue;
+                }
+            }
+            try {
+                BeanUtils.setPropertyValue(instance, property, referenced);
+            } catch (BeanUtilsException e) {
+                throw new PropertyAccessException(entity_.getBeanClass(), property, e);
+            }
+            if (null == referenced) {
+                keepCleared(instance, property);
+            }
+        }
+    }
+
+    // a restored instance loads a relationship again when it holds null,
+    // which would store the one it held before, so it's told that null is
+    // what's loaded
+    private static void keepCleared(Object instance, String property) {
+        try {
+            var field = instance.getClass().getDeclaredField(rife.database.querymanagers.generic.instrument.LazyLoadAccessorsBytecodeTransformer.LAZY_LOADED_VAR_NAME);
+            field.setAccessible(true);
+            if (field.get(instance) instanceof java.util.Map<?, ?> loaded) {
+                @SuppressWarnings("unchecked")
+                var map = (java.util.Map<Object, Object>) loaded;
+                map.put(property, null);
+            }
+        } catch (NoSuchFieldException e) {
+            // a class without lazy loading holds what it's given
+        } catch (IllegalAccessException e) {
+            throw new PropertyAccessException(instance.getClass(), property, e);
+        }
     }
 
     // a browser sends the lines of a textarea with CRLF, which would turn
@@ -1050,7 +1230,7 @@ public abstract class CrudElement<T> implements Element {
     // on a row that nothing changes before it's done
     void lockRow(GenericQueryManager<T> manager, int id) {
         // a row that holds nothing but its identifier has nothing to lose
-        var column = entity_.lockColumn();
+        var column = entity_.lockColumn(manager);
         if (null == column) {
             return;
         }

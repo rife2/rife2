@@ -357,24 +357,24 @@ public class TestCrudControl {
     public static class Assigned extends rife.validation.MetaData {
         private int id_ = -1;
         private String title_ = null;
-        private CrudArticle editor_ = null;
+        private java.util.List<String> labels_ = null;
 
         public void activateMetaData() {
             addConstraint(new rife.validation.ConstrainedProperty("id").identifier(true).editable(false));
-            addConstraint(new rife.validation.ConstrainedProperty("editor").manyToOne().notNull(true));
+            addConstraint(new rife.validation.ConstrainedProperty("labels").notNull(true));
         }
 
         public void setId(int id) { id_ = id; }
         public int getId() { return id_; }
         public void setTitle(String title) { title_ = title; }
         public String getTitle() { return title_; }
-        public void setEditor(CrudArticle editor) { editor_ = editor; }
-        public CrudArticle getEditor() { return editor_; }
+        public void setLabels(java.util.List<String> labels) { labels_ = labels; }
+        public java.util.List<String> getLabels() { return labels_; }
     }
 
     @Test
     void testAnEntityThatIsntAddedToNeedsNoFieldForWhatAnAdditionRequires() {
-        // the editor can't be entered, so an addition could never provide it
+        // the labels can't be entered, so an addition could never provide them
         assertThrows(rife.crud.exceptions.MandatoryPropertyWithoutFieldException.class,
             () -> new CrudEntity<>(Assigned.class, new CrudEntityOptions<>()));
         // which doesn't matter when nothing is added

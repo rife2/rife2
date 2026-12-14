@@ -382,7 +382,7 @@ class CrudFormBuilder {
             return subject + " has to be chosen.";
         }
         if (constraint != null && constraint.hasManyToOne()) {
-            return "There's no " + subject + " with that " + (type != null && Number.class.isAssignableFrom(wrap(type)) ? "number." : "value.");
+            return "There's no " + subject + " with that " + (type != null && (Number.class.isAssignableFrom(wrap(type)) || !ClassUtils.isBasic(type)) ? "number." : "value.");
         }
         // what couldn't be converted at all is explained by what its type
         // holds
@@ -859,6 +859,9 @@ class CrudFormBuilder {
             }
             if (value == null) {
                 return "";
+            }
+            if (entity_.isInstanceReference(property)) {
+                return String.valueOf(CrudEntity.identifierOf(value));
             }
             return BeanUtils.formatPropertyValue(value, formatted ? constraint : null);
         } catch (BeanUtilsException e) {

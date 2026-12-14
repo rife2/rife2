@@ -99,7 +99,7 @@ public class CrudEdit<T> extends CrudElement<T> {
             resetValidation(instance);
             // only the properties that the form actually shows are filled in,
             // so that a forged request can't reach the ones that it hides
-            c.parametersBean(instance, null, entity_.getEditableProperties());
+            fillFromForm(c, instance, entity_.getEditableProperties());
             normalizeLineEndings(instance, entity_.getEditableProperties());
             forceIdentifier(instance, id);
 
@@ -213,6 +213,7 @@ public class CrudEdit<T> extends CrudElement<T> {
             appendDetails(c, t, instance, unentered);
             t.setBlock("crud:formDetails", "crud:formDetails:present");
         }
+        appendPointingBack(c, t, instance);
         t.setBlock(CONTENT_VALUE, "crud:form");
         c.print(t);
     }

@@ -100,6 +100,11 @@
 }
 .crud-main { max-width: var(--crud-width); margin: 0 auto; padding: 1.25rem 1rem 3rem; }
 .crud-main h1 { font-size: 1.3rem; margin: 0 0 1rem; }
+a.crud-reference { color: var(--crud-accent-text); }
+.crud-related { margin-block-start: 1.5rem; max-width: 40rem; }
+.crud-related h2 { font-size: 1rem; margin: 0 0 .4rem; }
+.crud-related ul { margin: 0; padding-inline-start: 1.2rem; }
+.crud-related-more { margin: .3rem 0 0; color: var(--crud-muted); }
 .crud-flash {
   margin: 0 0 1rem; padding: .6rem .8rem;
   background: var(--crud-good-bg); border: 1px solid var(--crud-border);

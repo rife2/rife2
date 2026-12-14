@@ -920,17 +920,18 @@ public class TestCrudEntity {
         var entity = entity(Related.class);
         var undisplayable = entity.getUndisplayableProperties();
 
-        assertEquals(java.util.Set.of("avatar", "readers", "tags", "aliases", "editor"), undisplayable.keySet());
+        assertEquals(java.util.Set.of("avatar", "readers", "tags", "aliases"), undisplayable.keySet());
         assertTrue(undisplayable.get("avatar").contains("uploads"), undisplayable.get("avatar"));
         assertTrue(undisplayable.get("readers").contains("point back"), undisplayable.get("readers"));
         assertTrue(undisplayable.get("tags").contains("picks them"), undisplayable.get("tags"));
         assertTrue(undisplayable.get("aliases").contains("several values"), undisplayable.get("aliases"));
-        assertTrue(undisplayable.get("editor").contains("picks one"), undisplayable.get("editor"));
 
-        // a relationship that points at one other instance is stored as the
-        // identifier of it, so it shows and enters as the number that it is
+        // a relationship that points at one other instance shows and enters
+        // it, whether it holds its identifier or the instance itself
         assertFalse(undisplayable.containsKey("author"), "a manyToOne is the number that it is");
         assertTrue(entity.getAddableProperties().contains("author"));
+        assertTrue(entity.getAddableProperties().contains("editor"));
+        assertTrue(entity.getListedProperties().contains("editor"));
 
         // and the pages leave out exactly what it names
         for (var property : undisplayable.keySet()) {

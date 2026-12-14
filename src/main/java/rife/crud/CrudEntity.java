@@ -10,6 +10,7 @@ import rife.database.querymanagers.generic.GenericQueryManager;
 import rife.database.querymanagers.generic.GenericQueryManagerFactory;
 import rife.crud.exceptions.*;
 import rife.tools.BeanUtils;
+import rife.tools.ClassUtils;
 import rife.tools.StringUtils;
 import rife.tools.exceptions.BeanUtilsException;
 import rife.validation.Constrained;
@@ -207,9 +208,12 @@ public class CrudEntity<T> {
             }
         }
         undisplayable_ = Collections.unmodifiableMap(undisplayable);
-        if (!undisplayable_.isEmpty()) {
+        // the instances that point back are listed below the form instead
+        var unshown = new LinkedHashMap<String, String>(undisplayable_);
+        unshown.keySet().removeIf(this::isAssociation);
+        if (!unshown.isEmpty()) {
             var message = new StringBuilder("The administration of '").append(beanClass.getName()).append("' doesn't show or enter:");
-            for (var entry : undisplayable_.entrySet()) {
+            for (var entry : unshown.entrySet()) {
                 message.append("\n  ").append(entry.getKey()).append(" : ").append(entry.getValue());
             }
             Logger.getLogger("rife.crud").info(message.toString());
@@ -255,7 +259,7 @@ public class CrudEntity<T> {
         // handling of their own that reads them where their locks are held
         var unedited = new ArrayList<String>();
         for (var property : properties) {
-            if (!isSaved(property) || editable_.contains(property) ||
+            if (!(isSaved(property) || isInstanceReference(property)) || editable_.contains(property) ||
                 property.equals(identifier_) || property.equals(ordinal_) || property.equals(ordinalRestriction_)) {
                 continue;
             }
@@ -480,7 +484,7 @@ public class CrudEntity<T> {
                 if (constraint != null && constraint.isListed() && isDisplayable(property)) {
                     result.add(property);
                 }
-            } else if (isPersisted(property) && !property.equals(ordinal_) && isDisplayable(property)) {
+            } else if ((isPersisted(property) || isInstanceReference(property)) && !property.equals(ordinal_) && isDisplayable(property)) {
                 // a column that was never asked for only shows up when it
                 // has something to show, since the content of a file or the
                 // instances of a relationship don't fit in a table cell
@@ -494,9 +498,9 @@ public class CrudEntity<T> {
     }
 
     // checks whether a property can be shown in a table and entered through
-    // a form: the content of a file, the instances that a relationship
-    // points to and the values of a collection all need more than the text,
-    // the checkbox and the select that are generated
+    // a form: the content of a file, the instances that point back, the ones
+    // that a relationship points to and the values of a collection all need
+    // more than the text, the checkbox and the select that are generated
     private boolean isDisplayable(String property) {
         return null == undisplayable(property);
     }
@@ -504,17 +508,17 @@ public class CrudEntity<T> {
     // says why a property can't be shown or entered, or null when it can
     private String undisplayable(String property) {
         var constraint = constraints_.get(property);
-        // a relationship that points at one other instance is stored as the
-        // identifier of it, which a page shows by the name of that instance
-        // when its entity is in the administration and as the number
-        // otherwise, while the ones that point at several need a control
-        // that picks them and would fill a table cell with all of them
+        // a relationship that points at one other instance shows it by its
+        // name when its entity is in the administration and as its
+        // identifier otherwise, while the instances that point back are
+        // listed below the form, and the ones that point at several need a
+        // control that picks them and would fill a table cell with all of them
         if (constraint != null) {
             if (constraint.isFile()) {
                 return "the content of a file needs a field that uploads one";
             }
             if (constraint.hasManyToOneAssociation()) {
-                return "the instances that point back at this one need a control that lists them";
+                return "the instances that point back at this one are listed below the edit form, not in a field";
             }
             if (constraint.hasManyToMany()) {
                 return "a relationship to several instances needs a control that picks them";
@@ -528,8 +532,8 @@ public class CrudEntity<T> {
         if (Collection.class.isAssignableFrom(type) || Map.class.isAssignableFrom(type) || type.isArray()) {
             return "a property that holds several values needs a control that enters them";
         }
-        if (constraint != null && constraint.hasManyToOne() && !INTEGRAL_TYPES.contains(type)) {
-            return "a relationship that holds the other instance itself needs a control that picks one";
+        if (constraint != null && constraint.hasManyToOne() && !INTEGRAL_TYPES.contains(type) && ClassUtils.isBasic(type)) {
+            return "a relationship needs a whole number or the other instance itself";
         }
 
         return null;
@@ -656,7 +660,7 @@ public class CrudEntity<T> {
             // the user types, like the confirmation of another one, so what
             // decides is whether it's kept out on purpose rather than
             // whether it ends up in a column
-            if (!isSaved(property) && (constraint == null || !constraint.isSameAs())) {
+            if (!isSaved(property) && !isInstanceReference(property) && (constraint == null || !constraint.isSameAs())) {
                 continue;
             }
             if (constraint != null && !constraint.isEditable()) {
@@ -740,7 +744,8 @@ public class CrudEntity<T> {
      * Retrieves the properties that are shown as the columns of the browse
      * table, in the order in which they are displayed.
      * <p>When no property has been constrained as {@code listed}, every
-     * persistent property is shown.
+     * persistent property is shown, as well as every relationship that
+     * holds the other instance itself.
      *
      * @return the listed properties
      * @since 1.11.0
@@ -1143,6 +1148,9 @@ public class CrudEntity<T> {
             if (value == null) {
                 return "";
             }
+            if (isInstanceReference(property)) {
+                return String.valueOf(identifierOf(value));
+            }
             var constraint = formattingConstraint(property);
             if (null == constraint || null == constraint.getFormat()) {
                 var readable = readableDateFormat(value);
@@ -1166,12 +1174,109 @@ public class CrudEntity<T> {
         return null == constraint ? null : constraint.getManyToOne();
     }
 
+    // a relationship that holds the other instance itself, which the
+    // query manager stores as its identifier, the way the other kind holds
+    // it in the property
+    boolean isInstanceReference(String property) {
+        var constraint = constraints_.get(property);
+        if (null == constraint || !constraint.hasManyToOne()) {
+            return false;
+        }
+        var type = propertyType(beanClass_, property);
+        return type != null && !ClassUtils.isBasic(type);
+    }
+
+    // the class of the instance that a relationship holds
+    Class<?> referencedClass(String property) {
+        var associated = reference(property).getAssociatedClass();
+        return associated != null ? associated : propertyType(beanClass_, property);
+    }
+
+    // the properties that point at another instance, and the ones that
+    // collect the instances that point back, in the order they're declared
+    List<String> referenceProperties() {
+        var result = new ArrayList<String>();
+        for (var constraint : constraints_.values()) {
+            if (constraint.hasManyToOne() && isDisplayable(constraint.getPropertyName())) {
+                result.add(constraint.getPropertyName());
+            }
+        }
+        return result;
+    }
+
+    List<String> associationProperties() {
+        var result = new ArrayList<String>();
+        for (var constraint : constraints_.values()) {
+            if (constraint.hasManyToOneAssociation()) {
+                result.add(constraint.getPropertyName());
+            }
+        }
+        return result;
+    }
+
+    // the column that a reference is stored in, which is the join column
+    // of the query manager for one that holds the instance itself
+    String referenceColumn(String property, GenericQueryManager<T> manager) {
+        if (!isInstanceReference(property)) {
+            return getColumnName(property);
+        }
+        var constrained = ConstrainedUtils.getConstrainedInstance(beanClass_);
+        var declaration = rife.database.querymanagers.generic.GenericQueryManagerRelationalUtils.createManyToOneDeclaration(
+            manager, constraints_.get(property), propertyType(beanClass_, property));
+        return rife.database.querymanagers.generic.GenericQueryManagerRelationalUtils.generateManyToOneJoinColumnName(constrained, property, declaration);
+    }
+
+    boolean isAssociation(String property) {
+        var constraint = constraints_.get(property);
+        return constraint != null && constraint.hasManyToOneAssociation();
+    }
+
+    // the identifier that a reference holds, of either kind
+    Number referenceValue(T instance, String property) {
+        var value = rawValue(instance, property);
+        if (value != null && isInstanceReference(property)) {
+            value = identifierOf(value);
+        }
+        return value instanceof Number number ? number : null;
+    }
+
+    static Object identifierOf(Object instance) {
+        try {
+            return BeanUtils.getPropertyValue(instance, identifierName(instance.getClass()));
+        } catch (BeanUtilsException e) {
+            throw new PropertyAccessException(instance.getClass(), identifierName(instance.getClass()), e);
+        }
+    }
+
+    // the identifier property of any bean, decided as the query manager
+    // decides it
+    static String identifierName(Class<?> beanClass) {
+        return IDENTIFIER_NAMES.get(beanClass);
+    }
+
+    private static final ClassValue<String> IDENTIFIER_NAMES = new ClassValue<>() {
+        protected String computeValue(Class<?> beanClass) {
+            var constrained = ConstrainedUtils.getConstrainedInstance(beanClass);
+            if (constrained != null) {
+                for (var property : (Collection<ConstrainedProperty>) constrained.getConstrainedProperties()) {
+                    if (property.isIdentifier()) {
+                        return property.getPropertyName();
+                    }
+                }
+            }
+            return "id";
+        }
+    };
+
     // the kind of value that a property holds, which the styles of a page
     // align and format its column by
     String valueKind(String property) {
         var type = propertyType(beanClass_, property);
         if (null == type) {
             return "text";
+        }
+        if (isInstanceReference(property)) {
+            return "number";
         }
         if (boolean.class == type || Boolean.class == type) {
             return "bool";
@@ -1266,14 +1371,14 @@ public class CrudEntity<T> {
     // a column that an update writes and that a statement can write onto
     // itself, which the identifier isn't on every database, or null when
     // the row holds nothing else
-    String lockColumn() {
+    String lockColumn(GenericQueryManager<T> manager) {
         for (var property : editable_) {
-            if (isSaved(property) && !property.equals(identifier_)) {
-                return getColumnName(property);
+            if ((isSaved(property) || isInstanceReference(property)) && !property.equals(identifier_)) {
+                return referenceColumn(property, manager);
             }
         }
         for (var property : uneditedSaved_) {
-            return getColumnName(property);
+            return referenceColumn(property, manager);
         }
         return null;
     }
@@ -1291,6 +1396,9 @@ public class CrudEntity<T> {
             var value = BeanUtils.getPropertyValue(instance, property);
             if (null == value) {
                 return null;
+            }
+            if (isInstanceReference(property)) {
+                return String.valueOf(identifierOf(value));
             }
             return BeanUtils.formatPropertyValueForInput(value, propertyType(beanClass_, property), getConstraint(property));
         } catch (BeanUtilsException e) {

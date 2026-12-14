@@ -109,6 +109,7 @@ public class CrudDelete<T> extends CrudElement<T> {
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
 
         appendDetails(c, t, instance, detailProperties());
+        appendPointingBack(c, t, instance);
 
         t.setBlock(CONTENT_VALUE, "crud:delete");
         c.print(t);

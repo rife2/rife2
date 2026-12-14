@@ -151,12 +151,14 @@
   <a class="crud-button" href="{{v crud:cancelUrl/}}">Cancel</a>
 </div>
 </form>
+<!--v crud:related--><!--/v-->
 <!--/b-->
 
 <!--b crud:delete-->
 <h1><!--v crud:formTitle/--></h1>
 <p class="crud-warning">This can't be undone.</p>
 <dl class="crud-details"><!--v crud:details--><!--/v--></dl>
+<!--v crud:related--><!--/v-->
 <form class="crud-form" method="post" action="{{v crud:formUrl/}}">
 <!--v route:inputs:--><!--/v-->
 <div class="crud-formactions">
@@ -177,6 +179,9 @@
 </div>
 </form>
 <!--/b-->
+<!--b crud:relatedList--><section class="crud-related"><h2><!--v crud:relatedTitle/--></h2><ul><!--v crud:relatedItems/--></ul><!--v crud:relatedMore--><!--/v--></section><!--/b-->
+<!--b crud:relatedItem--><li><!--v crud:relatedName/--></li><!--/b-->
+<!--b crud:relatedMore:present--><p class="crud-related-more">and <!--v crud:relatedRest/--> more</p><!--/b-->
 <!--b crud:formDetails:present--><dl class="crud-details crud-unentered">{{v crud:details/}}</dl><!--/b-->
 <!--b crud:detail--><dt class="{{v crud:columnClass/}}">{{v crud:detailLabel/}}</dt><dd class="{{v crud:columnClass/}}">{{v crud:detailValue/}}</dd><!--/b-->
 <!--b crud:detail:long--><dt class="{{v crud:columnClass/}}"><!--v crud:detailLabel/--></dt><dd class="{{v crud:columnClass/}} crud-long"><div class="crud-long-start"><!--v crud:detailValue/--></div><button class="crud-button" type="button" popovertarget="{{v crud:detailId/}}">Show all<span class="crud-hidden"> of <!--v crud:detailLabel/--></span></button><div class="crud-long-full" id="{{v crud:detailId/}}" popover role="dialog" aria-labelledby="{{v crud:detailId/}}-label"><h2 id="{{v crud:detailId/}}-label"><!--v crud:detailLabel/--></h2><div class="crud-long-text" role="group" aria-labelledby="{{v crud:detailId/}}-label" tabindex="0" autofocus><!--v crud:detailValue/--></div><button class="crud-button" type="button" popovertarget="{{v crud:detailId/}}" popovertargetaction="hide">Close</button></div></dd><!--/b-->

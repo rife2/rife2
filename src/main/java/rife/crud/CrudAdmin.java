@@ -5,6 +5,7 @@
 package rife.crud;
 
 import rife.crud.exceptions.*;
+import rife.database.querymanagers.generic.GenericQueryManagerFactory;
 import rife.database.Datasource;
 import rife.database.exceptions.DatabaseException;
 import rife.database.querymanagers.generic.GenericQueryManager;
@@ -955,10 +956,23 @@ public class CrudAdmin extends Router {
         if (null == reference) {
             return null;
         }
+        var table = reference.getDerivedTable();
+        var column = reference.getColumn();
+        // one that holds the instance itself can leave both out, which
+        // makes them the ones that the instance's class is stored by
+        if (entity.isInstanceReference(property) && (null == table || null == column)) {
+            var manager = GenericQueryManagerFactory.instance(datasource_, entity.referencedClass(property));
+            if (null == table) {
+                table = manager.getTable();
+            }
+            if (null == column) {
+                column = manager.getIdentifierColumn();
+            }
+        }
         CrudEntity<?> found = null;
         for (var candidate : entities_) {
-            if (candidate.createManager(datasource_).getTable().equalsIgnoreCase(reference.getDerivedTable()) &&
-                candidate.getIdentifierColumn().equalsIgnoreCase(reference.getColumn())) {
+            if (candidate.createManager(datasource_).getTable().equalsIgnoreCase(table) &&
+                candidate.getIdentifierColumn().equalsIgnoreCase(column)) {
                 if (found != null) {
                     return null;
                 }

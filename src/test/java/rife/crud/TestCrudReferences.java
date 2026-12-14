@@ -310,4 +310,48 @@ public class TestCrudReferences {
             .entity(CrudAuthor.class, e -> e.slug("again"));
         assertNull(same.referencedEntity(same.getEntities().get(0), "authorId"));
     }
+
+    @Test
+    void testAnInstanceListsTheInstancesThatPointAtIt() {
+        var sketch = addBook("Sketch", ada_, grace_);
+        var notes = addBook("Notes", ada_, null);
+        addBook("Compilers", grace_, null);
+        var conversation = conversation(new CrudAdmin(datasource_)
+            .entity(CrudAuthor.class)
+            .entity(CrudBook.class, e -> e.editable((c, book) -> !"Sketch".equals(book.getTitle()))));
+        var edit = conversation.doRequest("/admin/crudAuthor/edit/" + ada_).getText();
+        // below the form, by name, and only linked when that one can be edited
+        assertTrue(edit.contains("</form>\n<section class=\"crud-related\"><h2>CrudBooks with this Author</h2><ul>" +
+            "<li><a class=\"crud-reference\" href=\"http://localhost/admin/crudBook/edit/" + notes + "\">Notes</a></li>" +
+            "<li>Sketch</li></ul></section>"), edit);
+        assertFalse(edit.contains("with this Reviewer"), edit);
+
+        var grace = conversation.doRequest("/admin/crudAuthor/delete/" + grace_).getText();
+        assertTrue(grace.contains("<section class=\"crud-related\"><h2>CrudBooks with this Author</h2><ul><li><a class=\"crud-reference\" href=\"http://localhost/admin/crudBook/edit/"), grace);
+        assertTrue(grace.contains("<section class=\"crud-related\"><h2>CrudBooks with this Reviewer</h2><ul><li>Sketch</li></ul></section>"), grace);
+
+        // an addition has nothing that points at it yet
+        assertFalse(conversation.doRequest("/admin/crudAuthor/add").getText().contains("crud-related"));
+    }
+
+    @Test
+    void testALongListOfInstancesThatPointAtOneSaysHowManyMoreThereAre() {
+        for (var i = 0; i < CrudElement.RELATED_SHOWN + 3; i++) {
+            addBook(String.format("Book %02d", i), ada_, null);
+        }
+        var edit = conversation(new CrudAdmin(datasource_)
+            .entity(CrudAuthor.class)
+            .entity(CrudBook.class)).doRequest("/admin/crudAuthor/edit/" + ada_).getText();
+        assertTrue(edit.contains(">Book 19</a></li></ul><p class=\"crud-related-more\">and 3 more</p></section>"), edit);
+        assertFalse(edit.contains(">Book 20<"), edit);
+    }
+
+    @Test
+    void testTheInstancesThatPointAtOneAreOnlyListedForTheirRole() {
+        addBook("Notes", ada_, null);
+        var edit = conversation(new CrudAdmin(datasource_)
+            .entity(CrudAuthor.class)
+            .entity(CrudBook.class, e -> e.role("editor"))).doRequest("/admin/crudAuthor/edit/" + ada_).getText();
+        assertFalse(edit.contains("crud-related"), edit);
+    }
 }
