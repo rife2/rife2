@@ -112,7 +112,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                     missingInstance(c);
                     return;
                 }
-                conflicts = conflictHints(stored, instance);
+                conflicts = conflictHints(c, stored, instance);
                 refused(c, conflictMessage());
             } else {
                 // the list and the ordinal that this edit is held to are read
@@ -154,7 +154,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                         return;
                     }
                     baseline = entity_.stateDigest(stored);
-                    conflicts = conflictHints(stored, instance);
+                    conflicts = conflictHints(c, stored, instance);
                     refused(c, conflictMessage());
                 } else if (outcome != Outcome.INVALID) {
                     switch (outcome) {
@@ -193,6 +193,7 @@ public class CrudEdit<T> extends CrudElement<T> {
         t.setValueEncoded("crud:baselineDigest", baseline);
         t.setBlock("crud:baseline", "crud:baseline:present");
         var form = new CrudFormBuilder(entity_, c.template("crud.fields"), false, c.method() == RequestMethod.POST ? c : null);
+        form.choices(property -> choices(c, property));
         if (conflicts != null) {
             form.conflicts(conflicts);
         }
@@ -400,13 +401,14 @@ public class CrudEdit<T> extends CrudElement<T> {
     // would write, what is stored right now, so that the editor can
     // reconcile knowingly: every hint says exactly what saving again would
     // overwrite, their own edits included
-    private Map<String, String> conflictHints(T stored, T filled) {
+    private Map<String, String> conflictHints(Context c, T stored, T filled) {
         var hints = new java.util.LinkedHashMap<String, String>();
         for (var property : entity_.getEditableProperties()) {
             var now = entity_.inputValue(stored, property);
             var submitted = entity_.inputValue(filled, property);
             if (!java.util.Objects.equals(now, submitted)) {
-                var label = entity_.valueLabel(property, entity_.rawValue(stored, property));
+                var referenced = referencedInstance(c, stored, property);
+                var label = null == referenced ? entity_.valueLabel(property, entity_.rawValue(stored, property)) : referenced.name();
                 hints.put(property, now == null ? "" : label != null ? label : entity_.displayedAnswer(property, now));
             }
         }

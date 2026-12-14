@@ -86,7 +86,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
         // a sort that was typed into the URL falls back to the order that
         // the page always has, instead of reaching the query
         var sort = c.parameter("crudSort");
-        if (sort != null && !entity_.isSortable(sort)) {
+        if (sort != null && !sortable(sort)) {
             sort = null;
         }
         var descending = "desc".equals(c.parameter("crudDir"));
@@ -245,7 +245,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
         for (var property : entity_.getListedProperties()) {
             t.setValueEncoded("crud:columnLabel", entity_.getPropertyLabel(property));
             t.setValueEncoded("crud:columnClass", browseColumnClass(property, null));
-            if (entity_.isSortable(property)) {
+            if (sortable(property)) {
                 var active = property.equals(sort);
                 var url = c.urlFor(routes.browse).params(filtering).param("crudSort", property);
                 if (active && !descending) {

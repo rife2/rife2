@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Provides a complete administration for the bean classes that are
@@ -869,6 +870,43 @@ public class CrudAdmin extends Router {
         }
         var routes = routes_.get(slug);
         return null == routes ? null : routes.browse;
+    }
+
+    // the entity that a property refers to, when exactly one entity of this
+    // administration stores the instances it refers to and is told apart by
+    // the column it refers to them by; looked up as it's needed, since that
+    // entity can be registered after the one that refers to it
+    CrudEntity<?> referencedEntity(CrudEntity<?> entity, String property) {
+        // the entities can't change anymore once the routes are set up, so
+        // what a property refers to is only looked up once from then on
+        if (!setup_) {
+            return lookUpReferencedEntity(entity, property);
+        }
+        return referenced_.computeIfAbsent(entity.getSlug() + "\n" + property,
+            key -> Optional.ofNullable(lookUpReferencedEntity(entity, property))).orElse(null);
+    }
+
+    private final Map<String, Optional<CrudEntity<?>>> referenced_ = new java.util.concurrent.ConcurrentHashMap<>();
+
+    // a reference is to a table, which is the one that a class is stored in
+    // by default when it names a class, like the foreign key and the
+    // validation of the reference have it
+    private CrudEntity<?> lookUpReferencedEntity(CrudEntity<?> entity, String property) {
+        var reference = entity.reference(property);
+        if (null == reference) {
+            return null;
+        }
+        CrudEntity<?> found = null;
+        for (var candidate : entities_) {
+            if (candidate.createManager(datasource_).getTable().equalsIgnoreCase(reference.getDerivedTable()) &&
+                candidate.getIdentifierColumn().equalsIgnoreCase(reference.getColumn())) {
+                if (found != null) {
+                    return null;
+                }
+                found = candidate;
+            }
+        }
+        return found;
     }
 
     CrudRoutes routes(CrudEntity<?> entity) {

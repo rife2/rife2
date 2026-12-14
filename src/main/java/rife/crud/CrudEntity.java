@@ -505,9 +505,10 @@ public class CrudEntity<T> {
     private String undisplayable(String property) {
         var constraint = constraints_.get(property);
         // a relationship that points at one other instance is stored as the
-        // identifier of it, which shows and enters like the number that it
-        // is, while the ones that point at several need a control that picks
-        // them and would fill a table cell with all of them
+        // identifier of it, which a page shows by the name of that instance
+        // when its entity is in the administration and as the number
+        // otherwise, while the ones that point at several need a control
+        // that picks them and would fill a table cell with all of them
         if (constraint != null) {
             if (constraint.isFile()) {
                 return "the content of a file needs a field that uploads one";
@@ -768,7 +769,10 @@ public class CrudEntity<T> {
      * Indicates whether the browse table can be sorted by one of the
      * properties of this entity.
      * <p>That's the case for every column of the browse table whose value
-     * the database keeps, since the database is what does the sorting.
+     * the database keeps, since the database is what does the sorting. The
+     * administration doesn't sort on a column that refers to an entity that
+     * it also administers, though, since that column shows names while it
+     * stores identifiers.
      *
      * @param property the name of the property
      * @return {@code true} when the browse table can be sorted by it; or
@@ -1153,6 +1157,13 @@ public class CrudEntity<T> {
             // what is actually stored
             throw new PropertyAccessException(beanClass_, property, e);
         }
+    }
+
+    // what a property refers to when it holds an instance of another bean,
+    // by the identifier of that instance or by the instance itself
+    ConstrainedProperty.ManyToOne reference(String property) {
+        var constraint = constraints_.get(property);
+        return null == constraint ? null : constraint.getManyToOne();
     }
 
     // the kind of value that a property holds, which the styles of a page

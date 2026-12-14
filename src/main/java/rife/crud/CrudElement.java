@@ -229,7 +229,7 @@ public abstract class CrudElement<T> implements Element {
 
     // the classes of a column, by property and by the kind of value it holds
     String columnClass(String property) {
-        return "crud-col-" + property + " crud-type-" + entity_.valueKind(property);
+        return "crud-col-" + property + " crud-type-" + (null == referenced(property) ? entity_.valueKind(property) : "reference");
     }
 
     // what a page shows for the value of a property, as markup, with the text
@@ -241,11 +241,16 @@ public abstract class CrudElement<T> implements Element {
     // and above the edit form
     Shown shown(Context c, Template t, T instance, String property) {
         var value = entity_.formattedValue(instance, property);
-        var displayed = entity_.displayedValue(instance, property);
+        var referenced = referencedInstance(c, instance, property);
+        var displayed = null == referenced ? entity_.displayedValue(instance, property) : referenced.name();
         var renderer = entity_.getOptions().column(property);
         var cell = renderer == null ? null : renderer.render(c, instance, displayed);
         if (null == cell) {
             t.setValueEncoded("crud:shownText", displayed);
+            if (referenced != null && referenced.editUrl() != null) {
+                t.setValueEncoded("crud:referenceUrl", referenced.editUrl());
+                return new Shown(t.getBlock("crud:shown:reference"), displayed);
+            }
             if ("bool".equals(entity_.valueKind(property)) && !displayed.equals(value)) {
                 t.setValue("crud:boolClass", "true".equals(value) ? "yes" : "no");
                 return new Shown(t.getBlock("crud:shown:bool"), displayed);
@@ -279,8 +284,12 @@ public abstract class CrudElement<T> implements Element {
     // the text that a value shows, without its markup, or null when a
     // renderer writes markup without saying what it reads as
     String shownText(Context c, T instance, String property) {
-        var displayed = entity_.displayedValue(instance, property);
-        var renderer = entity_.getOptions().column(property);
+        return shownText(c, entity_, instance, property);
+    }
+
+    static <R> String shownText(Context c, CrudEntity<R> entity, R instance, String property) {
+        var displayed = entity.displayedValue(instance, property);
+        var renderer = entity.getOptions().column(property);
         var cell = renderer == null ? null : renderer.render(c, instance, displayed);
         if (null == cell) {
             return displayed;
@@ -300,9 +309,13 @@ public abstract class CrudElement<T> implements Element {
 
     // the column whose text names an instance
     String namingProperty(Context c, T instance) {
-        for (var property : entity_.getListedProperties()) {
-            if ("text".equals(entity_.valueKind(property))) {
-                var text = shownText(c, instance, property);
+        return namingProperty(c, entity_, instance);
+    }
+
+    static <R> String namingProperty(Context c, CrudEntity<R> entity, R instance) {
+        for (var property : entity.getListedProperties()) {
+            if ("text".equals(entity.valueKind(property))) {
+                var text = shownText(c, entity, instance, property);
                 if (text != null && !text.trim().isEmpty()) {
                     return property;
                 }
@@ -316,6 +329,108 @@ public abstract class CrudElement<T> implements Element {
     String named(Context c, T instance) {
         var name = nameOf(c, instance);
         return entity_.getLabel() + (null == name ? " " + entity_.identifierValue(instance) : " \"" + name + "\"");
+    }
+
+    // the entity that a property of this one refers to, see CrudAdmin
+    CrudEntity<?> referenced(String property) {
+        return admin_.referencedEntity(entity_, property);
+    }
+
+    // a column that refers to other instances shows their names while it
+    // stores their identifiers, so sorting on it would look arbitrary
+    boolean sortable(String property) {
+        return entity_.isSortable(property) && null == referenced(property);
+    }
+
+    // another instance as a page shows it, by its name, with the address of
+    // its edit page when the user can edit it there
+    record Referenced(String name, String editUrl) {
+    }
+
+    // an option of a select that picks another instance
+    record Choice(String value, String label) {
+    }
+
+    private static final String REFERENCES_ATTRIBUTE = "rife.crud.references";
+
+    // the instance that a property refers to, or null when the property
+    // doesn't refer to an entity of this administration or holds nothing;
+    // a page that lists many rows refers to the same instances again and
+    // again, so they're read once per request
+    Referenced referencedInstance(Context c, T instance, String property) {
+        var related = referenced(property);
+        if (null == related) {
+            return null;
+        }
+        var raw = entity_.rawValue(instance, property);
+        if (!(raw instanceof Number number)) {
+            return null;
+        }
+        @SuppressWarnings("unchecked")
+        var cache = (java.util.Map<String, Referenced>) c.attribute(REFERENCES_ATTRIBUTE);
+        if (null == cache) {
+            cache = new java.util.HashMap<>();
+            c.setAttribute(REFERENCES_ATTRIBUTE, cache);
+        }
+        var key = related.getSlug() + "\n" + number.longValue();
+        var result = cache.get(key);
+        if (null == result) {
+            result = describe(c, related, number.longValue());
+            cache.put(key, result);
+        }
+        return result;
+    }
+
+    private <R> Referenced describe(Context c, CrudEntity<R> related, long identifier) {
+        R found = null;
+        if (identifier >= Integer.MIN_VALUE && identifier <= Integer.MAX_VALUE) {
+            found = related.createManager(admin_.datasource()).restore((int) identifier);
+        }
+        // a row that's gone still shows what's stored, as it did before
+        if (null == found) {
+            return new Referenced(String.valueOf(identifier), null);
+        }
+        String url = null;
+        if (isVisible(c, related) && related.getOptions().isEditable(c, found)) {
+            url = c.urlFor(admin_.routes(related).edit).pathInfo(String.valueOf(identifier)).toString();
+        }
+        return new Referenced(nameOf(c, related, found), url);
+    }
+
+    // the instances that a property can refer to, by their names, in the
+    // order of those names
+    List<Choice> choices(Context c, String property) {
+        var related = referenced(property);
+        if (null == related) {
+            return null;
+        }
+        // two properties that refer to the same entity offer the same list
+        @SuppressWarnings("unchecked")
+        var cache = (java.util.Map<String, List<Choice>>) c.attribute(CHOICES_ATTRIBUTE);
+        if (null == cache) {
+            cache = new java.util.HashMap<>();
+            c.setAttribute(CHOICES_ATTRIBUTE, cache);
+        }
+        return cache.computeIfAbsent(related.getSlug(), slug -> choicesOf(c, related));
+    }
+
+    private static final String CHOICES_ATTRIBUTE = "rife.crud.choices";
+
+    private <R> List<Choice> choicesOf(Context c, CrudEntity<R> related) {
+        var collator = java.text.Collator.getInstance(rife.tools.Localization.getLocale());
+        var result = new ArrayList<Choice>();
+        for (var instance : related.createManager(admin_.datasource()).restore()) {
+            result.add(new Choice(String.valueOf(related.identifierValue(instance)), nameOf(c, related, instance)));
+        }
+        result.sort((one, other) -> collator.compare(one.label(), other.label()));
+        return result;
+    }
+
+    // names an instance of any entity of this administration the way its
+    // own pages name it, or by its label and identifier when nothing names it
+    static <R> String nameOf(Context c, CrudEntity<R> entity, R instance) {
+        var property = namingProperty(c, entity, instance);
+        return null == property ? entity.getLabel() + " " + entity.identifierValue(instance) : shownText(c, entity, instance, property);
     }
 
     // a browser sends the lines of a textarea with CRLF, which would turn
@@ -418,7 +533,7 @@ public abstract class CrudElement<T> implements Element {
             state.put("crudSearch", new String[]{search});
         }
         var sort = c.parameter("crudSort");
-        if (sort != null && entity_.isSortable(sort)) {
+        if (sort != null && sortable(sort)) {
             state.put("crudSort", new String[]{sort});
             if ("desc".equals(c.parameter("crudDir"))) {
                 state.put("crudDir", new String[]{"desc"});

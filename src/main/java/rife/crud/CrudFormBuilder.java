@@ -48,6 +48,7 @@ class CrudFormBuilder {
     private final boolean adding_;
     private final Context submitted_;
     private Map<String, String> conflicts_ = Map.of();
+    private java.util.function.Function<String, List<CrudElement.Choice>> choices_ = property -> null;
 
     CrudFormBuilder(CrudEntity<?> entity, Template fields, boolean adding) {
         this(entity, fields, adding, null);
@@ -65,6 +66,12 @@ class CrudFormBuilder {
     // knowingly
     void conflicts(Map<String, String> conflicts) {
         conflicts_ = conflicts;
+    }
+
+    // offers the instances that a property refers to, by their names, for
+    // each property that this tells them for
+    void choices(java.util.function.Function<String, List<CrudElement.Choice>> choices) {
+        choices_ = choices;
     }
 
     String generateFields(Object instance) {
@@ -369,7 +376,11 @@ class CrudFormBuilder {
                 return bounded(subject, constraint, constraint.getRangeBegin(), constraint.getRangeEnd(), "at least", "at most");
             }
         }
-        // the query manager checks that a reference leads to a row
+        // the query manager checks that a reference leads to a row, which a
+        // select of the rows can only miss when nothing was chosen
+        if (constraint != null && constraint.hasManyToOne() && choices_.apply(property) != null) {
+            return subject + " has to be chosen.";
+        }
         if (constraint != null && constraint.hasManyToOne()) {
             return "There's no " + subject + " with that " + (type != null && Number.class.isAssignableFrom(wrap(type)) ? "number." : "value.");
         }
@@ -489,7 +500,10 @@ class CrudFormBuilder {
 
         fields_.blankValue("crud:fieldKind");
 
-        if (constraint != null && constraint.isInList()) {
+        var choices = choices_.apply(property);
+        if (choices != null) {
+            fields_.setValue("crud:control", referenceSelect(constraint, type, value, choices));
+        } else if (constraint != null && constraint.isInList()) {
             fields_.setValue("crud:control", select(property, constraint, type, value, constraint.getInList()));
         } else if (type != null && type.isEnum()) {
             // an enum property can only hold its own constants, so they're
@@ -568,6 +582,38 @@ class CrudFormBuilder {
             fields_.setValueEncoded("crud:optionValue", submitted);
             fields_.setValueEncoded("crud:optionLabel", label != null ? label : written);
             fields_.appendBlock("crud:options", submitted.equals(value) ? "option:selected" : "option");
+        }
+        return fields_.getBlock("select");
+    }
+
+    // picks the instance that a property refers to by its name, while what
+    // is submitted is its identifier
+    private String referenceSelect(ConstrainedProperty constraint, Class<?> type, String value, List<CrudElement.Choice> choices) {
+        fields_.blankValue("crud:options");
+        var offered = choices.stream().anyMatch(choice -> choice.value().equals(value));
+        // the number that a primitive holds before anything is chosen
+        var unchosen = null == value || value.isEmpty() || "0".equals(value);
+        // a number that can't be null always refers to an instance, so
+        // nothing is only offered to one that can hold it, and the other one
+        // is asked to choose instead of having the first instance chosen
+        // for it
+        if (!(constraint != null && constraint.isNotNull()) && (null == type || !type.isPrimitive())) {
+            fields_.appendBlock("crud:options", "option:empty");
+        } else if (!offered && unchosen) {
+            fields_.appendBlock("crud:options", "option:choose");
+        }
+        for (var choice : choices) {
+            fields_.setValueEncoded("crud:optionValue", choice.value());
+            fields_.setValueEncoded("crud:optionLabel", choice.label());
+            fields_.appendBlock("crud:options", choice.value().equals(value) ? "option:selected" : "option");
+        }
+        // a reference to a row that's gone, which a database without the
+        // foreign key allows, is kept as it is instead of being cleared by
+        // a save that changes something else
+        if (!offered && !unchosen) {
+            fields_.setValueEncoded("crud:optionValue", value);
+            fields_.setValueEncoded("crud:optionLabel", value);
+            fields_.appendBlock("crud:options", "option:selected");
         }
         return fields_.getBlock("select");
     }
