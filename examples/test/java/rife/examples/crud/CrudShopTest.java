@@ -264,8 +264,8 @@ class CrudShopTest {
 
         // shipping asks first
         page = admin_.press(row(page, "CS-1001"), "Ship");
-        assertEquals("Ship Order \"CS-1001\" · Corner Shop", page.title());
-        assertEquals("Ship Order \"CS-1001\"", page.selectFirst("h1").text());
+        assertEquals("Ship: Order \"CS-1001\" · Corner Shop", page.title());
+        assertEquals("Ship: Order \"CS-1001\"", page.selectFirst("h1").text());
         assertEquals("CS-1001", page.selectFirst("dd.crud-col-reference").text());
         assertEquals("paid", shop_.orders.restore(1).getStatus());
         // changing your mind leads back without anything having happened

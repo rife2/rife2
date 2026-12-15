@@ -133,8 +133,8 @@ public class TestCrudInterface {
         assertTrue(delete.contains("<title>Delete Article &quot;Named&quot; &middot; Test Administration</title>"), delete);
         assertTrue(delete.contains("<h1>Delete Article &quot;Named&quot;</h1>"), delete);
         var archive = get("/admin/crudArticle/action/archive/" + id);
-        assertTrue(archive.contains("<title>Archive Article &quot;Named&quot; &middot; Test Administration</title>"), archive);
-        assertTrue(archive.contains("<h1>Archive Article &quot;Named&quot;</h1>"), archive);
+        assertTrue(archive.contains("<title>Archive: Article &quot;Named&quot; &middot; Test Administration</title>"), archive);
+        assertTrue(archive.contains("<h1>Archive: Article &quot;Named&quot;</h1>"), archive);
         // while the header keeps the name of the administration
         assertTrue(get("/admin/crudArticle").contains(">Test Administration</a>"));
     }
@@ -622,6 +622,24 @@ public class TestCrudInterface {
         assertFalse(delete.contains("crud-secondary"), delete);
 
         assertThrows(UnlistedColumnException.class, () -> new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e.secondaryColumns("body")));
+    }
+
+    @Test
+    void testAnActionCanTitleItsPage() {
+        var id = addArticle("Breath <b>", "draft", false, 0);
+        var conversation = admin(e -> e
+            .action("hide", "Hide it", (c, article) -> null, a -> a.confirm().title((c, article) -> "Hide " + article.getTitle()))
+            .action("keep", "Keep", (c, article) -> null, a -> a.confirm().title((c, article) -> null))
+            .action("blank", "Blank", (c, article) -> null, a -> a.confirm().title((c, article) -> " ")));
+
+        var hide = conversation.doRequest("/admin/crudArticle/action/hide/" + id).getText();
+        assertTrue(hide.contains("<title>Hide Breath &lt;b&gt; &middot; Administration</title>"), hide);
+        assertTrue(hide.contains("<h1>Hide Breath &lt;b&gt;</h1>"), hide);
+        // without a title of its own, the page keeps the administration's heading
+        var keep = conversation.doRequest("/admin/crudArticle/action/keep/" + id).getText();
+        assertTrue(keep.contains("<h1>Keep: CrudArticle &quot;Breath &lt;b&gt;&quot;</h1>"), keep);
+        var blank = conversation.doRequest("/admin/crudArticle/action/blank/" + id).getText();
+        assertTrue(blank.contains("<h1>Blank: CrudArticle &quot;Breath &lt;b&gt;&quot;</h1>"), blank);
     }
 
     @Test

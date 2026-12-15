@@ -179,7 +179,7 @@ class CrudMeetupsTest {
         assertTrue(site_.attendees.restore(1).isCheckedIn());
 
         page = admin_.press(row(admin_.open("/meetups/attendees"), "Noor El-Haddad"), "Undo check-in");
-        assertEquals("Undo check-in Attendee \"Noor El-Haddad\" · Meetups", page.title());
+        assertEquals("Undo check-in: Attendee \"Noor El-Haddad\" · Meetups", page.title());
         assertEquals("Yes", page.selectFirst("dd.crud-col-checkedIn").text());
         assertTrue(site_.attendees.restore(1).isCheckedIn());
         page = admin_.submit(page, "form.crud-form");

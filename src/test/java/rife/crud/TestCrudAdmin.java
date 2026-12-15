@@ -1777,7 +1777,7 @@ public class TestCrudAdmin {
         var id = addArticle("Draft article", "draft", 0);
 
         var confirm = conversation_.doRequest("/admin/crudArticle/action/archive/" + id).getText();
-        assertTrue(confirm.contains("Archive Article"));
+        assertTrue(confirm.contains("Archive: Article"), confirm);
         assertEquals("draft", articles_.restore(id).getStatus());
 
         post("/admin/crudArticle/action/archive/" + id);
@@ -1951,7 +1951,7 @@ public class TestCrudAdmin {
         // action can't perform it
         var text = conversation_.doRequest("/admin/crudArticle/action/publish/" + id).getText();
         assertEquals("draft", articles_.restore(id).getStatus());
-        assertTrue(text.contains("Publish Article"));
+        assertTrue(text.contains("Publish: Article"), text);
 
         conversation_.doRequest("/admin/crudArticle/action/publish/" + id, new MockRequest()
             .method(RequestMethod.POST));

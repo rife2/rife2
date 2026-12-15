@@ -185,7 +185,7 @@ class CrudHelpdeskTest {
         assertEquals("good", flashKind(page));
 
         page = admin_.press(row(page, "HD-0101"), "Close");
-        assertEquals("Close Ticket \"HD-0101\"", page.selectFirst("h1").text());
+        assertEquals("Close: Ticket \"HD-0101\"", page.selectFirst("h1").text());
         assertEquals("waiting", helpdesk_.tickets.restore(1).getStatus());
         page = admin_.submit(page, "form.crud-form");
         assertEquals("Ticket HD-0101 is closed.", flash(page));

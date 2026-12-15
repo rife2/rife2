@@ -163,7 +163,7 @@ class CrudNewsroomTest {
 
         // publishing asks first, and remembers the page that it came from
         page = erin.press(row(page, "Harbour swim draws a record crowd"), "Publish");
-        assertEquals("Publish Article \"Harbour swim draws a record crowd\" · The Harbour Gazette", page.title());
+        assertEquals("Publish: Article \"Harbour swim draws a record crowd\" · The Harbour Gazette", page.title());
         assertEquals("review", newsroom_.stories.restore(6).getStatus());
         assertEquals("review", page.selectFirst("dd.crud-col-status").text());
         page = erin.submit(page, "form.crud-form");

@@ -24,6 +24,7 @@ public class CrudAction<T> {
     private final CrudActionHandler<T> handler_;
     private CrudCondition<T> visibleWhen_;
     private boolean confirm_;
+    private CrudActionTitle<T> title_;
     private boolean registered_ = false;
 
     /**
@@ -99,6 +100,35 @@ public class CrudAction<T> {
 
         confirm_ = true;
         return this;
+    }
+
+    /**
+     * Sets the heading of this action's page, which is also the title of
+     * the browser tab.
+     * <p>Without it, the page is headed with the action's label followed by
+     * the entity's label and the instance's name, like
+     * {@code Archive: Article "Spring"}. A heading of the action's own can
+     * say what it acts on, like {@code Hide Breath}:
+     * <pre>a -&gt; a.confirm().title((c, report) -&gt; "Hide " + report.getItemName())</pre>
+     * <p>The heading is encoded when it's shown, and a {@code null} or blank
+     * heading keeps the one that the administration gives the page.
+     *
+     * @param title the heading of this action's page; or
+     *              <p>{@code null} to use the heading that the administration
+     *              gives it
+     * @return this action instance
+     * @see CrudActionTitle
+     * @since 1.11.0
+     */
+    public CrudAction<T> title(CrudActionTitle<T> title) {
+        verifyChangeable();
+
+        title_ = title;
+        return this;
+    }
+
+    CrudActionTitle<T> getTitle() {
+        return title_;
     }
 
     // remembers that this action has been registered with an entity, after

@@ -161,7 +161,13 @@ public class CrudPerform<T> extends CrudElement<T> {
         var t = page(c);
         t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
         t.setValueEncoded("crud:actionLabel", action_.getLabel());
-        var title = action_.getLabel() + " " + named(c, instance);
+        String title = null;
+        if (action_.getTitle() != null) {
+            title = action_.getTitle().title(c, instance);
+        }
+        if (null == title || title.isBlank()) {
+            title = action_.getLabel() + ": " + named(c, instance);
+        }
         t.setValueEncoded(FORM_TITLE_VALUE, title);
         pageTitle(t, title);
         var state = browseState(c);
