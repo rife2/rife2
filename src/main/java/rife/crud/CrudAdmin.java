@@ -171,6 +171,7 @@ public class CrudAdmin extends Router {
     private Route styleRoute_ = null;
     private final List<java.util.function.Function<Context, String>> head_ = new ArrayList<>();
     private final List<java.util.function.Function<Context, String>> dashboard_ = new ArrayList<>();
+    private final List<java.util.function.Function<Context, String>> dashboardAfter_ = new ArrayList<>();
     private boolean setup_ = false;
 
     /**
@@ -741,6 +742,7 @@ public class CrudAdmin extends Router {
      * @param content the function that writes the content for a request,
      *                which can return {@code null} to add nothing
      * @return this administration instance
+     * @see #dashboardAfter(java.util.function.Function)
      * @see CrudEntityOptions#summary(java.util.function.Function)
      * @since 1.11.0
      */
@@ -753,9 +755,39 @@ public class CrudAdmin extends Router {
         return this;
     }
 
+    /**
+     * Adds content to the overview, below the number of instances of each
+     * entity, so that the numbers are seen first.
+     * <p>It's written in the same way as the content of
+     * {@link #dashboard(java.util.function.Function) dashboard}, for each
+     * request and into the page as it stands.
+     *
+     * @param content the function that writes the content for a request,
+     *                which can return {@code null} to add nothing
+     * @return this administration instance
+     * @see #dashboard(java.util.function.Function)
+     * @since 1.11.0
+     */
+    public CrudAdmin dashboardAfter(java.util.function.Function<Context, String> content) {
+        if (null == content) throw new IllegalArgumentException("content can't be null.");
+
+        verifyChangeable();
+
+        dashboardAfter_.add(content);
+        return this;
+    }
+
     String dashboard(Context c) {
+        return write(dashboard_, c);
+    }
+
+    String dashboardAfter(Context c) {
+        return write(dashboardAfter_, c);
+    }
+
+    private static String write(List<java.util.function.Function<Context, String>> contents, Context c) {
         var dashboard = new StringBuilder();
-        for (var content : dashboard_) {
+        for (var content : contents) {
             var written = content.apply(c);
             if (written != null) {
                 dashboard.append(written);

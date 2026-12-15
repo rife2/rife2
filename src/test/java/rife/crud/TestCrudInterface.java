@@ -149,6 +149,7 @@ public class TestCrudInterface {
         assertTrue(browse.contains("<li><a href=\"http://localhost/admin/subscribers\">Subscribers</a></li>"), browse);
         // the links that lead out of the administration stay in the header
         assertTrue(browse.contains("<nav class=\"crud-links\" aria-label=\"Links\"><a href=\"/\">Website</a></nav>"), browse);
+        assertEquals(1, browse.split(">Website</a>", -1).length - 1, browse);
         assertTrue(get("/admin/").contains("<li><a class=\"crud-current\" aria-current=\"page\" href=\"http://localhost/admin/\">Overview</a></li>"));
         assertFalse(browse.contains("class=\"\""), browse);
         // and the content can be reached without going through it
@@ -819,6 +820,8 @@ public class TestCrudInterface {
                 group("/admin", new CrudAdmin(datasource_)
                     .dashboard(c -> "<p class=\"waiting\">2 wait for a review.</p>")
                     .dashboard(c -> null)
+                    .dashboardAfter(c -> "<p class=\"newest\">Newest first</p>")
+                    .dashboardAfter(c -> null)
                     .entity(CrudArticle.class, e -> e.summary(c -> "1 <draft>"))
                     .entity(CrudSubscriber.class));
             }
@@ -827,6 +830,8 @@ public class TestCrudInterface {
         assertTrue(overview.contains("<h1>Overview</h1>\n<p class=\"waiting\">2 wait for a review.</p>"), overview);
         assertTrue(overview.contains("<span class=\"crud-card-count\">1</span><span class=\"crud-card-summary\">1 &lt;draft&gt;</span></a>"), overview);
         assertEquals(1, overview.split("crud-card-summary", -1).length - 1, overview);
+        assertTrue(overview.indexOf("<p class=\"newest\">Newest first</p>") > overview.indexOf("</ul>", overview.indexOf("crud-cards")), overview);
+        assertEquals(1, overview.split("Newest first", -1).length - 1, overview);
     }
 
     @Test

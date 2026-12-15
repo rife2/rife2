@@ -86,6 +86,11 @@
 }
 @media (max-width: 48rem) {
   .crud-layout { display: block; }
+  /* the links get a row of their own, which scrolls rather than wraps */
+  .crud-links {
+    flex-basis: 100%; flex-wrap: nowrap; margin-inline-start: 0;
+    overflow-x: auto; white-space: nowrap; scrollbar-width: thin;
+  }
   .crud-menu, .crud-menu[popover] { position: static; max-height: none; border-inline-end: 0; border-block-end: 1px solid var(--crud-border); }
   @supports selector(:popover-open) {
     .crud-menu-toggle { display: inline-block; }
