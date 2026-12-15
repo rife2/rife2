@@ -87,7 +87,7 @@ public class org_apache_derby_jdbc_EmbeddedDriver extends generic {
             }
         } catch (DatabaseException e) {
             if (null != e.getCause()) {
-                String message = e.getCause().getMessage().toUpperCase();
+                String message = String.valueOf(e.getCause().getMessage()).toUpperCase();
                 if (message.contains("AUTHROLE_NAME_UQ")) {
                     throw new DuplicateRoleException(role, e);
                 }
@@ -106,7 +106,7 @@ public class org_apache_derby_jdbc_EmbeddedDriver extends generic {
         } catch (CredentialsManagerException e) {
             if (null != e.getCause() &&
                 null != e.getCause().getCause()) {
-                String message = e.getCause().getCause().getMessage().toUpperCase();
+                String message = String.valueOf(e.getCause().getCause().getMessage()).toUpperCase();
                 if (message.contains("AUTHUSER_LOGIN_UQ")) {
                     throw new DuplicateLoginException(login, e);
                 }

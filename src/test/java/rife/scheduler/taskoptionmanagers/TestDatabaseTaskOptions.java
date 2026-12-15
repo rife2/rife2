@@ -8,6 +8,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import rife.database.Datasource;
 import rife.database.TestDatasources;
+import rife.database.WatchedDataSource;
 import rife.scheduler.*;
 import rife.scheduler.exceptions.SchedulerException;
 import rife.scheduler.exceptions.SchedulerManagerException;
@@ -194,6 +195,34 @@ public class TestDatabaseTaskOptions {
             fail(ExceptionUtils.getExceptionStackTrace(e));
         } finally {
             tearDown(datasource);
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAnInterruptWhileWaitingForTheDatabaseIsReportedAsAnError(Datasource datasource)
+    throws Exception {
+        var single = new WatchedDataSource(datasource, "none").datasource(datasource.getDriver());
+        setup(single);
+        try {
+            var scheduler = DatabaseSchedulingFactory.instance(single).createScheduler();
+            var task = new Task();
+            task.setType(TestTasktypes.UPLOAD_GROUPS);
+            task.setPlanned(System.currentTimeMillis());
+            var task_id = scheduler.getTaskManager().addTask(task);
+            var taskoption = new TaskOption();
+            taskoption.setTaskId(task_id);
+            taskoption.setName("name");
+            taskoption.setValue("value");
+            var taskoption_manager = scheduler.getTaskOptionManager();
+            WatchedDataSource.interruptedWhileTheOnlyConnectionIsHeld(single, () ->
+                assertThrows(TaskOptionManagerException.class, () -> taskoption_manager.addTaskOption(taskoption)));
+            assertTrue(taskoption_manager.addTaskOption(taskoption));
+            WatchedDataSource.interruptedWhileTheOnlyConnectionIsHeld(single, () ->
+                assertThrows(TaskOptionManagerException.class, () -> taskoption_manager.updateTaskOption(taskoption)));
+        } finally {
+            tearDown(single);
+            single.cleanup();
         }
     }
 

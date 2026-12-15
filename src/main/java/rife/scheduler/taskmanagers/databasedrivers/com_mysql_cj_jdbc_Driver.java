@@ -92,6 +92,10 @@ public class com_mysql_cj_jdbc_Driver extends generic {
             if (e.getCause() instanceof TaskManagerException) {
                 throw (TaskManagerException) e.getCause();
             }
+            if (e instanceof DatabaseException database_exception) {
+                throw new AddTaskErrorException(task, database_exception);
+            }
+            throw e;
         }
 
         assert result >= 0;

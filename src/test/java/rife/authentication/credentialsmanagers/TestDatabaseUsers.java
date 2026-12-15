@@ -15,6 +15,8 @@ import rife.authentication.credentialsmanagers.exceptions.UnknownRoleErrorExcept
 import rife.authentication.exceptions.CredentialsManagerException;
 import rife.database.Datasource;
 import rife.database.TestDatasources;
+import rife.database.WatchedDataSource;
+import rife.database.exceptions.ConnectionWaitTimeoutException;
 import rife.tools.ExceptionUtils;
 import rife.tools.StringEncryptor;
 
@@ -28,6 +30,49 @@ public class TestDatabaseUsers {
     void testInstantiation(Datasource datasource) {
         var manager = DatabaseUsersFactory.instance(datasource);
         assertNotNull(manager);
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testTheRolesOfAUserAreStoredOnAConnectionThatIsntLentMeanwhile(Datasource datasource) {
+        var watched = new WatchedDataSource(datasource, "executeQuery");
+        var single = watched.datasource(datasource.getDriver());
+        var users = DatabaseUsersFactory.instance(single);
+        users.install();
+        try {
+            users.addRole("role1");
+
+            watched.arm();
+            users.addUser("login1", new RoleUserAttributes("thepassword", new String[]{"role1"}));
+            assertTrue(watched.isChecked());
+            assertInstanceOf(ConnectionWaitTimeoutException.class, watched.getOtherQuery());
+
+            watched.arm();
+            assertTrue(users.updateUser("login1", new RoleUserAttributes("thepassword2", new String[]{"role1"})));
+            assertTrue(watched.isChecked());
+            assertInstanceOf(ConnectionWaitTimeoutException.class, watched.getOtherQuery());
+        } finally {
+            users.remove();
+            single.cleanup();
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAnInterruptWhileWaitingForTheDatabaseIsReportedAsAnError(Datasource datasource) {
+        var single = new WatchedDataSource(datasource, "none").datasource(datasource.getDriver());
+        var users = DatabaseUsersFactory.instance(single);
+        users.install();
+        try {
+            users.addRole("role1");
+            WatchedDataSource.interruptedWhileTheOnlyConnectionIsHeld(single, () ->
+                assertThrows(CredentialsManagerException.class, () -> users.addRole("role2")));
+            WatchedDataSource.interruptedWhileTheOnlyConnectionIsHeld(single, () ->
+                assertThrows(CredentialsManagerException.class, () -> users.addUser("login1", new RoleUserAttributes("thepassword", new String[]{"role1"}))));
+        } finally {
+            users.remove();
+            single.cleanup();
+        }
     }
 
     @ParameterizedTest

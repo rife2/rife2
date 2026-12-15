@@ -5,7 +5,10 @@
  */
 package rife.database;
 
+import rife.database.exceptions.ConnectionOpenErrorException;
+import rife.database.exceptions.ConnectionWaitTimeoutException;
 import rife.database.exceptions.DbQueryException;
+import rife.database.queries.ReadQueryString;
 import rife.scheduler.Executor;
 import rife.scheduler.Task;
 
@@ -44,45 +47,59 @@ public class DbKeepAlive extends Executor {
 
     @Override
     public boolean executeTask(Task task) {
-        try {
-            var query = task.getTaskOptionValue("query");
-            if (null == query) {
-                query = "select 1";
-            }
+        var query = task.getTaskOptionValue("query");
+        if (null == query) {
+            query = "select 1";
+        }
 
-            /*
-             * Now fetch all the connections that should be in the pool,
-             * and run a dummy statement on each of them to keep it from
-             * going idle.
-             *
-             * This relies on the fact that ConnectionPool returns
-             * DbConnection objects in a round-robin fashion. We can just
-             * fetch the next connection the appropriate number of times
-             * and be guaranteed to hit all of them.
-             *
-             * If there are transactions active on other threads, we will
-             * not be given those threads' DbConnection objects, so we
-             * might end up being handed the same connection twice. No
-             * harm in that, and any connection that has an active
-             * transaction isn't idle anyway so doesn't need to be probed.
-             */
-            for (int i = 0; i < datasource_.getPoolSize(); i++) {
-                try (var conn = datasource_.getConnection()) {
-                    if (null == conn) {
-                        throw new DbQueryException("Can't get Datasource connection");
-                    }
-
-                    try (var stmt = conn.getPreparedStatement(query)) {
-                        if (null == stmt) {
-                            throw new DbQueryException("Can't prepare dummy statement");
-                        }
-                        stmt.executeQuery();
-                    }
+        /*
+         * Runs a dummy statement on each connection that's open in the pool,
+         * to keep it from going idle.
+         *
+         * This relies on the fact that ConnectionPool hands out the free
+         * connection that was used longest ago, so fetching one as many
+         * times as the pool is large reaches all of them.
+         *
+         * A connection that another thread is using isn't idle and doesn't
+         * need to be probed, so when they're all in use the probing ends. It
+         * also ends when the database refuses a new connection, since the
+         * other probes would only try again.
+         * A connection that turns out dead is cleaned up and the probing
+         * goes on with the others, the first error is reported afterwards.
+         *
+         * The probe goes through a DbQueryManager, so that the
+         * connection is kept from the other threads while it runs.
+         */
+        var manager = new DbQueryManager(datasource_);
+        var probe = new ReadQueryString(query);
+        Exception first_error = null;
+        for (int i = 0; i < datasource_.getPoolSize(); i++) {
+            try {
+                manager.executeHasResultRows(probe);
+            } catch (Exception e) {
+                if (isCause(e, ConnectionWaitTimeoutException.class)) {
+                    break;
+                }
+                if (null == first_error) {
+                    first_error = e;
+                }
+                if (isCause(e, ConnectionOpenErrorException.class)) {
+                    break;
                 }
             }
-        } catch (Exception e) {
-            throw new DbQueryException("Can't probe Database connection", e);
+        }
+        if (first_error != null) {
+            throw new DbQueryException("Can't probe Database connection", first_error);
         }
         return true;
+    }
+
+    private static boolean isCause(Throwable e, Class<? extends Throwable> type) {
+        for (var cause = e; cause != null; cause = cause.getCause()) {
+            if (type.isInstance(cause)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

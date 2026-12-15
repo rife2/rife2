@@ -8,6 +8,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import rife.database.Datasource;
 import rife.database.TestDatasources;
+import rife.database.WatchedDataSource;
+import rife.database.exceptions.ConnectionWaitTimeoutException;
 import rife.database.exceptions.DatabaseException;
 import rife.database.querymanagers.generic.GenericQueryManagerFactory;
 import rifetestmodels.CrudArticle;
@@ -238,6 +240,23 @@ public class TestCrudAdminDatabases {
         article.setAuthor("Geert");
         article.setStatus("draft");
         return article;
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testTheTablesAreReadOnAConnectionThatIsntLentMeanwhile(Datasource datasource) {
+        var watched = new WatchedDataSource(datasource, "getTables");
+        var single = watched.datasource(datasource.getDriver());
+        var admin = new CrudAdmin(single).entity(CrudArticle.class);
+        watched.arm();
+        admin.install();
+        try {
+            assertTrue(watched.isChecked());
+            assertInstanceOf(ConnectionWaitTimeoutException.class, watched.getOtherQuery());
+        } finally {
+            admin.remove();
+            single.cleanup();
+        }
     }
 
     @ParameterizedTest

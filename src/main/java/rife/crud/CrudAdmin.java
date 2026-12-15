@@ -7,6 +7,9 @@ package rife.crud;
 import rife.crud.exceptions.*;
 import rife.database.querymanagers.generic.GenericQueryManagerFactory;
 import rife.database.Datasource;
+import rife.database.DbConnection;
+import rife.database.DbConnectionUser;
+import rife.database.DbQueryManager;
 import rife.database.exceptions.DatabaseException;
 import rife.database.querymanagers.generic.GenericQueryManager;
 import rife.engine.Context;
@@ -557,28 +560,31 @@ public class CrudAdmin extends Router {
     // that can't be read isn't mistaken for a table that isn't there
     private boolean hasStructure(GenericQueryManager<?> manager) {
         var table = manager.getTable();
-        var connection = datasource_.getConnection();
-        try {
-            var metadata = connection.getMetaData();
-            var jdbc = metadata.getConnection();
+        // the tables are read through the connection, which the other
+        // threads have to keep off until then
+        return new DbQueryManager(datasource_).reserveConnection(new DbConnectionUser<Boolean, Object>() {
+            public Boolean useConnection(DbConnection connection) {
+                try {
+                    var metadata = connection.getMetaData();
+                    var jdbc = metadata.getConnection();
 
-            // the tables of the schema are listed without a name pattern,
-            // since a pattern is both case-sensitive and treats underscores
-            // as wildcards, while the drivers don't agree on the case that
-            // they store an unquoted table name in
-            try (var tables = metadata.getTables(catalog(jdbc), schema(jdbc), null, new String[]{"TABLE"})) {
-                while (tables.next()) {
-                    if (table.equalsIgnoreCase(tables.getString("TABLE_NAME"))) {
-                        return true;
+                    // the tables of the schema are listed without a name pattern,
+                    // since a pattern is both case-sensitive and treats underscores
+                    // as wildcards, while the drivers don't agree on the case that
+                    // they store an unquoted table name in
+                    try (var tables = metadata.getTables(catalog(jdbc), schema(jdbc), null, new String[]{"TABLE"})) {
+                        while (tables.next()) {
+                            if (table.equalsIgnoreCase(tables.getString("TABLE_NAME"))) {
+                                return true;
+                            }
+                        }
                     }
+                    return false;
+                } catch (SQLException e) {
+                    throw new DatabaseException("Unable to determine whether the table '" + table + "' is present.", e);
                 }
             }
-            return false;
-        } catch (SQLException e) {
-            throw new DatabaseException("Unable to determine whether the table '" + table + "' is present.", e);
-        } finally {
-            connection.close();
-        }
+        });
     }
 
     // the catalog that the tables are looked up in, unrestricted when the

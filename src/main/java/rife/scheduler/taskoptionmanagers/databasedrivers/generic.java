@@ -91,7 +91,7 @@ public class generic extends DatabaseTaskOptions {
         } catch (TaskOptionManagerException e) {
             if (null != e.getCause() &&
                 null != e.getCause().getCause()) {
-                String message = e.getCause().getCause().getMessage().toUpperCase();
+                String message = String.valueOf(e.getCause().getCause().getMessage()).toUpperCase();
                 if (message.contains(createTableTaskOption_.getForeignKeys().get(0).getName())) {
                     throw new InexistentTaskIdException(taskOption.getTaskId(), e);
                 } else if (message.contains(createTableTaskOption_.getPrimaryKeys().get(0).getName())) {
@@ -117,7 +117,7 @@ public class generic extends DatabaseTaskOptions {
         } catch (TaskOptionManagerException e) {
             if (null != e.getCause() &&
                 null != e.getCause().getCause()) {
-                String message = e.getCause().getCause().getMessage().toUpperCase();
+                String message = String.valueOf(e.getCause().getCause().getMessage()).toUpperCase();
                 if (message.contains(createTableTaskOption_.getForeignKeys().get(0).getName())) {
                     throw new InexistentTaskIdException(taskOption.getTaskId(), e);
                 } else if (message.contains(createTableTaskOption_.getPrimaryKeys().get(0).getName())) {

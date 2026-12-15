@@ -10,6 +10,8 @@ import rife.authentication.credentialsmanagers.exceptions.*;
 import rife.authentication.exceptions.CredentialsManagerException;
 import rife.config.RifeConfig;
 import rife.database.Datasource;
+import rife.database.DbConnection;
+import rife.database.DbConnectionUser;
 import rife.database.DbPreparedStatement;
 import rife.database.DbPreparedStatementHandler;
 import rife.database.exceptions.DatabaseException;
@@ -105,7 +107,7 @@ public class com_mysql_cj_jdbc_Driver extends generic {
             }
         } catch (DatabaseException e) {
             if (null != e.getCause()) {
-                String message = e.getCause().getMessage().toUpperCase();
+                String message = String.valueOf(e.getCause().getMessage()).toUpperCase();
                 if (message.contains("DUPLICATE") &&
                     (message.contains("FOR KEY 'AUTHROLE.AUTHROLE_NAME_UQ'") /* MySQL */ ||
                      message.contains("FOR KEY 'AUTHROLE_NAME_UQ'"))) /* MariaDB */ {
@@ -119,83 +121,96 @@ public class com_mysql_cj_jdbc_Driver extends generic {
         return this;
     }
 
+    // addUser and updateUser run statements on the connection directly,
+    // which the other threads have to keep off until they're done
+    private <T> T reserved(java.util.function.Supplier<T> work) {
+        return reserveConnection(new DbConnectionUser<T, Object>() {
+            public T useConnection(DbConnection connection) {
+                return work.get();
+            }
+        });
+    }
+
     public DatabaseUsers addUser(final String login, final RoleUserAttributes attributes)
     throws CredentialsManagerException {
         checkNewUser(login, attributes);
 
         try {
-            // ensure that the password is encoded if an encoder has been set
-            String password = null;
-            if (null == passwordEncryptor_ ||
-                attributes.getPassword().startsWith(passwordEncryptor_.toString())) {
-                password = attributes.getPassword();
-            } else {
-                try {
-                    password = passwordEncryptor_.encrypt(attributes.getPassword());
-                } catch (NoSuchAlgorithmException e) {
-                    throw new AddUserErrorException(login, attributes, e);
-                }
-            }
-
-            HashMap<String, Integer> roleids = null;
-            // get the role ids
-            if (attributes.getRoles() != null) {
-                roleids = new HashMap<>();
-
-                try (DbPreparedStatement ps_get_roleid = getConnection().getPreparedStatement(getRoleId_)) {
-                    int roleid = -1;
-                    for (String role : attributes.getRoles()) {
-                        ps_get_roleid.setString(1, role);
-                        ps_get_roleid.executeQuery();
-                        if (ps_get_roleid.getResultSet().hasResultRows()) {
-                            roleid = ps_get_roleid.getResultSet().getFirstInt();
-                        }
-
-                        if (-1 == roleid) {
-                            throw new UnknownRoleErrorException(role, login, attributes);
-                        }
-
-                        roleids.put(role, roleid);
+            reserved(() -> {
+                // ensure that the password is encoded if an encoder has been set
+                String password = null;
+                if (null == passwordEncryptor_ ||
+                    attributes.getPassword().startsWith(passwordEncryptor_.toString())) {
+                    password = attributes.getPassword();
+                } else {
+                    try {
+                        password = passwordEncryptor_.encrypt(attributes.getPassword());
+                    } catch (NoSuchAlgorithmException e) {
+                        throw new AddUserErrorException(login, attributes, e);
                     }
                 }
-            }
 
-            synchronized (getFreeUserId_) {
-                final String adapted_password = password;
+                HashMap<String, Integer> roleids = null;
+                // get the role ids
+                if (attributes.getRoles() != null) {
+                    roleids = new HashMap<>();
 
-                // get a new user id if it has not been provided
-                if (attributes.getUserId() < 0) {
-                    attributes.setUserId(executeGetFirstLong(getFreeUserId_));
-                }
+                    try (DbPreparedStatement ps_get_roleid = getConnection().getPreparedStatement(getRoleId_)) {
+                        int roleid = -1;
+                        for (String role : attributes.getRoles()) {
+                            ps_get_roleid.setString(1, role);
+                            ps_get_roleid.executeQuery();
+                            if (ps_get_roleid.getResultSet().hasResultRows()) {
+                                roleid = ps_get_roleid.getResultSet().getFirstInt();
+                            }
 
-                if (0 == executeUpdate(addUserWithId_, new DbPreparedStatementHandler<>() {
-                    public void setParameters(DbPreparedStatement statement) {
-                        statement
-                            .setLong("userId", attributes.getUserId())
-                            .setString("login", login)
-                            .setString("passwd", adapted_password);
-                    }
-                })) {
-                    throw new AddUserErrorException(login, attributes);
-                }
-            }
+                            if (-1 == roleid) {
+                                throw new UnknownRoleErrorException(role, login, attributes);
+                            }
 
-            // ensure that the correct roles are assigned to the user
-            if (attributes.getRoles() != null) {
-                try (DbPreparedStatement ps_add_rolelink = getConnection().getPreparedStatement(addRoleLink_)) {
-                    for (String role : attributes.getRoles()) {
-                        ps_add_rolelink.setLong(1, attributes.getUserId());
-                        ps_add_rolelink.setInt(2, roleids.get(role));
-                        if (0 == ps_add_rolelink.executeUpdate()) {
-                            throw new AddUserErrorException(login, attributes);
+                            roleids.put(role, roleid);
                         }
-                        ps_add_rolelink.clearParameters();
                     }
                 }
-            }
+
+                synchronized (getFreeUserId_) {
+                    final String adapted_password = password;
+
+                    // get a new user id if it has not been provided
+                    if (attributes.getUserId() < 0) {
+                        attributes.setUserId(executeGetFirstLong(getFreeUserId_));
+                    }
+
+                    if (0 == executeUpdate(addUserWithId_, new DbPreparedStatementHandler<>() {
+                        public void setParameters(DbPreparedStatement statement) {
+                            statement
+                                .setLong("userId", attributes.getUserId())
+                                .setString("login", login)
+                                .setString("passwd", adapted_password);
+                        }
+                    })) {
+                        throw new AddUserErrorException(login, attributes);
+                    }
+                }
+
+                // ensure that the correct roles are assigned to the user
+                if (attributes.getRoles() != null) {
+                    try (DbPreparedStatement ps_add_rolelink = getConnection().getPreparedStatement(addRoleLink_)) {
+                        for (String role : attributes.getRoles()) {
+                            ps_add_rolelink.setLong(1, attributes.getUserId());
+                            ps_add_rolelink.setInt(2, roleids.get(role));
+                            if (0 == ps_add_rolelink.executeUpdate()) {
+                                throw new AddUserErrorException(login, attributes);
+                            }
+                            ps_add_rolelink.clearParameters();
+                        }
+                    }
+                }
+                return null;
+            });
         } catch (DatabaseException e) {
             if (null != e.getCause()) {
-                String message = e.getCause().getMessage().toUpperCase();
+                String message = String.valueOf(e.getCause().getMessage()).toUpperCase();
                 if (message.contains("DUPLICATE")) {
                     if (message.contains("FOR KEY 'AUTHUSER.PRIMARY'") /* MySQL */ ||
                         message.contains("FOR KEY 'PRIMARY'")) /* MariaDB */ {
@@ -223,84 +238,89 @@ public class com_mysql_cj_jdbc_Driver extends generic {
         }
 
         try {
-            HashMap<String, Integer> roleids = null;
-            // get the role ids
-            if (attributes.getRoles() != null) {
-                roleids = new HashMap<>();
+            if (!reserved(() -> {
+                HashMap<String, Integer> roleids = null;
+                // get the role ids
+                if (attributes.getRoles() != null) {
+                    roleids = new HashMap<>();
 
-                try (DbPreparedStatement ps_get_roleid = getConnection().getPreparedStatement(getRoleId_)) {
-                    int roleid = -1;
-                    for (String role : attributes.getRoles()) {
-                        ps_get_roleid.setString(1, role);
-                        ps_get_roleid.executeQuery();
-                        if (ps_get_roleid.getResultSet().hasResultRows()) {
-                            roleid = ps_get_roleid.getResultSet().getFirstInt();
+                    try (DbPreparedStatement ps_get_roleid = getConnection().getPreparedStatement(getRoleId_)) {
+                        int roleid = -1;
+                        for (String role : attributes.getRoles()) {
+                            ps_get_roleid.setString(1, role);
+                            ps_get_roleid.executeQuery();
+                            if (ps_get_roleid.getResultSet().hasResultRows()) {
+                                roleid = ps_get_roleid.getResultSet().getFirstInt();
+                            }
+
+                            if (-1 == roleid) {
+                                throw new UnknownRoleErrorException(role, login, attributes);
+                            }
+
+                            roleids.put(role, roleid);
                         }
-
-                        if (-1 == roleid) {
-                            throw new UnknownRoleErrorException(role, login, attributes);
-                        }
-
-                        roleids.put(role, roleid);
-                    }
-                }
-            }
-
-            // obtain the user id
-            final long userid = getUserId(login);
-            if (userid < 0) {
-                throw new UpdateUserErrorException(login, attributes);
-            }
-
-            // only handle the password if it has been provided
-            if (attributes.getPassword() != null) {
-                // ensure that the password is encoded if an encoder has been set
-                String password = null;
-                if (null == passwordEncryptor_ ||
-                    attributes.getPassword().startsWith(passwordEncryptor_.toString())) {
-                    password = attributes.getPassword();
-                } else {
-                    try {
-                        password = passwordEncryptor_.encrypt(attributes.getPassword());
-                    } catch (NoSuchAlgorithmException e) {
-                        throw new UpdateUserErrorException(login, attributes, e);
                     }
                 }
 
-                // update the user password
-                final String adapted_password = password;
-                if (0 == executeUpdate(updateUser_, new DbPreparedStatementHandler<>() {
+                // obtain the user id
+                final long userid = getUserId(login);
+                if (userid < 0) {
+                    throw new UpdateUserErrorException(login, attributes);
+                }
+
+                // only handle the password if it has been provided
+                if (attributes.getPassword() != null) {
+                    // ensure that the password is encoded if an encoder has been set
+                    String password = null;
+                    if (null == passwordEncryptor_ ||
+                        attributes.getPassword().startsWith(passwordEncryptor_.toString())) {
+                        password = attributes.getPassword();
+                    } else {
+                        try {
+                            password = passwordEncryptor_.encrypt(attributes.getPassword());
+                        } catch (NoSuchAlgorithmException e) {
+                            throw new UpdateUserErrorException(login, attributes, e);
+                        }
+                    }
+
+                    // update the user password
+                    final String adapted_password = password;
+                    if (0 == executeUpdate(updateUser_, new DbPreparedStatementHandler<>() {
+                        public void setParameters(DbPreparedStatement statement) {
+                            statement
+                                .setString("passwd", adapted_password)
+                                .setString("login", login);
+                        }
+                    })) {
+                        return false;
+                    }
+                }
+
+                // remove the previous roles
+                executeUpdate(removeRoleLinksByUserId_, new DbPreparedStatementHandler<>() {
                     public void setParameters(DbPreparedStatement statement) {
                         statement
-                            .setString("passwd", adapted_password)
-                            .setString("login", login);
+                            .setLong("userId", userid);
                     }
-                })) {
-                    return false;
-                }
-            }
+                });
 
-            // remove the previous roles
-            executeUpdate(removeRoleLinksByUserId_, new DbPreparedStatementHandler<>() {
-                public void setParameters(DbPreparedStatement statement) {
-                    statement
-                        .setLong("userId", userid);
-                }
-            });
-
-            // assign the correct roles to the user
-            if (attributes.getRoles() != null) {
-                // add the provided roles
-                try (DbPreparedStatement ps_add_rolelink = getConnection().getPreparedStatement(addRoleLink_)) {
-                    for (String role : attributes.getRoles()) {
-                        ps_add_rolelink.setLong(1, userid);
-                        ps_add_rolelink.setInt(2, roleids.get(role));
-                        if (0 == ps_add_rolelink.executeUpdate()) {
-                            throw new AddUserErrorException(login, attributes);
+                // assign the correct roles to the user
+                if (attributes.getRoles() != null) {
+                    // add the provided roles
+                    try (DbPreparedStatement ps_add_rolelink = getConnection().getPreparedStatement(addRoleLink_)) {
+                        for (String role : attributes.getRoles()) {
+                            ps_add_rolelink.setLong(1, userid);
+                            ps_add_rolelink.setInt(2, roleids.get(role));
+                            if (0 == ps_add_rolelink.executeUpdate()) {
+                                throw new AddUserErrorException(login, attributes);
+                            }
+                            ps_add_rolelink.clearParameters();
                         }
-                        ps_add_rolelink.clearParameters();
                     }
                 }
+                return true;
+            })) {
+                return false;
             }
         } catch (DatabaseException e) {
             throw new UpdateUserErrorException(login, attributes, e);

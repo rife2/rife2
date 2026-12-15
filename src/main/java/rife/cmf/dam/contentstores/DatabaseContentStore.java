@@ -18,6 +18,8 @@ import rife.database.queries.Select;
 import rife.engine.Context;
 import rife.tools.ExceptionUtils;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -121,20 +123,29 @@ public abstract class DatabaseContentStore extends DbQueryManager implements Con
 
         assert retrieveContent != null;
 
+        // the content is read before it's written, so that its connection
+        // goes back to the pool without waiting for the client to take it
+        var size = new int[1];
+        var content = new ByteArrayOutputStream();
         try {
             if (!executeFetchFirst(retrieveContent, resultSet -> {
-                // set the content length header
-                context.setContentLength(resultSet.getInt("contentSize"));
-
-                // output the content
-                OutputStream os = context.outputStream();
-                outputContentColumn(resultSet, os);
+                size[0] = resultSet.getInt("contentSize");
+                outputContentColumn(resultSet, content);
             }, s -> s.setInt("contentId", id))) {
                 context.defer();
+                return;
             }
         } catch (DatabaseException e) {
             Logger.getLogger("rife.cmf").severe(ExceptionUtils.getExceptionStackTrace(e));
             context.setStatus(Context.SC_INTERNAL_SERVER_ERROR);
+            return;
+        }
+
+        context.setContentLength(size[0]);
+        try {
+            content.writeTo(context.outputStream());
+        } catch (IOException e) {
+            // the client has probably disconnected
         }
     }
 

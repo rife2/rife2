@@ -23,7 +23,7 @@ public class org_hsqldb_jdbcDriver extends generic {
         } catch (CredentialsManagerException e) {
             if (null != e.getCause() &&
                 null != e.getCause().getCause()) {
-                String message = e.getCause().getCause().getMessage().toUpperCase();
+                String message = String.valueOf(e.getCause().getCause().getMessage()).toUpperCase();
                 if (message.contains(createTableUser_.getUniqueConstraints().get(0).getName())) {
                     throw new DuplicateLoginException(login, e);
                 }

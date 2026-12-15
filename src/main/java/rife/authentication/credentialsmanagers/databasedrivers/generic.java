@@ -278,7 +278,7 @@ public class generic extends DatabaseUsers {
         } catch (CredentialsManagerException e) {
             if (null != e.getCause() &&
                 null != e.getCause().getCause()) {
-                String message = e.getCause().getCause().getMessage().toUpperCase();
+                String message = String.valueOf(e.getCause().getCause().getMessage()).toUpperCase();
                 if (message.contains(createTableRole_.getUniqueConstraints().get(0).getName())) {
                     throw new DuplicateRoleException(role, e);
                 }
@@ -312,7 +312,7 @@ public class generic extends DatabaseUsers {
         } catch (CredentialsManagerException e) {
             if (null != e.getCause() &&
                 null != e.getCause().getCause()) {
-                String message = e.getCause().getCause().getMessage().toUpperCase();
+                String message = String.valueOf(e.getCause().getCause().getMessage()).toUpperCase();
                 if (message.contains(createTableUser_.getPrimaryKeys().get(0).getName())) {
                     throw new DuplicateUserIdException(attributes.getUserId(), e);
                 }

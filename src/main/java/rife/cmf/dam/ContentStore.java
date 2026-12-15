@@ -122,6 +122,10 @@ public interface ContentStore {
      * to their volatile nature (certain streams for instance). Therefore, one
      * has to be careful when trying to move the data that is provided to the
      * content user outside this method. The behaviour is undefined.
+     * <p>For raw content on Derby and PostgreSQL, the content user runs
+     * inside a transaction, so the queries it runs are rolled back when it
+     * throws an exception, and a rollback of a transaction of its own ends
+     * the use of the content with an exception.
      *
      * @param id   the id of the content whose data will be used
      * @param user the content user instance that will be called to use
@@ -138,6 +142,10 @@ public interface ContentStore {
      * to their volatile nature (certain streams for instance). Therefore, one
      * has to be careful when trying to move the data that is provided to the
      * content user outside this method. The behaviour is undefined.
+     * <p>For raw content on Derby and PostgreSQL, the content user runs
+     * inside a transaction, so the queries it runs are rolled back when it
+     * throws an exception, and a rollback of a transaction of its own ends
+     * the use of the content with an exception.
      *
      * @param id   the id of the content whose data will be used
      * @param user the content user instance that will be called to use

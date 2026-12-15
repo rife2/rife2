@@ -5,6 +5,7 @@
 package rife.scheduler;
 
 import rife.config.RifeConfig;
+import rife.database.exceptions.DatabaseException;
 import rife.scheduler.exceptions.*;
 import rife.scheduler.schedulermanagers.DatabaseScheduling;
 import rife.scheduler.schedulermanagers.MemoryScheduling;
@@ -20,6 +21,11 @@ import java.util.logging.Logger;
  * You would typically not create an instance of {@code Scheduler} yourself, but
  * instead obtain the one that is provided by {@link MemoryScheduling}
  * or {@link DatabaseScheduling}
+ * <p>
+ * When the database is unavailable or busy at a check, the scheduler logs a
+ * warning, skips that check and tries again at the next one. A task that
+ * ended during that time is concluded or rescheduled at the first step after
+ * the database works again, while the scheduler runs. Any other error stops the scheduler.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @since 1.0
@@ -34,6 +40,10 @@ public class Scheduler implements Runnable {
     private TaskOptionManager taskOptionManager_ = null;
     private int sleepTime_ = DEFAULT_SLEEP_TIME;
     private final HashMap<Object, Executor> executors_;
+    private final Deque<Runnable> pendingCompletions_ = new java.util.concurrent.ConcurrentLinkedDeque<>();
+    // a stopped thread can still be finishing a step that waits for the
+    // database, the thread of a restart only steps after it
+    private final java.util.concurrent.locks.ReentrantLock stepLock_ = new java.util.concurrent.locks.ReentrantLock();
 
     /**
      * Creates a new scheduler instance for the provided task manager and task option manager.
@@ -212,6 +222,8 @@ public class Scheduler implements Runnable {
 
     /**
      * Starts this scheduler.
+     * <p>After {@link #stop()}, a step that is still waiting for the database
+     * finishes first, the started scheduler only checks for tasks after it.
      *
      * @since 1.0
      */
@@ -272,6 +284,7 @@ public class Scheduler implements Runnable {
     }
 
     public void run() {
+        var failing = false;
         try {
             while (true) {
                 try {
@@ -279,7 +292,32 @@ public class Scheduler implements Runnable {
                         break;
                     }
 
-                    scheduleStep();
+                    try {
+                        stepLock_.lockInterruptibly();
+                        try {
+                            scheduleStep();
+                        } finally {
+                            stepLock_.unlock();
+                        }
+                        failing = false;
+                    } catch (RuntimeException e) {
+                        // stop() can interrupt a step that waits for the database
+                        if (isStopped()) {
+                            break;
+                        }
+                        // the database can be unavailable or busy for a
+                        // while, the next step tries again
+                        if (!isDatabaseError(e)) {
+                            throw e;
+                        }
+                        // the details once, while the error lasts
+                        if (failing) {
+                            Logger.getLogger("rife.scheduler").warning("The scheduler skipped another step after a database error: " + rootCause(e).getMessage());
+                        } else {
+                            Logger.getLogger("rife.scheduler").warning("The scheduler skipped a step after a database error:\n" + ExceptionUtils.getExceptionStackTrace(e));
+                        }
+                        failing = true;
+                    }
                     // Ensure that the wakeup is always on an even multiplier of the
                     // sleep time, this to ensure that no drift occurs.
                     var now = RifeConfig.tools().getCalendarInstance().getTimeInMillis();
@@ -314,13 +352,59 @@ public class Scheduler implements Runnable {
         }
     }
 
+    static boolean isDatabaseError(Throwable e) {
+        for (var cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof DatabaseException ||
+                cause instanceof java.sql.SQLException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Throwable rootCause(Throwable e) {
+        var cause = e;
+        while (cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        return cause;
+    }
+
+    void completeAtNextStep(Runnable completion) {
+        pendingCompletions_.add(completion);
+    }
+
     private void scheduleStep()
     throws SchedulerExecutionException {
         assert taskManager_ != null;
 
         try {
+            // before any task is started, so a task that ended can't be
+            // started again until it's been concluded
+            while (!isStopped()) {
+                var completion = pendingCompletions_.pollFirst();
+                if (null == completion) {
+                    break;
+                }
+                try {
+                    completion.run();
+                } catch (RuntimeException e) {
+                    // only the database can be expected to work again
+                    if (isDatabaseError(e)) {
+                        pendingCompletions_.addFirst(completion);
+                    }
+                    throw e;
+                }
+            }
+            if (isStopped()) {
+                return;
+            }
+
             Executor executor = null;
             for (var task : taskManager_.getTasksToProcess()) {
+                if (isStopped()) {
+                    return;
+                }
                 if (task.getPlanned() == 0 && task.getFrequency() != null) {
                     // if no explicit planned date was set and a task frequency was set,
                     // only process the task the first time the frequency determines that it should

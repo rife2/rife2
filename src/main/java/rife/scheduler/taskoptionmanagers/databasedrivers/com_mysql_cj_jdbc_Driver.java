@@ -66,7 +66,7 @@ public class com_mysql_cj_jdbc_Driver extends generic {
         } catch (TaskOptionManagerException e) {
             if (null != e.getCause() &&
                 null != e.getCause().getCause()) {
-                if (e.getCause().getCause().getMessage().toLowerCase().contains("duplicate")) {
+                if (String.valueOf(e.getCause().getCause().getMessage()).toLowerCase().contains("duplicate")) {
                     throw new DuplicateTaskOptionException(taskOption.getTaskId(), taskOption.getName(), e);
                 }
             }
@@ -105,7 +105,7 @@ public class com_mysql_cj_jdbc_Driver extends generic {
         } catch (TaskOptionManagerException e) {
             if (null != e.getCause() &&
                 null != e.getCause().getCause()) {
-                if (e.getCause().getCause().getMessage().toLowerCase().contains("duplicate")) {
+                if (String.valueOf(e.getCause().getCause().getMessage()).toLowerCase().contains("duplicate")) {
                     throw new DuplicateTaskOptionException(taskOption.getTaskId(), taskOption.getName(), e);
                 }
             }

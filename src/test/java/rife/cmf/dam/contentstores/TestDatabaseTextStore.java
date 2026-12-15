@@ -371,6 +371,29 @@ public class TestDatabaseTextStore {
                 final Route text = get("/text", c -> store.serveContentData(c, id[0]));
             });
             assertArrayEquals(data.getBytes(StandardCharsets.UTF_8), conversation.doRequest("/text").getBytes());
+
+            // the content isn't written to the client while its connection
+            // is held, since a slow client would keep it from the pool
+            if (store.getClass() == rife.cmf.dam.contentstores.textstoredrivers.generic.class) {
+                var client = new java.io.OutputStream[1];
+                var read = new java.io.OutputStream[1];
+                var recording = new rife.cmf.dam.contentstores.textstoredrivers.generic(datasource) {
+                    protected void outputContentColumn(java.sql.ResultSet resultSet, java.io.OutputStream os)
+                    throws java.sql.SQLException {
+                        read[0] = os;
+                        super.outputContentColumn(resultSet, os);
+                    }
+                };
+                var recorded = new MockConversation(new Site() {
+                    final Route text = get("/text", c -> {
+                        client[0] = c.outputStream();
+                        recording.serveContentData(c, id[0]);
+                    });
+                });
+                assertArrayEquals(data.getBytes(StandardCharsets.UTF_8), recorded.doRequest("/text").getBytes());
+                assertNotNull(read[0]);
+                assertNotSame(client[0], read[0]);
+            }
         } finally {
             tearDown(datasource);
         }

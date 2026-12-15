@@ -8,6 +8,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import rife.database.Datasource;
 import rife.database.TestDatasources;
+import rife.database.WatchedDataSource;
 import rife.scheduler.Frequency;
 import rife.scheduler.Task;
 import rife.scheduler.TaskManager;
@@ -38,6 +39,22 @@ public class TestDatabaseTasks {
             scheduler_manager.remove();
         } catch (SchedulerManagerException e) {
             fail(ExceptionUtils.getExceptionStackTrace(e));
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testATaskThatCantBeAddedIsReportedAsAnError(Datasource datasource) {
+        var single = new WatchedDataSource(datasource, "none").datasource(datasource.getDriver());
+        setup(single);
+        try {
+            var manager = DatabaseTasksFactory.instance(single);
+            WatchedDataSource.interruptedWhileTheOnlyConnectionIsHeld(single, () ->
+                assertThrows(TaskManagerException.class, () -> manager.addTask(new Task().type(TestTasktypes.UPLOAD_GROUPS).planned(System.currentTimeMillis()))));
+            assertEquals(java.util.List.of(), java.util.List.copyOf(manager.getAllTasks()));
+        } finally {
+            tearDown(single);
+            single.cleanup();
         }
     }
 

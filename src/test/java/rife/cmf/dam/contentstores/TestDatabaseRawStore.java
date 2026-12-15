@@ -5,18 +5,25 @@
 package rife.cmf.dam.contentstores;
 
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import rife.cmf.Content;
 import rife.cmf.ContentInfo;
 import rife.cmf.ContentRepository;
 import rife.cmf.MimeType;
+import rife.cmf.dam.ContentDataUser;
 import rife.cmf.dam.ContentDataUserWithoutResult;
 import rife.cmf.dam.contentmanagers.DatabaseContentFactory;
 import rife.cmf.dam.contentmanagers.DatabaseContentInfo;
 import rife.cmf.dam.contentstores.exceptions.*;
 import rife.config.RifeConfig;
 import rife.database.Datasource;
+import rife.cmf.dam.contentstores.exceptions.UseContentDataErrorException;
+import rife.database.DbConnection;
+import rife.database.DbConnectionUser;
+import rife.database.DbQueryManager;
+import rife.database.exceptions.ConnectionWaitTimeoutException;
 import rife.database.TestDatasources;
 import rife.database.queries.Insert;
 import rife.database.queries.Select;
@@ -149,6 +156,145 @@ public class TestDatabaseRawStore {
             assertNull(store.getFormatter(MimeType.APPLICATION_XHTML, true));
         } finally {
             tearDown(datasource);
+        }
+    }
+
+    // reads the content while another thread queries, and gives what that
+    // query threw
+    private static Throwable readWhileAnotherThreadQueries(Datasource single, byte[] raw, InputStream contentData) {
+        var other = new Throwable[1];
+        var reader = new Thread(() -> {
+            try {
+                new DbQueryManager(single).executeGetFirstInt(new Select(single)
+                    .from(RifeConfig.cmf().getTableContentRepository())
+                    .field("repositoryId"));
+            } catch (Throwable e) {
+                other[0] = e;
+            }
+        });
+        reader.start();
+        try {
+            reader.join(5_000);
+            assertArrayEquals(raw, FileUtils.readBytes(contentData));
+        } catch (InterruptedException | FileUtilsErrorException e) {
+            throw new RuntimeException(e);
+        }
+        return other[0];
+    }
+
+    // stores the small raw content as content 1 of a database of its own,
+    // since the stores are cached by datasource
+    private DatabaseRawStore storeInADatabaseOfItsOwn(Datasource single, byte[] raw) {
+        var manager = DatabaseContentFactory.instance(single);
+        var insert = new Insert(single)
+            .into(RifeConfig.cmf().getTableContentInfo())
+            .fieldParameter("version")
+            .fieldParameter("repositoryId")
+            .fieldsParameters(DatabaseContentInfo.class);
+        manager.executeUpdate(insert, statement -> {
+            var content_info = new DatabaseContentInfo();
+            content_info.setContentId(1);
+            content_info.setFragment(false);
+            content_info.setPath("/testpath");
+            content_info.setMimeType(MimeType.RAW.toString());
+            content_info.setCreated(new Timestamp(new Date().getTime()));
+            statement
+                .setInt("version", 1)
+                .setInt("repositoryId", manager.executeGetFirstInt(new Select(single)
+                    .from(RifeConfig.cmf().getTableContentRepository())
+                    .field("repositoryId")
+                    .where("name", "=", ContentRepository.DEFAULT)))
+                .setBean(content_info);
+        });
+
+        var store = DatabaseRawStoreFactory.instance(single);
+        assertTrue(store.storeContentData(1, new Content(MimeType.RAW, new ByteArrayInputStream(raw)), null));
+        return store;
+    }
+
+    @Test
+    void testABusyPoolIsReportedAsAContentError()
+    throws Exception {
+        assertABusyPoolIsReportedAsAContentError(new Datasource("org.h2.Driver", "jdbc:h2:mem:rawstorebusy;DB_CLOSE_DELAY=-1", "sa", "", 1));
+    }
+
+    @Test
+    void testABusyPoolIsReportedAsAContentErrorOnDerby()
+    throws Exception {
+        assertABusyPoolIsReportedAsAContentError(new Datasource("org.apache.derby.jdbc.EmbeddedDriver", "jdbc:derby:memory:rawstorebusy;create=true", "", "", 1));
+    }
+
+    private void assertABusyPoolIsReportedAsAContentError(Datasource single)
+    throws Exception {
+        single.setPoolWaitTimeout(300);
+        setup(single);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        try {
+            var manager = DatabaseContentFactory.instance(single);
+            assertTrue(manager.storeContent("/busypool", new Content(MimeType.RAW, new ByteArrayInputStream(getSmallRaw())), null));
+            var id = manager.getContentInfo("/busypool").getContentId();
+            var store = DatabaseRawStoreFactory.instance(single);
+            var holding = new java.util.concurrent.CountDownLatch(1);
+            var holder = new Thread(() -> new DbQueryManager(single).reserveConnection(new DbConnectionUser<Object, Object>() {
+                public Object useConnection(DbConnection connection) {
+                    holding.countDown();
+                    try {
+                        release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        throw new RuntimeException(e);
+                    }
+                    return null;
+                }
+            }));
+            holder.setDaemon(true);
+            holder.start();
+            assertTrue(holding.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+            assertThrows(UseContentDataErrorException.class, () -> store.useContentData(id, new ContentDataUserWithoutResult() {
+                public void useContentData(Object contentData) {
+                }
+            }));
+            assertThrows(UseContentDataErrorException.class, () -> store.useContentDataResult(id, new ContentDataUser<Object>() {
+                public Object useContentData(Object contentData) {
+                    return null;
+                }
+            }));
+            release.countDown();
+            holder.join(5_000);
+        } finally {
+            release.countDown();
+            tearDown(single);
+            single.cleanup();
+        }
+    }
+
+    @Test
+    void testAConnectionThatContentIsReadThroughIsntLentMeanwhile() {
+        var single = new Datasource("org.h2.Driver", "jdbc:h2:mem:rawstorelending;DB_CLOSE_DELAY=-1", "sa", "", 1);
+        single.setPoolWaitTimeout(300);
+        setup(single);
+        try {
+            var raw = getSmallRaw();
+            var store = storeInADatabaseOfItsOwn(single, raw);
+
+            var other = new Throwable[1];
+            store.useContentData(1, new ContentDataUserWithoutResult() {
+                public void useContentData(Object contentData)
+                throws InnerClassException {
+                    other[0] = readWhileAnotherThreadQueries(single, raw, (InputStream) contentData);
+                }
+            });
+            assertInstanceOf(ConnectionWaitTimeoutException.class, other[0]);
+
+            assertInstanceOf(ConnectionWaitTimeoutException.class, store.useContentDataResult(1, new ContentDataUser<Throwable>() {
+                public Throwable useContentData(Object contentData)
+                throws InnerClassException {
+                    return readWhileAnotherThreadQueries(single, raw, (InputStream) contentData);
+                }
+            }));
+        } finally {
+            tearDown(single);
+            single.cleanup();
         }
     }
 
@@ -668,6 +814,47 @@ public class TestDatabaseRawStore {
                     try {
                         assertArrayEquals(raw, FileUtils.readBytes((InputStream) contentData));
                     } catch (FileUtilsErrorException e) {
+                        throwException(e);
+                    }
+                }
+            });
+        } finally {
+            tearDown(datasource);
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAQueryWhileContentIsReadLeavesTheContentReadable(Datasource datasource) {
+        setup(datasource);
+        try {
+            var manager = DatabaseContentFactory.instance(datasource);
+
+            final var raw = getLargeRaw();
+            var content = new Content(MimeType.RAW, new ByteArrayInputStream(raw));
+            assertTrue(manager.storeContent("/rawdata", content, null));
+            var content_info = manager.getContentInfo("/rawdata");
+
+            var store = DatabaseRawStoreFactory.instance(datasource);
+            store.useContentData(content_info.getContentId(), new ContentDataUserWithoutResult() {
+                public void useContentData(Object contentData)
+                throws InnerClassException {
+                    try {
+                        var stream = (InputStream) contentData;
+                        var read = new java.io.ByteArrayOutputStream();
+                        // the queries run on the connection that the content
+                        // is read through: before the first byte, in the
+                        // middle of a chunk and between two chunks
+                        assertNotNull(manager.getContentInfo("/rawdata"));
+                        read.write(stream.readNBytes(10));
+                        assertNotNull(manager.getContentInfo("/rawdata"));
+                        read.write(stream.readNBytes(65535 - 10));
+                        assertNotNull(manager.getContentInfo("/rawdata"));
+                        read.write(stream.readNBytes(65535));
+                        new DbQueryManager(datasource).inTransaction(() -> assertNotNull(manager.getContentInfo("/rawdata")));
+                        read.write(FileUtils.readBytes(stream));
+                        assertArrayEquals(raw, read.toByteArray());
+                    } catch (IOException e) {
                         throwException(e);
                     }
                 }

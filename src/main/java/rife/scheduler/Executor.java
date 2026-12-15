@@ -99,7 +99,9 @@ public abstract class Executor {
         assert task != null;
 
         var executor_thread = new ExecutorThread(this, task);
-        executor_thread.activate();
+        if (!executor_thread.activate()) {
+            return;
+        }
         var thread = new Thread(executor_thread, getHandledTaskType());
         try {
             thread.start();

@@ -305,19 +305,26 @@ public abstract class DatabaseRawStore extends DbQueryManager implements Content
 
         assert retrieveContentChunks != null;
 
+        // the stream reads through the connection while the user consumes
+        // it, so the other threads have to keep off it until then
         try {
-            InputStream data = RawContentStream.instance(this, retrieveContentChunks, id);
-            try {
-                user.useContentData(data);
-            } finally {
-                if (data != null) {
+            reserveConnection(new DbConnectionUser<>() {
+                public Object useConnection(DbConnection connection) {
+                    InputStream data = RawContentStream.instance(DatabaseRawStore.this, retrieveContentChunks, id);
                     try {
-                        data.close();
-                    } catch (IOException e) {
-                        throw new UseContentDataErrorException(id, e);
+                        user.useContentData(data);
+                    } finally {
+                        if (data != null) {
+                            try {
+                                data.close();
+                            } catch (IOException e) {
+                                throw new UseContentDataErrorException(id, e);
+                            }
+                        }
                     }
+                    return null;
                 }
-            }
+            });
         } catch (DatabaseException e) {
             throw new UseContentDataErrorException(id, e);
         }
@@ -331,18 +338,22 @@ public abstract class DatabaseRawStore extends DbQueryManager implements Content
         assert retrieveContentChunks != null;
 
         try {
-            InputStream data = RawContentStream.instance(this, retrieveContentChunks, id);
-            try {
-                return user.useContentData(data);
-            } finally {
-                if (data != null) {
+            return reserveConnection(new DbConnectionUser<ResultType, Object>() {
+                public ResultType useConnection(DbConnection connection) {
+                    InputStream data = RawContentStream.instance(DatabaseRawStore.this, retrieveContentChunks, id);
                     try {
-                        data.close();
-                    } catch (IOException e) {
-                        throw new UseContentDataErrorException(id, e);
+                        return user.useContentData(data);
+                    } finally {
+                        if (data != null) {
+                            try {
+                                data.close();
+                            } catch (IOException e) {
+                                throw new UseContentDataErrorException(id, e);
+                            }
+                        }
                     }
                 }
-            }
+            });
         } catch (DatabaseException e) {
             throw new UseContentDataErrorException(id, e);
         }
@@ -361,6 +372,10 @@ public abstract class DatabaseRawStore extends DbQueryManager implements Content
      * <p>This takes over the complete handling of the request, like
      * {@link #serveContentData(Context, int)}, apart from the status and the
      * {@code Content-Range} header.
+     * <p>The data is read from the database while it's written to the
+     * client, so a connection of the pool is in use until the client has
+     * taken all of it. A site that serves large data to slow clients gives
+     * its {@code Datasource} a pool that has room for those downloads.
      *
      * <p>An {@code end} beyond the last byte serves the data up to its last
      * byte, as does a negative {@code end}.
