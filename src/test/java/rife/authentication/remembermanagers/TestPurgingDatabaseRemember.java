@@ -85,4 +85,32 @@ public class TestPurgingDatabaseRemember {
             }
         }
     }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAPurgeFrequencyOfZeroNeverPurges(Datasource datasource)
+    throws Exception {
+        var remember = DatabaseRememberFactory.instance(datasource);
+        remember.setRememberPurgeFrequency(0);
+        remember.setRememberPurgeScale(1);
+        try {
+            remember.install();
+            var first = remember.createRememberId(143);
+            remember.setRememberDuration(1);
+            Thread.sleep(20);
+            remember.createRememberId(143);
+            remember.setRememberDuration(60_000);
+            assertEquals(143, remember.getRememberedUserId(first));
+
+            // a frequency as large as the scale purges every time
+            remember.setRememberPurgeFrequency(1);
+            remember.setRememberDuration(1);
+            remember.createRememberId(143);
+            remember.setRememberDuration(60_000);
+            assertEquals(-1, remember.getRememberedUserId(first));
+        } finally {
+            remember.setRememberDuration(rife.config.RifeConfig.authentication().getRememberDuration());
+            remember.remove();
+        }
+    }
 }

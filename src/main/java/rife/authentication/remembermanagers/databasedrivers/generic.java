@@ -81,7 +81,7 @@ public class generic extends DatabaseRemember {
     public String createRememberId(long userId)
     throws RememberManagerException {
         int purge_decision = ThreadLocalRandom.current().nextInt(getRememberPurgeScale());
-        if (purge_decision <= getRememberPurgeFrequency()) {
+        if (purge_decision < getRememberPurgeFrequency()) {
             purgeRememberIds();
         }
 

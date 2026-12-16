@@ -244,6 +244,16 @@ public class TestCrudControl {
     }
 
     @Test
+    void testAnEmptyListSaysWhatWillBeThere() {
+        var conversation = admin(admin -> admin
+            .entity(CrudArticle.class, e -> e.empty("When a visitor <reports> an article, it shows here.")));
+        var empty = conversation.doRequest("/admin/crudArticle").getText();
+        assertTrue(empty.contains("<p>When a visitor &lt;reports&gt; an article, it shows here.</p>"), empty);
+        assertFalse(empty.contains("Nothing here yet."), empty);
+        assertThrows(IllegalArgumentException.class, () -> new CrudEntityOptions<CrudArticle>().empty(" "));
+    }
+
+    @Test
     void testAValueReadsTheSameOnEveryPage() {
         var article = addArticle("Rendered", "draft", 0);
         var conversation = admin(admin -> admin

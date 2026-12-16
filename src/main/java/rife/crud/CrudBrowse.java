@@ -345,24 +345,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 t.appendBlock("crud:rowActions", "crud:editAction");
             }
 
-            for (var page : entity_.getOptions().pages()) {
-                if (!page.row() || !page.isVisible(c, instance)) {
-                    continue;
-                }
-                t.setValueEncoded("crud:rowPageUrl", c.urlFor(routes.pages.get(page.name())).pathInfo(String.valueOf(id)).params(state));
-                t.setValueEncoded("crud:rowPageLabel", page.label());
-                t.appendBlock("crud:rowActions", "crud:rowPage");
-            }
-
-            for (var link : entity_.getOptions().rowLinks()) {
-                var url = link.link().url(c, instance);
-                if (null == url || !isSafeLink(url)) {
-                    continue;
-                }
-                t.setValueEncoded("crud:rowPageUrl", url);
-                t.setValueEncoded("crud:rowPageLabel", link.label());
-                t.appendBlock("crud:rowActions", link.newTab() ? "crud:rowLink:newTab" : "crud:rowPage");
-            }
+            appendRowPages(c, t, instance, id, state);
 
             for (var action : entity_.getOptions().getActions()) {
                 if (!action.isVisible(c, instance)) {
@@ -413,6 +396,10 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 // has nothing, so the page keeps them and offers the way back
                 t.setBlock(CONTENT_VALUE, "crud:noresults");
             } else {
+                var empty = entity_.getOptions().emptyText();
+                if (empty != null) {
+                    t.setValueEncoded("crud:emptyText", empty);
+                }
                 t.setBlock(CONTENT_VALUE, "crud:empty");
             }
         } else {

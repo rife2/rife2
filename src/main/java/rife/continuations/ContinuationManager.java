@@ -200,7 +200,7 @@ public class ContinuationManager {
 
     private void purgeContinuations() {
         var purge_decision = ThreadLocalRandom.current().nextInt(config_.getContinuationPurgeScale());
-        if (purge_decision <= config_.getContinuationPurgeFrequency()) {
+        if (purge_decision < config_.getContinuationPurgeFrequency()) {
             new PurgeContinuations().start();
         }
     }

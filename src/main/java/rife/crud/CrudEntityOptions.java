@@ -50,6 +50,7 @@ public class CrudEntityOptions<T> {
     private final List<String> secondary_ = new ArrayList<>();
     private final List<String> details_ = new ArrayList<>();
     private java.util.function.Function<Context, String> summary_ = null;
+    private String emptyText_ = null;
     private final List<CrudPrepareHook<T>> prepares_ = new ArrayList<>();
     private final List<CrudCommitHook<T>> addCommits_ = new ArrayList<>();
     private final List<CrudCommitHook<T>> updateCommits_ = new ArrayList<>();
@@ -103,6 +104,7 @@ public class CrudEntityOptions<T> {
         secondary_.addAll(other.secondary_);
         details_.addAll(other.details_);
         summary_ = other.summary_;
+        emptyText_ = other.emptyText_;
         prepares_.addAll(other.prepares_);
         addCommits_.addAll(other.addCommits_);
         updateCommits_.addAll(other.updateCommits_);
@@ -626,7 +628,7 @@ public class CrudEntityOptions<T> {
 
     /**
      * Adds a page of your own about a single instance of this entity, which
-     * a button on every row opens.
+     * a button on every row opens, and on the edit page of each instance.
      * <p>{@link CrudPage#instance()} provides the instance as it's stored:
      * <pre>.entity(Article.class, e -&gt; e
      *    .rowPage("history", "History", (c, page) -&gt; page
@@ -646,7 +648,8 @@ public class CrudEntityOptions<T> {
 
     /**
      * Adds a page of your own about a single instance of this entity, which
-     * a button opens on the rows that the condition accepts.
+     * a button opens on the rows that the condition accepts, and on their
+     * edit pages.
      * <p>The page refuses the instances that the condition doesn't accept,
      * so that typing its URL doesn't reach them either.
      *
@@ -684,14 +687,16 @@ public class CrudEntityOptions<T> {
     }
 
     /**
-     * Adds a link to every row of the browse table, which can lead
-     * anywhere, also outside the administration.
+     * Adds a link to every row of the browse table and to the edit page of
+     * each instance, which can lead anywhere, also outside the administration.
      * <p>It's a plain link, so it can be opened in a new tab and shows
      * where it leads. A row that the link returns {@code null} for doesn't
      * get it:
      * <pre>.rowLink("View", (c, model) -&gt; model.isPublished() ? "/models/" + encodeUrl(model.getSlug()) : null)</pre>
-     * <p>The URL is written as it is returned, so encode the values of the
-     * instance that you put into it, for instance through
+     * <p>The URL is written as it is returned, on the list and on the edit
+     * page, so start it with {@code /} or a scheme, or build it with
+     * {@code c.urlFor}, since a relative one leads somewhere else from each
+     * page. Encode the values of the instance that you put into it, for instance through
      * {@link rife.tools.StringUtils#encodeUrl}. A URL with a scheme other
      * than {@code http}, {@code https}, {@code mailto} or {@code tel} isn't
      * shown, so a website that users stored themselves can't run script
@@ -708,9 +713,9 @@ public class CrudEntityOptions<T> {
     }
 
     /**
-     * Adds a link to every row of the browse table, like
-     * {@link #rowLink(String, CrudLink)}, that opens in a new tab so that
-     * the list stays where it was.
+     * Adds a link to every row of the browse table and to the edit page of
+     * each instance, like {@link #rowLink(String, CrudLink)}, that opens in
+     * a new tab so that the administration stays where it was.
      * <p>The link says so to screen readers.
      *
      * @param label the label of the link
@@ -932,6 +937,29 @@ public class CrudEntityOptions<T> {
 
     java.util.function.Function<Context, String> summary() {
         return summary_;
+    }
+
+    /**
+     * Sets what the list of this entity says while it has no instances,
+     * instead of "Nothing here yet.", for instance what will be there and
+     * how it gets there:
+     * <pre>.empty("When a visitor reports a model, it shows here.")</pre>
+     *
+     * @param text the text, which is shown as it is written
+     * @return this options instance
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> empty(String text) {
+        verifyChangeable();
+        if (null == text) throw new IllegalArgumentException("text can't be null.");
+        if (text.isBlank()) throw new IllegalArgumentException("text can't be blank.");
+
+        emptyText_ = text;
+        return this;
+    }
+
+    String emptyText() {
+        return emptyText_;
     }
 
     /**

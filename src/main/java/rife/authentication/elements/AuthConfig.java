@@ -9,9 +9,11 @@ import rife.authentication.SessionValidator;
 import rife.authentication.credentials.RoleUser;
 import rife.authentication.credentials.RoleUserCredentials;
 import rife.authentication.credentialsmanagers.RoleUserIdentity;
+import rife.authentication.elements.exceptions.UndefinedAuthenticationRememberManagerException;
 import rife.authentication.elements.exceptions.UndefinedLandingRouteException;
 import rife.authentication.elements.exceptions.UndefinedLoginRouteException;
 import rife.engine.Context;
+import rife.engine.CookieBuilder;
 import rife.engine.Route;
 import rife.engine.SameSite;
 
@@ -407,6 +409,59 @@ public class AuthConfig {
         }
 
         return c.remoteAddr();
+    }
+
+    /**
+     * Starts an authentication session for a user that was checked in
+     * another way than with {@link Login}, like through a sign-in with
+     * another service, and sets its cookie the same way {@code Login} does.
+     * <p>Redirect afterwards, for instance to the landing route, since the
+     * cookie is only sent with the next request:
+     * <pre>if (config.startSession(c, userId, false) != null) {
+     *     c.redirect(config.landingRoute());
+     * }</pre>
+     *
+     * @param c        the current element processing context
+     * @param userId   the identifier of the user
+     * @param remember whether the session is remembered with a cookie of its
+     *                 own, which needs a remember manager
+     * @return the identifier of the new session; or
+     * <p>{@code null} when it couldn't be started
+     * @throws UndefinedAuthenticationRememberManagerException when the
+     *                                                         session is remembered without a remember manager
+     * @since 1.11.0
+     */
+    public String startSession(Context c, long userId, boolean remember) {
+        return startSession(c, userId, generateAuthData(c), remember, false);
+    }
+
+    String startSession(Context c, long userId, String authData, boolean remember, boolean remembered) {
+        if (remember) {
+            var remember_manager = sessionValidator().getRememberManager();
+            if (null == remember_manager) {
+                throw new UndefinedAuthenticationRememberManagerException();
+            }
+
+            var remember_id = remember_manager.createRememberId(userId);
+            if (remember_id != null) {
+                c.addCookie(new CookieBuilder(rememberCookieName(), remember_id)
+                    .path("/")
+                    .maxAge(rememberMaxAge())
+                    .secure(c.secure())
+                    .httpOnly(true)
+                    .sameSite(cookieSameSite()));
+            }
+        }
+
+        var authid = sessionValidator().getSessionManager().startSession(userId, authData, remembered);
+        if (authid != null) {
+            c.addCookie(new CookieBuilder(authCookieName(), authid)
+                .path("/")
+                .secure(c.secure())
+                .httpOnly(true)
+                .sameSite(cookieSameSite()));
+        }
+        return authid;
     }
 
     /**

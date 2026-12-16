@@ -260,13 +260,16 @@ public class TestCrudInterface {
             var nameless_id = manager.save(nameless);
             var conversation = new MockConversation(new Site() {
                 public void setup() {
-                    group("/admin", new CrudAdmin(datasource_).entity(CrudNumbered.class, e -> e.label("Part")));
+                    group("/admin", new CrudAdmin(datasource_).entity(CrudNumbered.class, e -> e.label("Part")
+                        .rowLink("Open", (c, part) -> "/parts/" + part.getId())));
                 }
             });
             var browse = conversation.doRequest("/admin/crudNumbered").getText();
             assertTrue(browse.contains(">Edit<span class=\"crud-hidden\"> Widget</span></a>"), browse);
             // without any text it's named by what it is
             assertTrue(browse.contains(">Edit<span class=\"crud-hidden\"> Part " + nameless_id + "</span></a>"), browse);
+            var edit = conversation.doRequest("/admin/crudNumbered/edit/" + nameless_id).getText();
+            assertTrue(edit.contains(">Open<span class=\"crud-hidden\"> Part " + nameless_id + "</span></a>"), edit);
         } finally {
             manager.remove();
         }
@@ -329,6 +332,12 @@ public class TestCrudInterface {
         var browse = conversation.doRequest("/admin/crudArticle").getText();
         assertTrue(browse.contains("<a class=\"crud-button\" href=\"/articles?t=Public&amp;x=1\">View<span class=\"crud-hidden\"> Public</span></a>"), browse);
         assertEquals(1, browse.split(">View<", -1).length - 1, browse);
+
+        // the edit page leads there too, next to its title
+        var ids = articles_.restore(articles_.getRestoreQuery().orderBy("ordinal")).stream().map(CrudArticle::getId).toList();
+        var edit = conversation.doRequest("/admin/crudArticle/edit/" + ids.get(0)).getText();
+        assertTrue(edit.contains("</h1>\n<div class=\"crud-formpages\"><a class=\"crud-button\" href=\"/articles?t=Public&amp;x=1\">View<span class=\"crud-hidden\"> Public</span></a></div>"), edit);
+        assertFalse(conversation.doRequest("/admin/crudArticle/edit/" + ids.get(1)).getText().contains("crud-formpages"));
     }
 
     private MockConversation admin(java.util.function.Consumer<CrudEntityOptions<CrudArticle>> articles) {
@@ -463,7 +472,7 @@ public class TestCrudInterface {
             .filterBy("status", "featured"));
 
         var all = conversation.doRequest("/admin/crudArticle").getText();
-        assertTrue(all.contains("<nav class=\"crud-filter\" aria-label=\"Filter by Status\"><span class=\"crud-filter-label\">Status</span><a class=\"crud-filter-option crud-filter-current\" href=\"http://localhost/admin/crudArticle\" aria-current=\"true\">All</a>"), all);
+        assertTrue(all.contains("<nav class=\"crud-filter\" aria-label=\"Filter by Status\"><span class=\"crud-filter-label\">Status</span><span class=\"crud-filter-options\"><a class=\"crud-filter-option crud-filter-current\" href=\"http://localhost/admin/crudArticle\" aria-current=\"true\">All</a>"), all);
         assertTrue(all.contains("href=\"http://localhost/admin/crudArticle?crudFilter.status=published\">On the site</a>"), all);
         assertTrue(all.contains("href=\"http://localhost/admin/crudArticle?crudFilter.featured=false\">No</a>"), all);
 
@@ -828,6 +837,50 @@ public class TestCrudInterface {
             .entity(CrudArticle.class, e -> e.slug("archived").table("archived_articles"));
         assertThrows(IllegalArgumentException.class, () -> twice.getBrowseRoute(CrudArticle.class));
         assertNull(twice.getBrowseRoute("archived"));
+        assertThrows(IllegalArgumentException.class, () -> twice.getEditRoute(CrudArticle.class));
+        assertNull(twice.getEditRoute("archived"));
+    }
+
+    @Test
+    void testARefusedEditStillLeadsWhereTheStoredInstanceDoes() {
+        var id = addArticle("Public", "published", false, 0);
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", new CrudAdmin(datasource_).entity(CrudArticle.class, e -> e
+                    .rowLink("View", (c, article) -> "published".equals(article.getStatus()) ? "/articles/" + article.getTitle().toLowerCase() : null)
+                    .rowPage("review", "Review", (c, article) -> "draft".equals(article.getStatus()), (c, page) -> page.content("<p>Reviewing</p>"))));
+            }
+        });
+        var refused = conversation.doRequest("/admin/crudArticle/edit/" + id, new MockRequest().method(RequestMethod.POST)
+            .parameter("title", "")
+            .parameter("status", "draft"));
+        assertEquals(200, refused.getStatus());
+        var page = refused.getText();
+        assertTrue(page.contains("<form class=\"crud-form\""), page);
+        assertTrue(page.contains("<div class=\"crud-formpages\"><a class=\"crud-button\" href=\"/articles/public\">View<span class=\"crud-hidden\"> Public</span></a></div>"), page);
+        assertFalse(page.contains("Review<span"), page);
+    }
+
+    @Test
+    void testTheEditPageOfAnInstanceCanBeLinkedTo() {
+        var id = addArticle("Linked", "draft", false, 0);
+        var admin = new CrudAdmin(datasource_)
+            .entity(CrudArticle.class)
+            .entity(CrudSubscriber.class, e -> e.slug("subscribers"));
+        assertNull(admin.getEditRoute(CrudArticle.class));
+        admin.dashboard(c -> "<a href=\"" + c.urlFor(admin.getEditRoute(CrudArticle.class)).pathInfo(String.valueOf(id)) + "\">Linked</a>");
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                group("/admin", admin);
+            }
+        });
+        var overview = conversation.doRequest("/admin/").getText();
+        assertTrue(overview.contains("<a href=\"http://localhost/admin/crudArticle/edit/" + id + "\">Linked</a>"), overview);
+        assertTrue(conversation.doRequest("/admin/crudArticle/edit/" + id).getText().contains("<form class=\"crud-form\""));
+        assertSame(admin.getEditRoute("subscribers"), admin.getEditRoute(CrudSubscriber.class));
+        assertNotSame(admin.getBrowseRoute("subscribers"), admin.getEditRoute("subscribers"));
+        assertThrows(IllegalArgumentException.class, () -> admin.getEditRoute(CrudChapter.class));
+        assertThrows(IllegalArgumentException.class, () -> admin.getEditRoute("nosuch"));
     }
 
     @Test

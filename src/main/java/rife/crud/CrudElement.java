@@ -590,6 +590,33 @@ public abstract class CrudElement<T> implements Element {
         return cleared_;
     }
 
+    // the pages and links of an instance, as buttons in crud:rowActions,
+    // returning how many there are
+    int appendRowPages(Context c, rife.template.Template t, T instance, int id, java.util.Map<String, String[]> state) {
+        var routes = admin_.routes(entity_);
+        var count = 0;
+        for (var page : entity_.getOptions().pages()) {
+            if (!page.row() || !page.isVisible(c, instance)) {
+                continue;
+            }
+            t.setValueEncoded("crud:rowPageUrl", c.urlFor(routes.pages.get(page.name())).pathInfo(String.valueOf(id)).params(state));
+            t.setValueEncoded("crud:rowPageLabel", page.label());
+            t.appendBlock("crud:rowActions", "crud:rowPage");
+            count++;
+        }
+        for (var link : entity_.getOptions().rowLinks()) {
+            var url = link.link().url(c, instance);
+            if (null == url || !CrudBrowse.isSafeLink(url)) {
+                continue;
+            }
+            t.setValueEncoded("crud:rowPageUrl", url);
+            t.setValueEncoded("crud:rowPageLabel", link.label());
+            t.appendBlock("crud:rowActions", link.newTab() ? "crud:rowLink:newTab" : "crud:rowPage");
+            count++;
+        }
+        return count;
+    }
+
     private static final String LOCKED_ATTRIBUTE = "rife.crud.locked";
 
     // the name of a linked instance that the user can't change, or null,

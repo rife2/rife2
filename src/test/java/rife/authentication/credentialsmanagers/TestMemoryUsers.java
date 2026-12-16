@@ -122,8 +122,14 @@ public class TestMemoryUsers {
     @Test
     void testAddUserLoginLength() {
         var users = new MemoryUsers();
-        assertThrows(AddUserErrorException.class, () -> users.addUser("abcd", new RoleUserAttributes("thepassword")));
-        assertThrows(AddUserErrorException.class, () -> users.addUser("a".repeat(41), new RoleUserAttributes("thepassword")));
+        var short_login = assertThrows(AddUserErrorException.class, () -> users.addUser("abcd", new RoleUserAttributes("thepassword")));
+        assertTrue(short_login.getMessage().endsWith(": the login is shorter than 5 characters."), short_login.getMessage());
+        var long_login = assertThrows(AddUserErrorException.class, () -> users.addUser("a".repeat(41), new RoleUserAttributes("thepassword")));
+        assertTrue(long_login.getMessage().endsWith(": the login is longer than 40 characters."), long_login.getMessage());
+        var empty = assertThrows(AddUserErrorException.class, () -> users.addUser("", new RoleUserAttributes("thepassword")));
+        assertTrue(empty.getMessage().endsWith(": the login is missing."), empty.getMessage());
+        var none = assertThrows(AddUserErrorException.class, () -> users.addUser("abcdef", null));
+        assertTrue(none.getMessage().endsWith(": the attributes are missing."), none.getMessage());
         users.addUser("abcde", new RoleUserAttributes("thepassword"));
         users.addUser("a".repeat(40), new RoleUserAttributes("thepassword"));
         assertEquals(2, users.countUsers());
@@ -900,6 +906,18 @@ public class TestMemoryUsers {
             fail(ExceptionUtils.getExceptionStackTrace(e));
         }
     }
+
+    @Test
+    void testAPasswordThatStartsWithTheEncryptorsNameIsEncrypted()
+    throws Exception {
+        var users = new MemoryUsers();
+        users.setPasswordEncryptor(StringEncryptor.SHA);
+        users.addUser("login1", new RoleUserAttributes("SHAKESPEARE"));
+        assertTrue(users.getAttributes("login1").getPassword().startsWith("SHA:"));
+        assertEquals(0, users.verifyCredentials(new RoleUser("login1", "SHAKESPEARE")));
+
+        users.updateUser("login1", new RoleUserAttributes("SHAPELY"));
+        assertTrue(users.getAttributes("login1").getPassword().startsWith("SHA:"));
+        assertEquals(0, users.verifyCredentials(new RoleUser("login1", "SHAPELY")));
+    }
 }
-
-

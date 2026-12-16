@@ -1618,6 +1618,15 @@ public class TestCrudAdmin {
         // the current filter keeps its fill when it's hovered or focused,
         // where the accent text would vanish on the accent
         assertTrue(styles.contains(".crud-filter-current, .crud-filter-current:hover, .crud-filter-current:focus-visible {"), styles);
+        // the options of every filter start in the same column
+        assertTrue(styles.contains(".crud-filters { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr);"), styles);
+        // on a phone a long label doesn't push the options off the page
+        assertTrue(styles.contains("@media (max-width: 34rem) {\n  .crud-filters { grid-template-columns: minmax(0, 1fr); }"), styles);
+        // the buttons of an edit page stand apart from each other and the form
+        assertTrue(styles.contains(".crud-formpages { display: flex; flex-wrap: wrap; gap: .3rem .6rem; margin: 0 0 1rem; }"), styles);
+        assertTrue(styles.contains(".crud-filter { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid;"), styles);
+        // a page with little on it still takes the whole column
+        assertTrue(styles.contains(".crud-main { width: 100%; box-sizing: border-box; max-width: calc(var(--crud-width) + 2rem);"), styles);
         // the label of a card's name stays a label
         var label = java.util.regex.Pattern.compile("\\.crud-table td::before \\{([^}]*)}").matcher(styles);
         assertTrue(label.find(), styles);

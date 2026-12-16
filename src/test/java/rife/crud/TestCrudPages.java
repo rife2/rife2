@@ -195,6 +195,10 @@ public class TestCrudPages {
         var browse = conversation.doRequest("/admin/crudArticle").getText();
         assertTrue(browse.contains("/admin/crudArticle/page/review/" + draft), browse);
         assertFalse(browse.contains("/admin/crudArticle/page/review/" + published), browse);
+        // and so does its edit page
+        var edit = conversation.doRequest("/admin/crudArticle/edit/" + draft).getText();
+        assertTrue(edit.contains("<div class=\"crud-formpages\"><a class=\"crud-button\" href=\"http://localhost/admin/crudArticle/page/review/" + draft + "\">Review<span class=\"crud-hidden\"> Draft</span></a></div>"), edit);
+        assertFalse(conversation.doRequest("/admin/crudArticle/edit/" + published).getText().contains("crud-formpages"));
 
         assertTrue(conversation.doRequest("/admin/crudArticle/page/review/" + draft).getText().contains("<p>Reviewing</p>"));
         var refused = conversation.doRequest("/admin/crudArticle/page/review/" + published);

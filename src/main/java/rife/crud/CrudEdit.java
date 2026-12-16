@@ -187,6 +187,13 @@ public class CrudEdit<T> extends CrudElement<T> {
         // the form posts to a URL that keeps the browse state, so that a
         // successful submission still lands back on the page it came from
         var state = browseState(c);
+        // like the title, the row's pages and links are those of what is
+        // stored, not of a submission that was refused
+        var stored = c.method() == RequestMethod.POST ? storedOr(manager, id, instance) : instance;
+        t.setValueEncoded("crud:rowName", nameOf(c, entity_, stored));
+        if (appendRowPages(c, t, stored, id, state) > 0) {
+            t.setBlock("crud:formPages", "crud:formPages");
+        }
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.edit).pathInfo(String.valueOf(id)).params(state));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
         t.setValue(SUBMIT_LABEL_VALUE, "Save");

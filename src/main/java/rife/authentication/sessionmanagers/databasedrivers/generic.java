@@ -129,7 +129,7 @@ public class generic extends DatabaseSessions {
     public String startSession(long userId, String authData, boolean remembered)
     throws SessionManagerException {
         int purge_decision = ThreadLocalRandom.current().nextInt(getSessionPurgeScale());
-        if (purge_decision <= getSessionPurgeFrequency()) {
+        if (purge_decision < getSessionPurgeFrequency()) {
             purgeSessions();
         }
 

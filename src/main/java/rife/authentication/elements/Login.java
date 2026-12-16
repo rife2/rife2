@@ -10,7 +10,6 @@ import rife.authentication.credentials.RememberMe;
 import rife.authentication.credentials.RoleUserCredentials;
 import rife.authentication.elements.exceptions.UndefinedAuthenticationRememberManagerException;
 import rife.engine.Context;
-import rife.engine.CookieBuilder;
 import rife.engine.RequestMethod;
 import rife.template.Template;
 import rife.validation.ValidationError;
@@ -234,35 +233,10 @@ public class Login extends Identified implements SessionAttributes {
     private boolean startNewSession(Context c, long userid, String authData, boolean remember, boolean remembered) {
         final var auth_config = getAuthConfig();
 
-        if (remember) {
-            var remember_manager = auth_config.sessionValidator().getRememberManager();
-            if (null == remember_manager) {
-                throw new UndefinedAuthenticationRememberManagerException();
-            }
-
-            var remember_id = remember_manager.createRememberId(userid);
-
-            if (remember_id != null) {
-                c.addCookie(new CookieBuilder(auth_config.rememberCookieName(), remember_id)
-                    .path("/")
-                    .maxAge(auth_config.rememberMaxAge())
-                    .secure(c.secure())
-                    .httpOnly(true)
-                    .sameSite(auth_config.cookieSameSite()));
-            }
-        }
-
-        var authid = auth_config.sessionValidator().getSessionManager().startSession(userid, authData, remembered);
+        var authid = auth_config.startSession(c, userid, authData, remember, remembered);
 
         if (null != authid) {
             authenticated(userid);
-
-            // set cookie
-            c.addCookie(new CookieBuilder(auth_config.authCookieName(), authid)
-                .path("/")
-                .secure(c.secure())
-                .httpOnly(true)
-                .sameSite(auth_config.cookieSameSite()));
 
             var session_validator = auth_config.sessionValidator();
             assert session_validator != null;

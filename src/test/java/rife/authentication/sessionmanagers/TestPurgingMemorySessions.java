@@ -64,4 +64,26 @@ public class TestPurgingMemorySessions {
             fail(ExceptionUtils.getExceptionStackTrace(e));
         }
     }
+
+    @Test
+    void testAPurgeFrequencyOfZeroNeverPurges()
+    throws Exception {
+        var purges = new java.util.concurrent.atomic.AtomicInteger();
+        var sessions = new MemorySessions() {
+            public void purgeSessions() {
+                purges.incrementAndGet();
+            }
+        };
+        sessions.setSessionPurgeFrequency(0);
+        sessions.setSessionPurgeScale(1);
+        for (var i = 0; i < 3; i++) {
+            sessions.startSession(9478, "98.232.12.456", false);
+        }
+        assertEquals(0, purges.get());
+
+        // a frequency as large as the scale purges every time
+        sessions.setSessionPurgeFrequency(1);
+        sessions.startSession(9478, "98.232.12.456", false);
+        assertEquals(1, purges.get());
+    }
 }

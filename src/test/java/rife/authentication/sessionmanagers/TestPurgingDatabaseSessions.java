@@ -87,4 +87,32 @@ public class TestPurgingDatabaseSessions {
             }
         }
     }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAPurgeFrequencyOfZeroNeverPurges(Datasource datasource)
+    throws Exception {
+        var sessions = DatabaseSessionsFactory.instance(datasource);
+        sessions.setSessionDuration(1);
+        sessions.setSessionPurgeFrequency(0);
+        sessions.setSessionPurgeScale(1);
+        try {
+            sessions.install();
+            sessions.startSession(9478, "98.232.12.456", false);
+            Thread.sleep(20);
+            sessions.startSession(9478, "98.232.12.456", false);
+            sessions.setSessionDuration(60_000);
+            assertEquals(2, sessions.countSessions());
+
+            // a frequency as large as the scale purges every time
+            sessions.setSessionPurgeFrequency(1);
+            sessions.setSessionDuration(1);
+            Thread.sleep(20);
+            sessions.startSession(9478, "98.232.12.456", false);
+            sessions.setSessionDuration(60_000);
+            assertEquals(1, sessions.countSessions());
+        } finally {
+            sessions.remove();
+        }
+    }
 }

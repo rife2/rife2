@@ -264,12 +264,20 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
     // RoleUser validates the login length, so the user couldn't log in
     protected static void checkNewUser(String login, RoleUserAttributes attributes)
     throws AddUserErrorException {
-        if (null == login ||
-            login.isEmpty() ||
-            login.length() < RifeConfig.authentication().getLoginMinimumLength() ||
-            login.length() > RifeConfig.authentication().getLoginMaximumLength() ||
-            null == attributes) {
-            throw new AddUserErrorException(login, attributes);
+        String reason = null;
+        var minimum = RifeConfig.authentication().getLoginMinimumLength();
+        var maximum = RifeConfig.authentication().getLoginMaximumLength();
+        if (null == login || login.isEmpty()) {
+            reason = "the login is missing";
+        } else if (login.length() < minimum) {
+            reason = "the login is shorter than " + minimum + " characters";
+        } else if (login.length() > maximum) {
+            reason = "the login is longer than " + maximum + " characters";
+        } else if (null == attributes) {
+            reason = "the attributes are missing";
+        }
+        if (reason != null) {
+            throw new AddUserErrorException(login, attributes, reason, null);
         }
     }
 
@@ -671,7 +679,7 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
                                 // ensure that the password is encoded if an encoder has been set
                                 String password = null;
                                 if (null == passwordEncryptor_ ||
-                                    attributes.getPassword().startsWith(passwordEncryptor_.toString())) {
+                                    attributes.getPassword().startsWith(passwordEncryptor_.prefix())) {
                                     password = attributes.getPassword();
                                 } else {
                                     try {

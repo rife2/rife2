@@ -79,7 +79,7 @@ public class MemorySessions implements SessionManager {
         }
 
         int purge_decision = ThreadLocalRandom.current().nextInt(getSessionPurgeScale());
-        if (purge_decision <= getSessionPurgeFrequency()) {
+        if (purge_decision < getSessionPurgeFrequency()) {
             purgeSessions();
         }
 

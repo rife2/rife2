@@ -7,6 +7,8 @@ package rife.authentication.elements;
 import org.junit.jupiter.api.Test;
 import rife.test.MockConversation;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 public class TestMemoryAuthenticated {
@@ -776,5 +778,18 @@ public class TestMemoryAuthenticated {
             matching role2
             not matching role3
             """ + conversation.getCookieValue("authId"));
+    }
+
+    @Test
+    void testASessionCanBeStartedFromCode() {
+        var site = new MemoryAuthenticatedSite();
+        var conversation = new MockConversation(site);
+        var response = conversation.doRequest("http://localhost/signin?login=guest");
+        assertEquals(List.of("authId"), response.getNewCookieNames());
+        assertEquals(302, response.getStatus());
+        assertEquals("http://localhost/landing", response.getHeader("Location"));
+        assertEquals("Landing", conversation.doRequest("http://localhost/landing").getText());
+        assertEquals("guest", conversation.doRequest("http://localhost/username").getText());
+        assertTrue(response.getNewCookies().get(0).isHttpOnly());
     }
 }

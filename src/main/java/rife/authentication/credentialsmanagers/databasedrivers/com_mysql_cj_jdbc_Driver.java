@@ -140,7 +140,7 @@ public class com_mysql_cj_jdbc_Driver extends generic {
                 // ensure that the password is encoded if an encoder has been set
                 String password = null;
                 if (null == passwordEncryptor_ ||
-                    attributes.getPassword().startsWith(passwordEncryptor_.toString())) {
+                    attributes.getPassword().startsWith(passwordEncryptor_.prefix())) {
                     password = attributes.getPassword();
                 } else {
                     try {
@@ -273,7 +273,7 @@ public class com_mysql_cj_jdbc_Driver extends generic {
                     // ensure that the password is encoded if an encoder has been set
                     String password = null;
                     if (null == passwordEncryptor_ ||
-                        attributes.getPassword().startsWith(passwordEncryptor_.toString())) {
+                        attributes.getPassword().startsWith(passwordEncryptor_.prefix())) {
                         password = attributes.getPassword();
                     } else {
                         try {

@@ -25,6 +25,22 @@ public class AddUserErrorException extends CredentialsManagerException {
         attributes_ = attributes;
     }
 
+    /**
+     * Creates an exception that says why the user couldn't be added.
+     *
+     * @param login      the login of the user
+     * @param attributes the attributes of the user
+     * @param reason     what was wrong, like "the login is longer than 40
+     *                   characters"
+     * @param cause      the cause, or {@code null}
+     * @since 1.11.0
+     */
+    public AddUserErrorException(String login, RoleUserAttributes attributes, String reason, Throwable cause) {
+        super("Error while adding user with login '" + login + "' and attributes '" + attributes + "': " + reason + ".", cause);
+        login_ = login;
+        attributes_ = attributes;
+    }
+
     public String getLogin() {
         return login_;
     }

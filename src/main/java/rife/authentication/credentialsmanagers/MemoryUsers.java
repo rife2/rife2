@@ -487,7 +487,7 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
             } else {
                 // correctly handle password encoding
                 if (passwordEncryptor_ != null &&
-                    !attributes_clone.getPassword().startsWith(passwordEncryptor_.toString())) {
+                    !attributes_clone.getPassword().startsWith(passwordEncryptor_.prefix())) {
                     try {
                         attributes_clone.setPassword(passwordEncryptor_.encrypt(attributes_clone.getPassword()));
                     } catch (NoSuchAlgorithmException e) {

@@ -60,6 +60,13 @@ public class MemoryAuthenticatedSite extends Site {
     }
 
     final Route login = route("/login", new Login(config, TemplateFactory.HTML.get("authentication.login")));
+    // a user checked in another way, like by another service
+    final Route signIn = get("/signin", c -> {
+        var user = validator.getCredentialsManager().getUserId(c.parameter("login"));
+        if (user >= 0 && config.startSession(c, user, c.parameterBoolean("remember")) != null) {
+            c.redirect(config.landingRoute());
+        }
+    });
     final AuthenticatedSection auth = group(new AuthenticatedSection(config) {
         public void setup() {
             before(new Authenticated(config));

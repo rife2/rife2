@@ -27,6 +27,11 @@ import java.util.function.Predicate;
 public class Site extends Router {
     /**
      * A unique random number that's generated only once per web application deployment.
+     * <p>Add it to the address of a static file, so that browsers fetch the
+     * file again after a new deployment instead of using the copy they kept.
+     * The template value {@code context:paramRandom} gives it as a query
+     * parameter:
+     * <pre>&lt;link rel="stylesheet" href="/css/site.css?{{v context:paramRandom/}}"&gt;</pre>
      *
      * @since 1.0
      */

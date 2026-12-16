@@ -926,13 +926,17 @@ public class CrudAdmin extends Router {
      * @since 1.11.0
      */
     public Route getBrowseRoute(Class<?> beanClass) {
+        return getBrowseRoute(slugOf(beanClass));
+    }
+
+    private String slugOf(Class<?> beanClass) {
         if (null == beanClass) throw new IllegalArgumentException("beanClass can't be null.");
 
         CrudEntity<?> found = null;
         for (var entity : entities_) {
             if (entity.getBeanClass().equals(beanClass)) {
                 if (found != null) {
-                    throw new IllegalArgumentException("The class '" + beanClass.getName() + "' is registered several times, ask for its list by its slug.");
+                    throw new IllegalArgumentException("The class '" + beanClass.getName() + "' is registered several times, ask for its routes by its slug.");
                 }
                 found = entity;
             }
@@ -940,7 +944,7 @@ public class CrudAdmin extends Router {
         if (null == found) {
             throw new IllegalArgumentException("The class '" + beanClass.getName() + "' isn't registered.");
         }
-        return getBrowseRoute(found.getSlug());
+        return found.getSlug();
     }
 
     /**
@@ -968,6 +972,45 @@ public class CrudAdmin extends Router {
         }
         var routes = routes_.get(slug);
         return null == routes ? null : routes.browse;
+    }
+
+    /**
+     * Retrieves the route of the edit page of an entity, to link to an
+     * instance from a page of your own, with its identifier as the path
+     * info:
+     * <pre>c.urlFor(admin.getEditRoute(Model.class)).pathInfo(String.valueOf(model.getId()))</pre>
+     * <p>Like {@link #getDashboardRoute()}, it exists once the
+     * administration is grouped.
+     *
+     * @param beanClass the class of the entity
+     * @return the route of the edit page; or
+     * <p>{@code null} when the administration isn't grouped yet
+     * @throws IllegalArgumentException when the class isn't registered, or
+     *                                  is registered several times, which
+     *                                  {@link #getEditRoute(String)} tells
+     *                                  apart by their slugs
+     * @since 1.11.0
+     */
+    public Route getEditRoute(Class<?> beanClass) {
+        return getEditRoute(slugOf(beanClass));
+    }
+
+    /**
+     * Retrieves the route of the edit page of an entity by its slug.
+     *
+     * @param slug the slug of the entity
+     * @return the route of the edit page; or
+     * <p>{@code null} when the administration isn't grouped yet
+     * @throws IllegalArgumentException when no entity has that slug
+     * @see #getEditRoute(Class)
+     * @since 1.11.0
+     */
+    public Route getEditRoute(String slug) {
+        // the list's lookup refuses an unknown slug
+        if (null == getBrowseRoute(slug)) {
+            return null;
+        }
+        return routes_.get(slug).edit;
     }
 
     // the entity that a property refers to, when exactly one entity of this

@@ -1110,6 +1110,24 @@ public class TestDatabaseUsers {
             }
         }
     }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAPasswordThatStartsWithTheEncryptorsNameIsEncrypted(Datasource datasource)
+    throws Exception {
+        var users = DatabaseUsersFactory.instance(datasource);
+        users.setPasswordEncryptor(StringEncryptor.SHA);
+        try {
+            users.install();
+            users.addUser("login1", new RoleUserAttributes(1, "SHAKESPEARE"));
+            assertTrue(users.getAttributes("login1").getPassword().startsWith("SHA:"));
+            assertEquals(1, users.verifyCredentials(new RoleUser("login1", "SHAKESPEARE")));
+
+            users.updateUser("login1", new RoleUserAttributes("SHAPELY"));
+            assertTrue(users.getAttributes("login1").getPassword().startsWith("SHA:"));
+            assertEquals(1, users.verifyCredentials(new RoleUser("login1", "SHAPELY")));
+        } finally {
+            users.remove();
+        }
+    }
 }
-
-
