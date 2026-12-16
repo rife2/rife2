@@ -441,7 +441,12 @@ public class TestDatabaseScheduler {
             try {
                 moveTheTaskTable(single, true);
                 moved = true;
-                Thread.sleep(300);
+                // a slow machine can take longer than a few sleeps for the
+                // second failed read
+                var deadline = System.currentTimeMillis() + 10_000;
+                while (warnings.size() < 2 && System.currentTimeMillis() < deadline) {
+                    Thread.sleep(20);
+                }
                 assertTrue(scheduler.isRunning());
                 moveTheTaskTable(single, false);
                 moved = false;
