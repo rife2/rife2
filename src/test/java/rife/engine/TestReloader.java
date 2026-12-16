@@ -137,8 +137,15 @@ public class TestReloader {
         var returning = new Thread(() -> {
             try {
                 Thread.sleep(300);
-                try (var ignored = new ServerSocket(port, 1, InetAddress.getLoopbackAddress())) {
-                    Thread.sleep(5000);
+                // the port is checked by binding it for a moment, which a
+                // listener that starts right then has to wait out
+                while (true) {
+                    try (var ignored = new ServerSocket(port, 1, InetAddress.getLoopbackAddress())) {
+                        Thread.sleep(5000);
+                        return;
+                    } catch (java.net.BindException e) {
+                        Thread.sleep(10);
+                    }
                 }
             } catch (Exception ignored) {
             }
