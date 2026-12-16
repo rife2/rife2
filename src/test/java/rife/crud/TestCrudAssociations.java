@@ -238,4 +238,156 @@ public class TestCrudAssociations {
             }
         }
     }
+
+    private Integer friendOf(int email) {
+        var friend = emails_.restore(email).getFriend();
+        return null == friend ? null : friend.getId();
+    }
+
+    private String flashAfter(MockConversation conversation) {
+        return conversation.doRequest("/admin/crudFriend").getText();
+    }
+
+    @Test
+    void testAFriendWhoseEmailsCantBeChangedIsntDeleted() {
+        var conversation = conversation(new CrudAdmin(datasource_)
+            .entity(CrudFriend.class)
+            .entity(CrudEmail.class, e -> e.editable((c, email) -> !email.getEmail().startsWith("ada"))));
+        var browse = conversation.doRequest("/admin/crudFriend").getText();
+        assertFalse(browse.contains("/admin/crudFriend/delete/" + ada_), browse);
+        assertTrue(browse.contains("/admin/crudFriend/delete/" + grace_), browse);
+
+        var refused = "CrudFriend &quot;Ada&quot; can't be deleted, since it's linked to &quot;ada@example.com&quot;, which you can't change.";
+        conversation.doRequest("/admin/crudFriend/delete/" + ada_);
+        assertTrue(flashAfter(conversation).contains(refused));
+        conversation.doRequest("/admin/crudFriend/delete/" + ada_, new MockRequest().method(RequestMethod.POST));
+        assertTrue(flashAfter(conversation).contains(refused));
+        assertNotNull(friends_.restore(ada_));
+        assertEquals(ada_, friendOf(adaMail_));
+
+        // emails that can be changed are cleared with the friend, as before
+        var graceMail = email("grace@example.com", grace_);
+        conversation.doRequest("/admin/crudFriend/delete/" + grace_, new MockRequest().method(RequestMethod.POST));
+        assertNull(friends_.restore(grace_));
+        assertNull(friendOf(graceMail));
+    }
+
+    @Test
+    void testAFriendWhoseEmailsNeedARoleIsntDeleted() {
+        var conversation = conversation(new CrudAdmin(datasource_)
+            .entity(CrudFriend.class)
+            .entity(CrudEmail.class, e -> e.role("editor")));
+        conversation.doRequest("/admin/crudFriend/delete/" + ada_, new MockRequest().method(RequestMethod.POST));
+        assertNotNull(friends_.restore(ada_));
+        assertEquals(ada_, friendOf(adaMail_));
+        conversation.doRequest("/admin/crudFriend/delete/" + grace_, new MockRequest().method(RequestMethod.POST));
+        assertNull(friends_.restore(grace_));
+    }
+
+    @Test
+    void testAnEmailAddedWhileTheDeletionIsAskedForIsStillNoticed() {
+        email("grace@example.com", grace_);
+        var added = new java.util.concurrent.atomic.AtomicBoolean();
+        var conversation = conversation(new CrudAdmin(datasource_)
+            .entity(CrudFriend.class)
+            .entity(CrudEmail.class, e -> e.editable((c, email) -> {
+                // somebody adds an email of Ada's to Grace while the request
+                // goes through the emails it read before holding the row
+                if (email.getEmail().startsWith("grace") && !added.getAndSet(true)) {
+                    email("ada.too@example.com", grace_);
+                }
+                return !email.getEmail().startsWith("ada");
+            })));
+        conversation.doRequest("/admin/crudFriend/delete/" + grace_, new MockRequest().method(RequestMethod.POST));
+        assertTrue(added.get());
+        assertNotNull(friends_.restore(grace_));
+    }
+
+    @Test
+    void testARefusalNamesTwentyOfTheEmails() {
+        for (var i = 0; i < 21; i++) {
+            email(String.format("ada%02d@example.com", i), ada_);
+        }
+        var conversation = conversation(new CrudAdmin(datasource_)
+            .entity(CrudFriend.class)
+            .entity(CrudEmail.class, e -> e.editable((c, email) -> !email.getEmail().startsWith("ada"))));
+        conversation.doRequest("/admin/crudFriend/delete/" + ada_);
+        var page = flashAfter(conversation);
+        assertTrue(page.contains("&quot;ada18@example.com&quot; and 2 more, which you can't change."), page);
+    }
+
+    public static class Mail extends rife.validation.MetaData {
+        private Integer id_;
+        private String email_;
+        private CrudFriend friend_;
+
+        public void activateMetaData() {
+            addConstraint(new rife.validation.ConstrainedProperty("id").identifier(true).editable(false));
+            addConstraint(new rife.validation.ConstrainedProperty("email").notNull(true).maxLength(50).listed(true));
+            addConstraint(new rife.validation.ConstrainedProperty("friend").manyToOne().listed(true));
+        }
+
+        public void setId(Integer id) { id_ = id; }
+        public Integer getId() { return id_; }
+        public void setEmail(String email) { email_ = email; }
+        public String getEmail() { return email_; }
+        public void setFriend(CrudFriend friend) { friend_ = friend; }
+        public CrudFriend getFriend() { return friend_; }
+    }
+
+    @Test
+    void testEmailsShownThroughAnotherClassOnTheirTableAreChecked() {
+        var conversation = conversation(new CrudAdmin(datasource_)
+            .entity(CrudFriend.class)
+            .entity(Mail.class, e -> e.table("crudemail").role("editor")));
+        var browse = conversation.doRequest("/admin/crudFriend").getText();
+        assertFalse(browse.contains("/admin/crudFriend/delete/" + ada_), browse);
+        conversation.doRequest("/admin/crudFriend/delete/" + ada_, new MockRequest().method(RequestMethod.POST));
+        assertNotNull(friends_.restore(ada_));
+        assertEquals(ada_, friendOf(adaMail_));
+    }
+
+    @Test
+    void testAFriendRegisteredTwiceIsStillChecked() {
+        var conversation = conversation(new CrudAdmin(datasource_)
+            .entity(CrudFriend.class)
+            .entity(CrudFriend.class, e -> e.slug("friends2"))
+            .entity(CrudEmail.class, e -> e.role("editor")));
+        conversation.doRequest("/admin/crudFriend/delete/" + ada_, new MockRequest().method(RequestMethod.POST));
+        assertNotNull(friends_.restore(ada_));
+        assertEquals(ada_, friendOf(adaMail_));
+    }
+
+    @Test
+    void testAnEmailIsLockedOnlyWhenNoRegistrationLetsItBeEdited() {
+        var mine = conversation(new CrudAdmin(datasource_)
+            .entity(CrudFriend.class)
+            .entity(CrudEmail.class, e -> e.slug("mine"))
+            .entity(CrudEmail.class, e -> e.slug("all").role("editor")));
+        var graceMail = email("grace@example.com", grace_);
+        mine.doRequest("/admin/crudFriend/delete/" + grace_, new MockRequest().method(RequestMethod.POST));
+        assertNull(friends_.restore(grace_));
+        assertNull(friendOf(graceMail));
+
+        var neither = conversation(new CrudAdmin(datasource_)
+            .entity(CrudFriend.class)
+            .entity(CrudEmail.class, e -> e.slug("mine").editable((c, email) -> false))
+            .entity(CrudEmail.class, e -> e.slug("all").role("editor")));
+        neither.doRequest("/admin/crudFriend/delete/" + ada_);
+        var page = flashAfter(neither);
+        assertTrue(page.contains("since it's linked to &quot;ada@example.com&quot;, which"), page);
+    }
+
+    @Test
+    void testTheListFindsALockedEmailPastTheFirstOnes() {
+        for (var i = 0; i < 150; i++) {
+            email(String.format("grace%03d@example.com", i), grace_);
+        }
+        email("ada.last@example.com", grace_);
+        var conversation = conversation(new CrudAdmin(datasource_)
+            .entity(CrudFriend.class)
+            .entity(CrudEmail.class, e -> e.editable((c, email) -> !email.getEmail().startsWith("ada"))));
+        var browse = conversation.doRequest("/admin/crudFriend").getText();
+        assertFalse(browse.contains("/admin/crudFriend/delete/" + grace_), browse);
+    }
 }

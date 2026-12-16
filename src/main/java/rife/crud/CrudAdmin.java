@@ -986,6 +986,35 @@ public class CrudAdmin extends Router {
 
     private final Map<String, Optional<CrudEntity<?>>> referenced_ = new java.util.concurrent.ConcurrentHashMap<>();
 
+    // the entities that store their instances in a table, and the table of
+    // a class, both looked up once the entities can't change anymore
+    List<CrudEntity<?>> entitiesOfTable(String table) {
+        if (!setup_) {
+            return lookUpEntitiesOfTable(table);
+        }
+        return tables_.computeIfAbsent(table.toLowerCase(), key -> lookUpEntitiesOfTable(table));
+    }
+
+    private List<CrudEntity<?>> lookUpEntitiesOfTable(String table) {
+        var result = new ArrayList<CrudEntity<?>>();
+        for (var entity : entities_) {
+            if (entity.createManager(datasource_).getTable().equalsIgnoreCase(table)) {
+                result.add(entity);
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    String tableOf(Class<?> beanClass) {
+        if (!setup_) {
+            return GenericQueryManagerFactory.instance(datasource_, beanClass).getTable();
+        }
+        return classTables_.computeIfAbsent(beanClass, key -> GenericQueryManagerFactory.instance(datasource_, key).getTable());
+    }
+
+    private final Map<String, List<CrudEntity<?>>> tables_ = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<Class<?>, String> classTables_ = new java.util.concurrent.ConcurrentHashMap<>();
+
     // a reference is to a table, which is the one that a class is stored in
     // by default when it names a class, like the foreign key and the
     // validation of the reference have it

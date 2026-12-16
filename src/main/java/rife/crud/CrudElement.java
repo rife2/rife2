@@ -456,52 +456,189 @@ public abstract class CrudElement<T> implements Element {
     // instances at their other ends, so it's refused while one of those
     // can't be changed by the user
     String lockedLinksRefusal(Context c, T instance) {
+        var locked = lockedNames(c, instance, false);
+        if (locked.isEmpty()) {
+            return null;
+        }
+        // a row of an entity that the user can't see is counted, not named
         var names = new ArrayList<String>();
-        for (var property : entity_.pickingProperties()) {
-            var related = referenced(property);
-            // nothing is locked for a user who may edit all of them
-            if (null == related || isVisible(c, related) && !related.getOptions().hasEditableCondition()) {
-                continue;
-            }
-            for (var held : entity_.pickedHeld(instance, property)) {
-                var name = lockedName(c, related, held);
-                if (name != null) {
-                    names.add("\"" + name + "\"");
-                }
+        for (var name : locked) {
+            if (!name.isEmpty()) {
+                names.add(name);
             }
         }
         if (names.isEmpty()) {
-            return null;
+            return named(c, instance) + " can't be deleted, since it's linked to " + locked.size() +
+                   (1 == locked.size() ? " instance" : " instances") + " you can't change.";
         }
         var linked = String.join(", ", names.subList(0, Math.min(names.size(), RELATED_SHOWN)));
-        if (names.size() > RELATED_SHOWN) {
-            linked += " and " + (names.size() - RELATED_SHOWN) + " more";
+        var more = locked.size() - Math.min(names.size(), RELATED_SHOWN);
+        if (more > 0) {
+            linked += " and " + more + " more";
         }
         return named(c, instance) + " can't be deleted, since it's linked to " + linked + ", which you can't change.";
+    }
+
+    boolean hasLockedLinks(Context c, T instance) {
+        return !lockedNames(c, instance, true).isEmpty();
+    }
+
+    // a deletion changes the rows of the links of a relationship to several,
+    // and clears the references of the rows that a collection declared with
+    // manyToOneAssociation() holds, both decided by the table they are in
+    private List<String> lockedNames(Context c, T instance, boolean first) {
+        var names = new java.util.LinkedHashMap<String, String>();
+        for (var property : entity_.pickingProperties()) {
+            var table = admin_.tableOf(entity_.pickedClass(property));
+            var showing = showing(c, table);
+            if (null == showing) {
+                continue;
+            }
+            for (var held : entity_.pickedHeld(instance, property)) {
+                if (addLocked(c, names, table, showing, held) && first) {
+                    return new ArrayList<>(names.values());
+                }
+            }
+        }
+        for (var cleared : clearedReferences()) {
+            var showing = showing(c, cleared.table());
+            if (null == showing) {
+                continue;
+            }
+            // the list only needs to know whether one is locked, which
+            // stops at the first without loading the others
+            if (!pointing(showing.get(0), cleared.column(), entity_.identifierValue(instance), first,
+                held -> !(addLocked(c, names, cleared.table(), showing, held) && first))) {
+                return new ArrayList<>(names.values());
+            }
+        }
+        return new ArrayList<>(names.values());
+    }
+
+    // the entities that show the rows of a table, or null when none does or
+    // when the user may edit every row through one of them
+    private List<CrudEntity<?>> showing(Context c, String table) {
+        var result = admin_.entitiesOfTable(table);
+        for (var entity : result) {
+            if (isVisible(c, entity) && !entity.getOptions().hasEditableCondition()) {
+                return null;
+            }
+        }
+        return result.isEmpty() ? null : result;
+    }
+
+    private boolean addLocked(Context c, java.util.Map<String, String> names, String table, List<CrudEntity<?>> showing, Object held) {
+        var key = table.toLowerCase() + "#" + heldIdentifier(held);
+        var name = lockedName(c, key, showing, held);
+        if (null == name) {
+            return false;
+        }
+        names.put(key, name.isEmpty() ? name : "\"" + name + "\"");
+        return true;
+    }
+
+    // false when next asked to stop; looking for the first locked row
+    // starts with one row, since that often decides
+    private <R> boolean pointing(CrudEntity<R> entity, String column, int identifier, boolean first, java.util.function.Predicate<Object> next) {
+        var manager = entity.createManager(admin_.datasource());
+        var size = first ? 1 : POINTING_BATCH;
+        for (var offset = 0; ; offset += size, size = Math.min(size * 4, POINTING_BATCH)) {
+            var batch = manager.restore(manager.getRestoreQuery().where(column, "=", identifier)
+                .orderBy(manager.getIdentifierColumn()).limit(size).offset(offset));
+            for (var held : batch) {
+                if (!next.test(held)) {
+                    return false;
+                }
+            }
+            if (batch.size() < size) {
+                return true;
+            }
+        }
+    }
+
+    private static final int POINTING_BATCH = 100;
+
+    private record Cleared(String table, String column) {
+    }
+
+    private List<Cleared> cleared_ = null;
+
+    // the tables and columns of the references that a deletion clears, as
+    // core's delete finds them from the collections of the deleted bean
+    private List<Cleared> clearedReferences() {
+        if (cleared_ != null) {
+            return cleared_;
+        }
+        var result = new ArrayList<Cleared>();
+        var associations = entity_.associationProperties();
+        if (!associations.isEmpty()) {
+            var declarations = rife.database.querymanagers.generic.GenericQueryManagerRelationalUtils.obtainManyToOneAssociationDeclarations(
+                entity_.createManager(admin_.datasource()), rife.validation.ConstrainedUtils.getConstrainedInstance(entity_.getBeanClass()));
+            for (var property : associations) {
+                var declaration = declarations.get(property);
+                if (null == declaration) {
+                    continue;
+                }
+                var main_class = declaration.getMainType();
+                var table = admin_.tableOf(main_class);
+                var column = rife.database.querymanagers.generic.GenericQueryManagerRelationalUtils.generateManyToOneJoinColumnName(
+                    rife.validation.ConstrainedUtils.getConstrainedInstance(main_class), declaration.getMainProperty(), declaration.getMainDeclaration());
+                result.add(new Cleared(table, column));
+            }
+        }
+        cleared_ = List.copyOf(result);
+        return cleared_;
     }
 
     private static final String LOCKED_ATTRIBUTE = "rife.crud.locked";
 
     // the name of a linked instance that the user can't change, or null,
     // which every row of a page asks about the instances it links to
-    private <R> String lockedName(Context c, CrudEntity<R> related, Object held) {
+    // a row is locked when none of the entities that show it lets the user
+    // edit it, and is named through the first of them that the user can see,
+    // or empty when there's none
+    private String lockedName(Context c, String key, List<CrudEntity<?>> showing, Object held) {
         @SuppressWarnings("unchecked")
         var cache = (java.util.Map<String, java.util.Optional<String>>) c.attribute(LOCKED_ATTRIBUTE);
         if (null == cache) {
             cache = new java.util.HashMap<>();
             c.setAttribute(LOCKED_ATTRIBUTE, cache);
         }
-        var identifier = heldIdentifier(held);
-        return cache.computeIfAbsent(related.getSlug() + "#" + identifier, key -> {
-            var instance = asRelated(related, held);
-            if (null == instance && identifier >= Integer.MIN_VALUE && identifier <= Integer.MAX_VALUE) {
-                instance = related.createManager(admin_.datasource()).restore((int) identifier);
+        return cache.computeIfAbsent(key, k -> {
+            String name = null;
+            var found = false;
+            for (var entity : showing) {
+                var verdict = lockedIn(c, entity, held);
+                if (null == verdict) {
+                    continue;
+                }
+                if (verdict.isEmpty()) {
+                    return java.util.Optional.empty();
+                }
+                found = true;
+                if (null == name && isVisible(c, entity)) {
+                    name = verdict.get();
+                }
             }
-            if (null == instance || isVisible(c, related) && related.getOptions().isEditable(c, instance)) {
-                return java.util.Optional.empty();
-            }
-            return java.util.Optional.of(nameOf(c, related, instance));
+            return found ? java.util.Optional.of(null == name ? "" : name) : java.util.Optional.<String>empty();
         }).orElse(null);
+    }
+
+    // null when the entity doesn't have the row, empty when the user may
+    // edit it, otherwise its name
+    private <R> java.util.Optional<String> lockedIn(Context c, CrudEntity<R> entity, Object held) {
+        var identifier = heldIdentifier(held);
+        var instance = asRelated(entity, held);
+        if (null == instance && identifier >= Integer.MIN_VALUE && identifier <= Integer.MAX_VALUE) {
+            instance = entity.createManager(admin_.datasource()).restore((int) identifier);
+        }
+        if (null == instance) {
+            return null;
+        }
+        if (isVisible(c, entity) && entity.getOptions().isEditable(c, instance)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(nameOf(c, entity, instance));
     }
 
     // the instances that a relationship to several holds, by their names and

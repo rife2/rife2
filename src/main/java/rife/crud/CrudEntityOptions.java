@@ -412,7 +412,9 @@ public class CrudEntityOptions<T> {
      * <p>A many-to-many link changes the instances at both of its ends, so
      * the condition also decides about the links to an instance from the
      * other side: the checkbox of a refused instance is disabled, and an
-     * instance that's linked to a refused one isn't deleted.
+     * instance that's linked to a refused one isn't deleted. The same goes
+     * for deleting an instance whose {@code manyToOneAssociation()}
+     * collection holds a refused one, since that clears its reference.
      *
      * @param editable the condition that accepts the editable instances
      * @return this options instance

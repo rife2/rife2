@@ -552,4 +552,91 @@ public class TestGenericQueryManagerManyToOne {
             tearDown();
         }
     }
+
+    public static class Owner extends rife.validation.MetaData {
+        private Integer id_;
+        private String name_;
+        private List<Pet> pets_;
+        private List<Toy> toys_;
+
+        public void activateMetaData() {
+            addConstraint(new rife.validation.ConstrainedProperty("id").identifier(true));
+            addConstraint(new rife.validation.ConstrainedProperty("pets").manyToOneAssociation());
+            addConstraint(new rife.validation.ConstrainedProperty("toys").manyToOneAssociation());
+        }
+
+        public void setId(Integer id) { id_ = id; }
+        public Integer getId() { return id_; }
+        public void setName(String name) { name_ = name; }
+        public String getName() { return name_; }
+        public void setPets(List<Pet> pets) { pets_ = pets; }
+        public List<Pet> getPets() { return pets_; }
+        public void setToys(List<Toy> toys) { toys_ = toys; }
+        public List<Toy> getToys() { return toys_; }
+    }
+
+    public static class Pet extends rife.validation.MetaData {
+        private Integer id_;
+        private Owner owner_;
+
+        public void activateMetaData() {
+            addConstraint(new rife.validation.ConstrainedProperty("id").identifier(true));
+            addConstraint(new rife.validation.ConstrainedProperty("owner").manyToOne());
+        }
+
+        public void setId(Integer id) { id_ = id; }
+        public Integer getId() { return id_; }
+        public void setOwner(Owner owner) { owner_ = owner; }
+        public Owner getOwner() { return owner_; }
+    }
+
+    public static class Toy extends rife.validation.MetaData {
+        private Integer id_;
+        private Owner owner_;
+
+        public void activateMetaData() {
+            addConstraint(new rife.validation.ConstrainedProperty("id").identifier(true));
+            addConstraint(new rife.validation.ConstrainedProperty("owner").manyToOne());
+        }
+
+        public void setId(Integer id) { id_ = id; }
+        public Integer getId() { return id_; }
+        public void setOwner(Owner owner) { owner_ = owner; }
+        public Owner getOwner() { return owner_; }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testEveryAssociationOfABeanIsStored(Datasource datasource) {
+        var owners = GenericQueryManagerFactory.instance(datasource, Owner.class);
+        var pets = GenericQueryManagerFactory.instance(datasource, Pet.class);
+        var toys = GenericQueryManagerFactory.instance(datasource, Toy.class);
+        owners.install();
+        pets.install();
+        toys.install();
+        try {
+            var owner = new Owner();
+            owner.setName("Ada");
+            owners.save(owner);
+            var pet = new Pet();
+            pet.setOwner(owner);
+            pets.save(pet);
+            var toy = new Toy();
+            toy.setOwner(owner);
+            toys.save(toy);
+
+            var restored = owners.restore(owner.getId());
+            assertEquals(1, restored.getPets().size());
+            assertEquals(1, restored.getToys().size());
+            restored.setToys(new ArrayList<>());
+            owners.save(restored);
+            restored = owners.restore(owner.getId());
+            assertEquals(1, restored.getPets().size());
+            assertEquals(0, restored.getToys().size());
+        } finally {
+            toys.remove();
+            pets.remove();
+            owners.remove();
+        }
+    }
 }

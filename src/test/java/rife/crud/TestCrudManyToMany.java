@@ -237,6 +237,16 @@ public class TestCrudManyToMany {
     }
 
     @Test
+    void testAPostLinkedToTagsTheUserCantEditUnderAnyRegistrationIsntDeleted() {
+        var conversation = conversation(new CrudAdmin(datasource_)
+            .entity(CrudPost.class)
+            .entity(CrudTag.class, e -> e.role("editor"))
+            .entity(CrudTag.class, e -> e.slug("moreTags").role("editor")));
+        conversation.doRequest("/admin/crudPost/delete/" + notes_, new MockRequest().method(RequestMethod.POST));
+        assertNotNull(posts_.restore(notes_));
+    }
+
+    @Test
     void testATagSubmittedTwiceIsLinkedOnce() {
         var conversation = conversation(both());
         submitTags(conversation, notes_, api_, api_);
