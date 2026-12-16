@@ -710,6 +710,27 @@ public class TestMocksEngine {
     }
 
     @Test
+    void testAPathWithAnAddressInItsQueryIsntAFullUrl() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/login", c -> c.print("login " + c.parameter("next")));
+                get("/go", PathInfoHandling.CAPTURE, c -> c.print("go " + c.pathInfo()));
+            }
+        });
+
+        assertEquals("login https://localhost/account", conversation.doRequest("/login?next=https://localhost/account").getText());
+        assertEquals("login https://example.com/", conversation.doRequest("http://localhost/login?next=https://example.com/").getText());
+        assertEquals("login null", conversation.doRequest("/login#https://example.com/").getText());
+        assertEquals("login https://localhost/account", conversation.doRequest("login?next=https://localhost/account").getText());
+        assertEquals("login null", conversation.doRequest("login#https://example.com/").getText());
+        assertEquals("go https://example.com", conversation.doRequest("/go/https://example.com").getText());
+        assertEquals("login https://localhost/account", conversation.doRequest("login?next=https://localhost/account#top").getText());
+        // a single slash doesn't make it a full URL, so it's routed as a path
+        assertEquals(404, conversation.doRequest("https:/localhost/login").getStatus());
+        assertNull(conversation.doRequest("https://example.com/login?next=http://localhost/"));
+    }
+
+    @Test
     void testALinkOnHttpsCanBeFollowed() {
         var site = new Site() {
             Route target;

@@ -203,7 +203,7 @@ public class MockConversation implements AutoCloseable {
 
         // strip away the server root URL, or fail the request in case
         // the url doesn't start with the correct server root
-        if (url.contains(":/")) {
+        if (isFullUrl(url)) {
             var length = serverRootLength(url, request.getServerRootUrl(-1));
             if (length < 0) {
                 length = serverRootLength(url, request.getScheme() + "://" + request.getServerName() + ":" + request.getServerPort());
@@ -216,6 +216,22 @@ public class MockConversation implements AutoCloseable {
         }
 
         return (MockResponse) runner_.handle(url, request);
+    }
+
+    // like the site runner, an address in the query or the fragment doesn't
+    // make a path a full URL
+    private static boolean isFullUrl(String url) {
+        var end = url.length();
+        var query = url.indexOf('?');
+        if (query != -1) {
+            end = query;
+        }
+        var fragment = url.indexOf('#');
+        if (fragment != -1 && fragment < end) {
+            end = fragment;
+        }
+        var address = url.substring(0, end);
+        return !address.startsWith("/") && address.contains("://");
     }
 
     // the scheme and the host aren't case-sensitive, and the root has to be
