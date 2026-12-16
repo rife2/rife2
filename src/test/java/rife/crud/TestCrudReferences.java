@@ -128,7 +128,7 @@ public class TestCrudReferences {
         var instance = new Categorized();
         instance.setOwnerId(7);
         var builder = new CrudFormBuilder(new CrudEntity<>(Categorized.class, new CrudEntityOptions<>()), rife.template.TemplateFactory.HTML.get("crud.fields"), true);
-        builder.choices(property -> java.util.List.of(new CrudElement.Choice("7", "Ada")));
+        builder.choices(property -> java.util.List.of(new CrudElement.Choice("7", "Ada", false)));
         var fields = builder.generateFields(instance);
         // a number that can't be null always refers to something, and isn't chosen for you
         assertTrue(fields.contains("name=\"categoryId\"><option value=\"\" selected>Choose…</option><option value=\"7\">Ada</option>"), fields);

@@ -66,15 +66,17 @@ class Administrator {
     }
 
     Document submit(FormElement form, String... typed) {
-        var values = new LinkedHashMap<String, String>();
+        // ticked checkboxes that share a name each send their value, like
+        // a browser does, and a typed value replaces all of them
+        var values = new LinkedHashMap<String, java.util.List<String>>();
         for (var field : form.formData()) {
-            values.put(field.key(), field.value());
+            values.computeIfAbsent(field.key(), key -> new java.util.ArrayList<>()).add(field.value());
         }
         for (var i = 0; i < typed.length; i += 2) {
             if (typed[i + 1] == null) {
                 values.remove(typed[i]);
             } else {
-                values.put(typed[i], typed[i + 1]);
+                values.put(typed[i], java.util.List.of(typed[i + 1]));
             }
         }
 
@@ -87,7 +89,7 @@ class Administrator {
             action = action.replaceFirst("\\?.*$", "");
         }
         for (var value : values.entrySet()) {
-            request.parameter(value.getKey(), value.getValue());
+            request.parameter(value.getKey(), value.getValue().toArray(new String[0]));
         }
         return follow(conversation.doRequest(action, request), action);
     }
@@ -165,6 +167,19 @@ class Administrator {
     // the help, the error and the conflict that are written underneath it
     static void assertFormIsLabelled(Document page) {
         for (var control : page.select("form.crud-form input:not([type=hidden]), form.crud-form select, form.crud-form textarea")) {
+            // a checkbox that picks one instance is labelled by the label
+            // that holds it, while its group is the one that's described
+            if (control.parent().is("label.crud-pick")) {
+                var group = control.closest("fieldset.crud-picks");
+                assertNotNull(group, "a pick outside its group: " + control);
+                assertFalse(group.select("> legend").text().isEmpty(), "a group without a legend: " + group.id());
+                var described = group.attr("aria-describedby");
+                for (var note : group.select("> .crud-help, > .crud-fielderror, > .crud-conflict")) {
+                    assertTrue((" " + described + " ").contains(" " + note.id() + " "), group.id() + " isn't described by " + note.id());
+                }
+                assertFalse(control.hasAttr("aria-invalid"), "aria-invalid on a pick of " + group.id());
+                continue;
+            }
             var id = control.id();
             assertFalse(id.isEmpty(), "a control without an id: " + control);
             assertEquals(1, page.select("label[for=" + id + "]").size(), "label of " + id);

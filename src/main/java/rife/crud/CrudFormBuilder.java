@@ -376,6 +376,10 @@ class CrudFormBuilder {
                 return bounded(subject, constraint, constraint.getRangeBegin(), constraint.getRangeEnd(), "at least", "at most");
             }
         }
+        // the checkboxes only offer rows that exist
+        if (entity_.isPicking(property)) {
+            return subject + " has to be chosen from the list.";
+        }
         // the query manager checks that a reference leads to a row, which a
         // select of the rows can only miss when nothing was chosen
         if (constraint != null && constraint.hasManyToOne() && choices_.apply(property) != null) {
@@ -427,6 +431,12 @@ class CrudFormBuilder {
     }
 
     private String field(Object instance, String property, ValidationError error) {
+        // the instances are picked from the ones that their own entity in
+        // the administration lists, so without it the field isn't offered
+        // and a submission leaves what's held alone
+        if (entity_.isPicking(property) && null == choices_.apply(property)) {
+            return "";
+        }
         var constraint = entity_.getConstraint(property);
         var type = propertyType(property);
         // some types are read back from their own literal instead of through
@@ -438,7 +448,7 @@ class CrudFormBuilder {
         fields_.setValueEncoded("crud:property", property);
         fields_.setValueEncoded("crud:label", label(property));
 
-        if (constraint != null && constraint.isNotNull()) {
+        if (constraint != null && constraint.isNotNull() && !entity_.isPicking(property)) {
             fields_.setBlock("crud:required", "required");
         } else {
             fields_.blankValue("crud:required");
@@ -493,10 +503,21 @@ class CrudFormBuilder {
             fields_.setValueEncoded("crud:describedIds", String.join(" ", described));
             aria.append(fields_.getBlock("describedBy"));
         }
-        if (error != null) {
+        // a group of checkboxes is described as a whole, while being
+        // invalid is said of a control
+        if (error != null && !entity_.isPicking(property)) {
             aria.append(fields_.getBlock("ariaInvalid"));
         }
         fields_.setValue("crud:aria", aria.toString());
+
+        if (entity_.isPicking(property)) {
+            fields_.setValue("crud:control", picks(instance, property, choices_.apply(property)));
+            var result = fields_.getBlock("field:picks");
+            fields_.removeValues(java.util.List.of("crud:property", "crud:label", "crud:control",
+                "crud:required", "crud:invalid", "crud:error", "crud:message", "crud:help", "crud:helpText",
+                "crud:conflict", "crud:conflictValue", "crud:describedIds", "crud:aria"));
+            return result;
+        }
 
         fields_.blankValue("crud:fieldKind");
 
@@ -584,6 +605,37 @@ class CrudFormBuilder {
             fields_.appendBlock("crud:options", submitted.equals(value) ? "option:selected" : "option");
         }
         return fields_.getBlock("select");
+    }
+
+    // a checkbox for every instance that can be picked, by its name, while
+    // what is submitted is its identifier
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private String picks(Object instance, String property, List<CrudElement.Choice> choices) {
+        if (choices.isEmpty()) {
+            return fields_.getBlock("picks:none");
+        }
+        var held = new java.util.HashSet<String>();
+        for (var identifier : ((CrudEntity) entity_).pickedIdentifiers(instance, property)) {
+            held.add(String.valueOf(identifier));
+        }
+        var result = new StringBuilder();
+        for (var choice : choices) {
+            fields_.setValueEncoded("crud:optionValue", choice.value());
+            fields_.setValueEncoded("crud:optionLabel", choice.label());
+            if (held.contains(choice.value())) {
+                fields_.setBlock("crud:checked", "checked");
+            } else {
+                fields_.blankValue("crud:checked");
+            }
+            if (choice.locked()) {
+                fields_.setBlock("crud:locked", "locked");
+            } else {
+                fields_.blankValue("crud:locked");
+            }
+            result.append(fields_.getBlock("pick"));
+        }
+        fields_.removeValues(java.util.List.of("crud:optionValue", "crud:optionLabel", "crud:checked", "crud:locked"));
+        return result.toString();
     }
 
     // picks the instance that a property refers to by its name, while what
@@ -837,6 +889,9 @@ class CrudFormBuilder {
     // what it was given, since a format that groups or decorates a value
     // writes something that isn't the value anymore
     private String value(Object instance, String property, boolean formatted) {
+        if (entity_.isPicking(property)) {
+            return "";
+        }
         var constraint = entity_.getConstraint(property);
         // a value that couldn't be converted never reached the instance, so
         // the form shows what was typed instead of what it still holds

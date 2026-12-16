@@ -18,3 +18,8 @@
 }
 .crud-entity-articles #crud-body { min-height: 16rem; }
 .crud-page-delete .crud-details { border-left: 3px solid var(--crud-danger); padding-left: var(--crud-gap); }
+
+.newsroom-welcome { margin: 0 0 1rem; font-size: 1.05rem; }
+.newsroom-newest { margin-top: 1.5rem; }
+.newsroom-newest h2 { margin: 0 0 .4rem; font-size: 1rem; }
+.newsroom-newest ul { margin: 0; padding-left: 1.2rem; }

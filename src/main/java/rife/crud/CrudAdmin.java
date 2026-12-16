@@ -990,6 +990,21 @@ public class CrudAdmin extends Router {
     // by default when it names a class, like the foreign key and the
     // validation of the reference have it
     private CrudEntity<?> lookUpReferencedEntity(CrudEntity<?> entity, String property) {
+        // the instances that a relationship to several holds are stored in
+        // the table of their class
+        if (entity.isPicking(property)) {
+            var table = GenericQueryManagerFactory.instance(datasource_, entity.pickedClass(property)).getTable();
+            CrudEntity<?> found = null;
+            for (var candidate : entities_) {
+                if (candidate.createManager(datasource_).getTable().equalsIgnoreCase(table)) {
+                    if (found != null) {
+                        return null;
+                    }
+                    found = candidate;
+                }
+            }
+            return found;
+        }
         var reference = entity.reference(property);
         if (null == reference) {
             return null;

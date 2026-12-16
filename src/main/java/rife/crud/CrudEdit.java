@@ -408,6 +408,10 @@ public class CrudEdit<T> extends CrudElement<T> {
             var now = entity_.inputValue(stored, property);
             var submitted = entity_.inputValue(filled, property);
             if (!java.util.Objects.equals(now, submitted)) {
+                if (entity_.isPicking(property)) {
+                    hints.put(property, cappedNamesOf(pickedInstances(c, stored, property)));
+                    continue;
+                }
                 var referenced = referencedInstance(c, stored, property);
                 var label = null == referenced ? entity_.valueLabel(property, entity_.rawValue(stored, property)) : referenced.name();
                 hints.put(property, now == null ? "" : label != null ? label : entity_.displayedAnswer(property, now));

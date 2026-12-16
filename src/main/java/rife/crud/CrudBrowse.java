@@ -373,7 +373,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 t.appendBlock("crud:rowActions", action.isConfirmed() ? "crud:customAction:confirm" : "crud:customAction");
             }
 
-            if (entity_.getOptions().isDeletable(c, instance)) {
+            if (entity_.getOptions().isDeletable(c, instance) && null == lockedLinksRefusal(c, instance)) {
                 t.setValueEncoded("crud:deleteUrl", c.urlFor(routes.delete).pathInfo(String.valueOf(id)).params(state));
                 t.appendBlock("crud:rowActions", "crud:deleteAction");
             }

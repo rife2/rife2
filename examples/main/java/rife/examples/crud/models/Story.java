@@ -9,6 +9,7 @@ import rife.validation.MetaData;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 
 public class Story extends MetaData {
     private Integer id_;
@@ -21,6 +22,7 @@ public class Story extends MetaData {
     private boolean featured_;
     private String summary_;
     private String body_;
+    private List<Topic> topics_;
 
     public void activateMetaData() {
         addConstraint(new ConstrainedProperty("title").notNull(true).notEmpty(true).maxLength(80).listed(true).position(0));
@@ -32,6 +34,7 @@ public class Story extends MetaData {
         addConstraint(new ConstrainedProperty("featured").name("On the front page"));
         addConstraint(new ConstrainedProperty("summary").maxLength(200));
         addConstraint(new ConstrainedProperty("body").notNull(true).notEmpty(true).maxLength(5000));
+        addConstraint(new ConstrainedProperty("topics").manyToManyAssociation().listed(true).position(5));
     }
 
     public void    setId(Integer id)                { id_ = id; }
@@ -54,4 +57,6 @@ public class Story extends MetaData {
     public String  getSummary()                     { return summary_; }
     public void    setBody(String body)             { body_ = body; }
     public String  getBody()                        { return body_; }
+    public void    setTopics(List<Topic> topics)    { topics_ = topics; }
+    public List<Topic> getTopics()                  { return topics_; }
 }

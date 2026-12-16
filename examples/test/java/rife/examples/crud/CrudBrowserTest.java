@@ -169,7 +169,7 @@ class CrudBrowserTest {
             assertEquals("'Rowing club takes the regional cup' is waiting for review.", flash(page));
             assertEquals("crud-row-4", page.getUrl().getRef());
             page = press(row(page, "Rowing club takes the regional cup"), "Publish");
-            assertEquals("Publish: Article \"Rowing club takes the regional cup\"", page.<HtmlElement>getFirstByXPath("//h1").getTextContent());
+            assertEquals("Publish \"Rowing club takes the regional cup\"", page.<HtmlElement>getFirstByXPath("//h1").getTextContent());
             // cancelling goes back without publishing
             page = page.getAnchorByText("Cancel").click();
             assertEquals("review", site_.newsroom.stories.restore(4).getStatus());

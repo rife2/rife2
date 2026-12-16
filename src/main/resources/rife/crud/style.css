@@ -182,7 +182,7 @@ a.crud-reference { color: var(--crud-accent-text); }
 .crud-card-summary { flex-basis: 100%; font-size: .82rem; color: var(--crud-muted); }
 .crud-form { background: var(--crud-surface); border: 1px solid var(--crud-border); border-radius: var(--crud-radius); padding: 1rem; display: grid; gap: .9rem; }
 .crud-section { display: grid; gap: .9rem; margin: 0; padding: .9rem 1rem 1rem; border: 1px solid var(--crud-border); border-radius: var(--crud-radius); }
-.crud-section legend { padding: 0 .35rem; font-size: .82rem; font-weight: 600; color: var(--crud-muted); }
+.crud-section > legend { padding: 0 .35rem; font-size: .82rem; font-weight: 600; color: var(--crud-muted); }
 .crud-field { display: grid; gap: .3rem; }
 .crud-field label { font-size: .82rem; color: var(--crud-muted); }
 .crud-field abbr { text-decoration: none; color: var(--crud-danger-text); }
@@ -194,6 +194,12 @@ a.crud-reference { color: var(--crud-accent-text); }
 .crud-checkfield > input { order: -1; width: 1.1rem; height: 1.1rem; margin: 0; }
 .crud-checkfield > label { font-size: inherit; color: var(--crud-ink); }
 .crud-checkfield > p { grid-column: 1 / -1; }
+.crud-picks { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); column-gap: 1rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.crud-picks > legend { padding: 0; margin-bottom: .3rem; font-size: .82rem; color: var(--crud-muted); }
+.crud-picks > p { grid-column: 1 / -1; }
+.crud-picks .crud-pick { display: flex; align-items: center; gap: .5rem; font-size: inherit; color: var(--crud-ink); }
+.crud-picks .crud-pick input { width: 1.1rem; height: 1.1rem; margin: 0; padding: 0; flex: none; }
+.crud-picks-none { margin: 0; color: var(--crud-muted); }
 .crud-invalid input, .crud-invalid select, .crud-invalid textarea { border-color: var(--crud-danger); }
 .crud-help { margin: .25rem 0 0; font-size: .85em; color: var(--crud-muted); }
 .crud-fielderror { margin: 0; font-size: .8rem; color: var(--crud-danger-text); }

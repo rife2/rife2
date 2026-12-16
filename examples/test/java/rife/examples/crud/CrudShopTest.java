@@ -94,7 +94,7 @@ class CrudShopTest {
     void aProductIsAddedAfterItsMistakesAreCorrected() {
         var page = admin_.click(admin_.open("/shop/products"), "Add Product");
         assertEquals("Add Product · Corner Shop", page.title());
-        assertEquals(List.of("Catalog", "Sales"), page.select("fieldset.crud-section legend").eachText());
+        assertEquals(List.of("Catalog", "Sales"), page.select("fieldset.crud-section > legend").eachText());
         assertEquals("Three capitals, a hyphen and four digits, like TEA-0042.", page.getElementById("crud-sku-help").text());
         assertTrue(page.getElementById("crud-active").hasAttr("checked"));
         assertFormIsLabelled(page);
@@ -118,8 +118,10 @@ class CrudShopTest {
             "name", "Gunpowder", "sku", "TEA-0001", "categoryId", "1", "price", "5.75", "stock", "12");
         assertEquals(List.of("SKU is already taken."), errors(page));
 
-        page = admin_.submit(page, "form.crud-form", "sku", "TEA-0005");
+        // typed in lowercase, it's stored in capitals
+        page = admin_.submit(page, "form.crud-form", "sku", " tea-0005");
         assertEquals("Product \"Gunpowder\" has been added.", flash(page));
+        assertEquals("TEA-0005", column(page, "sku").get(column(page, "name").indexOf("Gunpowder")));
         assertEquals("good", flashKind(page));
         assertEquals(8, shop_.products.count());
     }
@@ -188,7 +190,9 @@ class CrudShopTest {
     @Test
     void onlyDiscontinuedProductsCanBeDeleted() {
         var page = admin_.open("/shop/products");
-        assertEquals(List.of("Edit", "Restock"), offered(row(page, "Earl Grey")));
+        // an active product also leads to its page in the storefront
+        assertEquals(List.of("Edit", "Storefront", "Restock"), offered(row(page, "Earl Grey")));
+        assertEquals("https://example.com/products/TEA-0001", row(page, "Earl Grey").selectFirst("a:contains(Storefront)").attr("href"));
         assertEquals(List.of("Edit", "Delete"), offered(row(page, "Chai Blend")));
 
         // typing the address of the deletion doesn't get around it
@@ -209,6 +213,7 @@ class CrudShopTest {
         page = admin_.submit(page, "form.crud-form");
         assertEquals("Product \"Chai Blend\" has been deleted.", flash(page));
         assertEquals(6, shop_.products.count());
+        assertEquals(List.of("removed TEA-0004 from the storefront"), shop_.audit);
     }
 
     @Test

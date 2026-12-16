@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.util.Date;
+import java.util.List;
 
 public class Ticket extends MetaData {
     private Integer id_;
@@ -28,6 +29,7 @@ public class Ticket extends MetaData {
     private BigDecimal hours_;
     private String description_;
     private String internalNotes_;
+    private List<Label> labels_;
 
     public void activateMetaData() {
         addConstraint(new ConstrainedProperty("reference").notNull(true).regexp("HD-[0-9]{4}").maxLength(7).unique(true).listed(true).position(0));
@@ -38,6 +40,7 @@ public class Ticket extends MetaData {
         addConstraint(new ConstrainedProperty("status").notNull(true).inList("open", "waiting", "closed").maxLength(10).editable(false).listed(true).position(3));
         addConstraint(new ConstrainedProperty("due").format(new SimpleDateFormat("yyyy-MM-dd")).listed(true).position(4));
         addConstraint(new ConstrainedProperty("openedAt").name("Opened").notNull(true).editable(false).format(new SimpleDateFormat("yyyy-MM-dd HH:mm")));
+        addConstraint(new ConstrainedProperty("labels").manyToMany().listed(true).position(6));
         addConstraint(new ConstrainedProperty("assigneeId").name("Assignee").manyToOne(Agent.class, "id").listed(true).position(5));
         addConstraint(new ConstrainedProperty("confirmed").name("Confirmed by the requester"));
         addConstraint(new ConstrainedProperty("hours").precision(5).scale(2).rangeBegin(new BigDecimal("0.00")).rangeEnd(new BigDecimal("100.00")));
@@ -75,4 +78,6 @@ public class Ticket extends MetaData {
     public String     getDescription()                       { return description_; }
     public void       setInternalNotes(String internalNotes) { internalNotes_ = internalNotes; }
     public String     getInternalNotes()                     { return internalNotes_; }
+    public void       setLabels(List<Label> labels)          { labels_ = labels; }
+    public List<Label> getLabels()                           { return labels_; }
 }

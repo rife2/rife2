@@ -527,4 +527,29 @@ public class TestGenericQueryManagerManyToOne {
             tearDown();
         }
     }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testARestoredInstanceKeepsItsAssociationsWhenSavedAgain(Datasource datasource) {
+        setup(datasource);
+        try {
+            var second = new MOSecondBean();
+            second.setSecondString("second");
+            for (var name : new String[]{"A", "B"}) {
+                var first = new MOFirstBean();
+                first.setFirstString(name);
+                first.setSecondBean(second);
+                firstManager_.save(first);
+            }
+
+            // the collection of a restored instance is only read when it's
+            // used, so saving it again without touching it keeps it
+            var restored = secondManager_.restore(second.getIdentifier());
+            restored.setSecondString("changed");
+            secondManager_.save(restored);
+            assertEquals(2, secondManager_.restore(second.getIdentifier()).getFirstBeans().size());
+        } finally {
+            tearDown();
+        }
+    }
 }

@@ -78,6 +78,14 @@ public class CrudShop extends Site {
                 .help("active", "Only active products are shown in the storefront.")
                 .section("Catalog", "name", "sku", "categoryId", "description")
                 .section("Sales", "price", "stock", "active")
+                // a SKU typed in lowercase is still the right one
+                .prepare((c, product) -> {
+                    if (product.getSku() != null) {
+                        product.setSku(product.getSku().trim().toUpperCase(java.util.Locale.ROOT));
+                    }
+                })
+                .rowLink("Storefront", (c, product) -> product.isActive() && product.getSku() != null
+                    ? "https://example.com/products/" + StringUtils.encodeUrl(product.getSku()) : null)
                 .column("price", (c, product, value) ->
                     CrudCell.html("<span class=\"shop-price\">&euro; " + StringUtils.encodeHtml(value) + "</span>"))
                 .column("stock", (c, product, value) ->
@@ -89,6 +97,8 @@ public class CrudShop extends Site {
                     return deactivated && product.getStock() > 0 ? "A product that still has stock can't be deactivated." : null;
                 })
                 .deletable((c, product) -> !product.isActive())
+                // the storefront only forgets a product once it's really gone
+                .afterDeleteCommit((c, product) -> audit.add("removed " + product.getSku() + " from the storefront"))
                 .action("restock", "Restock", (c, product) -> {
                     product.setStock(product.getStock() + 10);
                     products.save(product);

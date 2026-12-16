@@ -498,9 +498,8 @@ public class CrudEntity<T> {
     }
 
     // checks whether a property can be shown in a table and entered through
-    // a form: the content of a file, the instances that point back, the ones
-    // that a relationship points to and the values of a collection all need
-    // more than the text, the checkbox and the select that are generated
+    // a form: the content of a file, the instances that point back and the
+    // values of a collection need more than the controls that are generated
     private boolean isDisplayable(String property) {
         return null == undisplayable(property);
     }
@@ -511,8 +510,9 @@ public class CrudEntity<T> {
         // a relationship that points at one other instance shows it by its
         // name when its entity is in the administration and as its
         // identifier otherwise, while the instances that point back are
-        // listed below the form, and the ones that point at several need a
-        // control that picks them and would fill a table cell with all of them
+        // listed below the form, and a relationship to several picks them
+        // with checkboxes when it holds them in a collection that the query
+        // manager can store
         if (constraint != null) {
             if (constraint.isFile()) {
                 return "the content of a file needs a field that uploads one";
@@ -520,8 +520,16 @@ public class CrudEntity<T> {
             if (constraint.hasManyToOneAssociation()) {
                 return "the instances that point back at this one are listed below the edit form, not in a field";
             }
-            if (constraint.hasManyToMany()) {
-                return "a relationship to several instances needs a control that picks them";
+            if (constraint.hasManyToMany() || constraint.hasManyToManyAssociation()) {
+                var type = propertyType(beanClass_, property);
+                if (type != Collection.class && type != List.class && type != java.util.Set.class) {
+                    return "a relationship to several instances is held by a Collection, a List or a Set";
+                }
+                var picked = pickedClass(property);
+                if (null == picked || ClassUtils.isBasic(picked)) {
+                    return "a relationship to several instances holds instances of another bean";
+                }
+                return null;
             }
         }
 
@@ -660,14 +668,13 @@ public class CrudEntity<T> {
             // the user types, like the confirmation of another one, so what
             // decides is whether it's kept out on purpose rather than
             // whether it ends up in a column
-            if (!isSaved(property) && !isInstanceReference(property) && (constraint == null || !constraint.isSameAs())) {
+            if (!isSaved(property) && !isInstanceReference(property) && !isPicking(property) && (constraint == null || !constraint.isSameAs())) {
                 continue;
             }
             if (constraint != null && !constraint.isEditable()) {
                 continue;
             }
-            // an upload and a relationship are entered through fields that
-            // aren't generated yet
+            // an upload is entered through a field that isn't generated yet
             if (!isDisplayable(property)) {
                 continue;
             }
@@ -1151,6 +1158,9 @@ public class CrudEntity<T> {
             if (isInstanceReference(property)) {
                 return String.valueOf(identifierOf(value));
             }
+            if (isPicking(property)) {
+                return joined(pickedIdentifiers(instance, property));
+            }
             var constraint = formattingConstraint(property);
             if (null == constraint || null == constraint.getFormat()) {
                 var readable = readableDateFormat(value);
@@ -1165,6 +1175,17 @@ public class CrudEntity<T> {
             // what is actually stored
             throw new PropertyAccessException(beanClass_, property, e);
         }
+    }
+
+    private static String joined(List<Long> identifiers) {
+        var result = new StringBuilder();
+        for (var identifier : identifiers) {
+            if (!result.isEmpty()) {
+                result.append(", ");
+            }
+            result.append(identifier);
+        }
+        return result.toString();
     }
 
     // what a property refers to when it holds an instance of another bean,
@@ -1186,10 +1207,80 @@ public class CrudEntity<T> {
         return type != null && !ClassUtils.isBasic(type);
     }
 
+    // a relationship to several instances, from either of its sides, which
+    // a form picks with a checkbox for each instance it can hold
+    boolean isPicking(String property) {
+        var constraint = constraints_.get(property);
+        return constraint != null && (constraint.hasManyToMany() || constraint.hasManyToManyAssociation()) && isDisplayable(property);
+    }
+
+    // the class of the instances that a relationship to several holds, as
+    // the query manager decides it, from the constraint or else from the
+    // type of the collection
+    Class<?> pickedClass(String property) {
+        var constraint = constraints_.get(property);
+        Class<?> associated = null;
+        if (constraint.hasManyToMany()) {
+            associated = constraint.getManyToMany().getAssociatedClass();
+        } else if (constraint.hasManyToManyAssociation()) {
+            associated = constraint.getManyToManyAssociation().getAssociatedClass();
+        }
+        if (associated != null) {
+            return associated;
+        }
+        try {
+            for (var descriptor : java.beans.Introspector.getBeanInfo(beanClass_).getPropertyDescriptors()) {
+                if (descriptor.getName().equals(property) && descriptor.getReadMethod() != null &&
+                    descriptor.getReadMethod().getGenericReturnType() instanceof java.lang.reflect.ParameterizedType parameterized &&
+                    parameterized.getActualTypeArguments()[0] instanceof Class<?> held) {
+                    return held;
+                }
+            }
+        } catch (java.beans.IntrospectionException e) {
+            return null;
+        }
+        return null;
+    }
+
+    // the identifiers of the instances that a relationship to several holds,
+    // in their order, so that the same instances always read the same
+    List<Long> pickedIdentifiers(T instance, String property) {
+        var result = new ArrayList<Long>();
+        for (var item : pickedHeld(instance, property)) {
+            result.add(((Number) identifierOf(item)).longValue());
+        }
+        result.sort(null);
+        return result;
+    }
+
+    // the instances that a relationship to several holds, as they were read
+    // with it, which spares reading each of them again
+    List<Object> pickedHeld(T instance, String property) {
+        var result = new ArrayList<Object>();
+        if (rawValue(instance, property) instanceof Collection<?> held) {
+            for (var item : held) {
+                if (item != null && identifierOf(item) instanceof Number) {
+                    result.add(item);
+                }
+            }
+        }
+        return result;
+    }
+
     // the class of the instance that a relationship holds
     Class<?> referencedClass(String property) {
         var associated = reference(property).getAssociatedClass();
         return associated != null ? associated : propertyType(beanClass_, property);
+    }
+
+    List<String> pickingProperties() {
+        var result = new ArrayList<String>();
+        for (var property : constraints_.keySet()) {
+            if (isPicking(property)) {
+                result.add(property);
+            }
+        }
+        return result;
     }
 
     // the properties that point at another instance, and the ones that
@@ -1277,6 +1368,9 @@ public class CrudEntity<T> {
         }
         if (isInstanceReference(property)) {
             return "number";
+        }
+        if (isPicking(property)) {
+            return "reference";
         }
         if (boolean.class == type || Boolean.class == type) {
             return "bool";
@@ -1399,6 +1493,9 @@ public class CrudEntity<T> {
             }
             if (isInstanceReference(property)) {
                 return String.valueOf(identifierOf(value));
+            }
+            if (isPicking(property)) {
+                return joined(pickedIdentifiers(instance, property));
             }
             return BeanUtils.formatPropertyValueForInput(value, propertyType(beanClass_, property), getConstraint(property));
         } catch (BeanUtilsException e) {

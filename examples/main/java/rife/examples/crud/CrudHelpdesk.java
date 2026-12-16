@@ -17,6 +17,7 @@ import rife.engine.Server;
 import rife.engine.Site;
 import rife.engine.elements.CsrfProtected;
 import rife.examples.crud.models.Agent;
+import rife.examples.crud.models.Label;
 import rife.examples.crud.models.Priority;
 import rife.examples.crud.models.Ticket;
 import rife.examples.crud.models.TicketEvent;
@@ -29,8 +30,8 @@ import java.util.Map;
 
 /**
  * An internal helpdesk: tickets with the fields that a real form ends up
- * with, the agents that they're assigned to, and a log that the helpdesk
- * writes by itself.
+ * with, the agents that they're assigned to, the labels that they're
+ * sorted under, and a log that the helpdesk writes by itself.
  * <p>The options of the tickets are a class of their own, which is how an
  * administration stays readable once its rules grow.
  */
@@ -39,6 +40,7 @@ public class CrudHelpdesk extends Site {
     public final GenericQueryManager<Ticket> tickets;
     public final GenericQueryManager<Agent> agents;
     public final GenericQueryManager<TicketEvent> log;
+    public final GenericQueryManager<Label> labels;
 
     public CrudAdmin admin;
 
@@ -51,6 +53,7 @@ public class CrudHelpdesk extends Site {
         tickets = GenericQueryManagerFactory.instance(datasource, Ticket.class);
         agents = GenericQueryManagerFactory.instance(datasource, Agent.class);
         log = GenericQueryManagerFactory.instance(datasource, TicketEvent.class);
+        labels = GenericQueryManagerFactory.instance(datasource, Label.class);
     }
 
     public void setup() {
@@ -64,7 +67,8 @@ public class CrudHelpdesk extends Site {
             .environment("staging")
             .link("Intranet", "https://intranet.example.com")
             .head(c -> "<link rel=\"stylesheet\" href=\"" + c.urlFor(style) + "\">")
-            // the agents come first, since the tickets refer to them
+            // the agents and the labels come first, since the tickets refer
+            // to them
             .entity(Agent.class, e -> e
                 .slug("agents")
                 .help("extension", "The three digits of the desk phone.")
@@ -73,13 +77,18 @@ public class CrudHelpdesk extends Site {
                     var assigned = tickets.count(tickets.getCountQuery().where("assigneeId", "=", agent.getId()));
                     return assigned > 0 ? agent.getName() + " still has " + (assigned == 1 ? "a ticket." : assigned + " tickets.") : null;
                 }))
+            .entity(Label.class, e -> e
+                .slug("labels"))
             .entity(Ticket.class, new TicketOptions())
             .entity(TicketEvent.class, e -> e
                 .slug("log")
                 .label("Log entry").labelPlural("Log entries")
                 .pageSize(10)
-                // the helpdesk writes the log by itself
-                .readOnly());
+                // the helpdesk writes the log by itself, and the newest entry
+                // is the one that's looked for
+                .readOnly()
+                .sortByDescending("happened"))
+            .menuGroup("Setup", "agents", "labels");
 
         group("/helpdesk", new Router() {
             public void setup() {
@@ -93,9 +102,16 @@ public class CrudHelpdesk extends Site {
         TicketOptions() {
             slug("tickets");
             pageSize(5);
+            // the edit page shows when the ticket came in, which nobody
+            // changes, and narrower screens leave out the less important
+            // columns
+            details("openedAt");
+            secondaryColumns("due", "labels");
+            // the search also looks through what the requester wrote
+            searchAlso("description");
 
             section("Request", "reference", "subject", "requester", "category", "description");
-            section("Handling", "priority", "due", "assigneeId", "internalNotes");
+            section("Handling", "priority", "due", "assigneeId", "labels", "internalNotes");
             section("Outcome", "confirmed", "hours", "billable");
 
             help("reference", "HD- followed by four digits, as printed on the request form.");
@@ -177,12 +193,16 @@ public class CrudHelpdesk extends Site {
         var ben = agents.save(agent("Ben Visser", "ben@example.com", "second line", 305));
         agents.save(agent("Chloé Martin", "chloe@example.com", "field", null));
 
-        tickets.save(ticket("HD-0101", "Laptop won't charge", "kim@example.com", Priority.HIGH, "hardware", "open", ada));
-        tickets.save(ticket("HD-0102", "Can't reach the shared drive", "omar@example.com", Priority.NORMAL, "access", "waiting", ada));
+        var charger = tickets.save(ticket("HD-0101", "Laptop won't charge", "kim@example.com", Priority.HIGH, "hardware", "open", ada));
+        var drive = tickets.save(ticket("HD-0102", "Can't reach the shared drive", "omar@example.com", Priority.NORMAL, "access", "waiting", ada));
         tickets.save(ticket("HD-0103", "Invoice tool shows 50% VAT", "lena@example.com", Priority.URGENT, "software", "open", ben));
-        tickets.save(ticket("HD-0104", "New starter needs an account", "hr@example.com", Priority.LOW, "access", "open", null));
-        tickets.save(ticket("HD-0105", "Projector in room 2 flickers", "kim@example.com", Priority.LOW, "hardware", "closed", ben));
-        tickets.save(ticket("HD-0106", "Password reset", "omar@example.com", Priority.NORMAL, "access", "closed", null));
+        var starter = tickets.save(ticket("HD-0104", "New starter needs an account", "hr@example.com", Priority.LOW, "access", "open", null));
+        var projector = tickets.save(ticket("HD-0105", "Projector in room 2 flickers", "kim@example.com", Priority.LOW, "hardware", "closed", ben));
+        var reset = tickets.save(ticket("HD-0106", "Password reset", "omar@example.com", Priority.NORMAL, "access", "closed", null));
+
+        labels.save(label("accounts", starter, reset));
+        labels.save(label("network", drive));
+        labels.save(label("on site", charger, projector));
     }
 
     private static Agent agent(String name, String email, String team, Integer extension) {
@@ -192,6 +212,17 @@ public class CrudHelpdesk extends Site {
         agent.setTeam(team);
         agent.setExtension(extension);
         return agent;
+    }
+
+    private Label label(String name, int... held) {
+        var label = new Label();
+        label.setName(name);
+        var held_tickets = new java.util.LinkedHashSet<Ticket>();
+        for (var id : held) {
+            held_tickets.add(tickets.restore(id));
+        }
+        label.setTickets(held_tickets);
+        return label;
     }
 
     private static Ticket ticket(String reference, String subject, String requester, Priority priority, String category, String status, Integer assignee) {

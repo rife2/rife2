@@ -67,11 +67,25 @@ class CrudNewsroomTest {
     }
 
     @Test
-    void anEditorOnlySeesTheArticles() {
+    void anEditorDoesntSeeTheMenuItems() {
         var erin = loggedIn("erin.e");
         var page = erin.open(ADMIN);
-        assertEquals(List.of("Articles"), page.select(".crud-card-label").eachText());
-        assertEquals(List.of("Overview", "Articles", "Log out"), menu(page));
+        assertEquals(List.of("Articles", "Topics"), page.select(".crud-card-label").eachText());
+        assertEquals(List.of("Overview", "Articles", "Topics", "Log out"), menu(page));
+        // the overview says what waits, counts the drafts, and lists the
+        // newest articles under the counts
+        assertEquals("2 articles wait for a review.", page.selectFirst(".newsroom-welcome").text());
+        assertEquals("2 drafts", page.selectFirst(".crud-card-summary").text());
+        var draft = newsroom_.stories.restore(newsroom_.stories.getRestoreQuery().where("status", "=", "draft")).get(0);
+        draft.setStatus("review");
+        newsroom_.stories.save(draft);
+        page = erin.open(ADMIN);
+        assertEquals("3 articles wait for a review.", page.selectFirst(".newsroom-welcome").text());
+        assertEquals("1 draft", page.selectFirst(".crud-card-summary").text());
+        assertEquals(List.of("Lighthouse opens for visitors", "Rowing club takes the regional cup", "A winter of chamber music"),
+            page.select(".newsroom-newest li").eachText());
+        assertTrue(page.selectFirst(".newsroom-welcome").elementSiblingIndex() < page.selectFirst(".crud-cards").elementSiblingIndex());
+        assertTrue(page.selectFirst(".newsroom-newest").elementSiblingIndex() > page.selectFirst(".crud-cards").elementSiblingIndex());
 
         // and typing the address of the menu doesn't get around it
         page = erin.open(ADMIN + "menu");
@@ -94,6 +108,9 @@ class CrudNewsroomTest {
         var page = ivo.open(ADMIN);
         assertTrue(page.select(".crud-cards li").isEmpty());
         assertEquals(List.of("Overview", "Log out"), menu(page));
+        // what the editors are told isn't for everybody
+        assertNull(page.selectFirst(".newsroom-welcome"));
+        assertNull(page.selectFirst(".newsroom-newest"));
         ivo.open(ADMIN + "articles");
         assertEquals(403, ivo.status);
     }
@@ -102,7 +119,8 @@ class CrudNewsroomTest {
     void theEditorInChiefSeesEverythingAndLogsOut() {
         var chiara = loggedIn("chiara.c");
         var page = chiara.open(ADMIN);
-        assertEquals(List.of("Overview", "Articles", "Menu items", "Log out"), menu(page));
+        assertEquals(List.of("Overview", "Articles", "Topics", "Menu items", "Log out"), menu(page));
+        assertEquals("2 articles wait for a review.", page.selectFirst(".newsroom-welcome").text());
         // logging out is a form that follows the route, so another page
         // can't log anybody out with a link
         var logout = page.selectFirst("nav.crud-links form:has(button:contains(Log out))");
@@ -120,7 +138,7 @@ class CrudNewsroomTest {
     void anArticleIsWrittenReviewedAndPublished() {
         var erin = loggedIn("erin.e");
         var page = erin.click(erin.open(ADMIN + "articles"), "Add Article");
-        assertEquals(List.of("Headline", "Text"), page.select("fieldset.crud-section legend").eachText());
+        assertEquals(List.of("Headline", "Text"), page.select("fieldset.crud-section > legend").eachText());
         // the fields of a section come in the order that the section lists
         assertEquals(List.of("crud-title", "crud-slug", "crud-section", "crud-author"),
             page.select("fieldset.crud-section").first().select("input, select").eachAttr("id"));
@@ -163,7 +181,9 @@ class CrudNewsroomTest {
 
         // publishing asks first, and remembers the page that it came from
         page = erin.press(row(page, "Harbour swim draws a record crowd"), "Publish");
-        assertEquals("Publish: Article \"Harbour swim draws a record crowd\" · The Harbour Gazette", page.title());
+        // the confirmation is headed by the action's own title
+        assertEquals("Publish \"Harbour swim draws a record crowd\" · The Harbour Gazette", page.title());
+        assertEquals("Publish \"Harbour swim draws a record crowd\"", page.selectFirst("h1").text());
         assertEquals("review", newsroom_.stories.restore(6).getStatus());
         assertEquals("review", page.selectFirst("dd.crud-col-status").text());
         page = erin.submit(page, "form.crud-form");
@@ -244,6 +264,85 @@ class CrudNewsroomTest {
         assertEquals("Articles matching 'MALIK': 2", page.selectFirst(".crud-count").text());
         assertEquals("ascending", page.selectFirst("th.crud-col-title").attr("aria-sort"));
         assertEquals("Lighthouse opens for visitors", erin.targetRow(page).child(0).text());
+    }
+
+    @Test
+    void theArticlesAreFilteredByTheirStatus() {
+        var erin = loggedIn("erin.e");
+        var page = erin.open(ADMIN + "articles");
+        assertEquals(List.of("Status", "Section"), page.select(".crud-filter-label").eachText());
+        page = erin.open(page.selectFirst("nav.crud-filter[aria-label=Filter by Status] a:contains(review)").attr("href"));
+        assertEquals(List.of("Council votes on the new quay", "Lighthouse opens for visitors"), column(page, "title"));
+        assertEquals("review", page.selectFirst("nav.crud-filter[aria-label=Filter by Status] .crud-filter-current").text());
+    }
+
+    @Test
+    void anArticleIsFiledUnderTopics() {
+        var erin = loggedIn("erin.e");
+        var page = erin.open(ADMIN + "articles/edit/5");
+        assertEquals("Edit Article \"Lighthouse opens for visitors\" · The Harbour Gazette", page.title());
+        Administrator.assertFormIsLabelled(page);
+        assertEquals(List.of("Council", "Harbour", "Visitors"), page.select("fieldset.crud-field-topics label.crud-pick").eachText());
+        assertEquals(List.of("Harbour", "Visitors"), page.select("fieldset.crud-field-topics label.crud-pick:has(input[checked])").eachText());
+
+        page.selectFirst("fieldset.crud-field-topics label.crud-pick:contains(Council) input").attr("checked", true);
+        page.selectFirst("fieldset.crud-field-topics label.crud-pick:contains(Visitors) input").removeAttr("checked");
+        page = erin.submit(page, "form.crud-form");
+        assertEquals("Article \"Lighthouse opens for visitors\" has been updated.", flash(page));
+        page = erin.submit(erin.open(ADMIN + "articles"), "form.crud-search", "crudSearch", "Lighthouse");
+        assertEquals("Council, Harbour", row(page, "Lighthouse opens for visitors").selectFirst("td.crud-col-topics").text());
+
+        // the topic shows the same from its side
+        page = erin.open(ADMIN + "topics/edit/2");
+        assertEquals(List.of("Council votes on the new quay", "Lighthouse opens for visitors"),
+            page.select("fieldset.crud-field-stories label.crud-pick:has(input[checked])").eachText());
+    }
+
+    @Test
+    void aTopicDoesntChangeAPublishedArticleForAnEditor() {
+        var erin = loggedIn("erin.e");
+        var page = erin.press(row(erin.open(ADMIN + "topics"), "Harbour"), "Edit");
+        // only the editor in chief changes a published article, its topics
+        // included
+        var ferry = page.selectFirst("fieldset.crud-field-stories label.crud-pick:contains(Ferry timetable) input");
+        assertTrue(ferry.hasAttr("disabled"));
+        assertTrue(ferry.hasAttr("checked"));
+        assertFalse(page.selectFirst("fieldset.crud-field-stories label.crud-pick:contains(Lighthouse) input").hasAttr("disabled"));
+        page.select("fieldset.crud-field-stories input").removeAttr("checked");
+        erin.submit(page, "form.crud-form");
+        assertEquals(List.of("Ferry timetable changes in January"),
+            erin.press(row(erin.open(ADMIN + "topics"), "Harbour"), "Edit").select("fieldset.crud-field-stories label.crud-pick:has(input[checked])").eachText());
+
+        var chiara = loggedIn("chiara.c");
+        page = chiara.press(row(chiara.open(ADMIN + "topics"), "Harbour"), "Edit");
+        assertFalse(page.selectFirst("fieldset.crud-field-stories label.crud-pick:contains(Ferry timetable) input").hasAttr("disabled"));
+    }
+
+    @Test
+    void aTopicOfAPublishedArticleIsOnlyDeletedByTheChief() {
+        var erin = loggedIn("erin.e");
+        var page = erin.open(ADMIN + "topics");
+        assertEquals(List.of("Edit"), offered(row(page, "Harbour")));
+        assertEquals(List.of("Edit", "Delete"), offered(row(page, "Council")));
+        page = erin.open(ADMIN + "topics/delete/1");
+        assertEquals("Topic \"Harbour\" can't be deleted, since it's linked to \"Ferry timetable changes in January\", which you can't change.", flash(page));
+
+        // the articles that go with a topic are named before it's deleted
+        var chiara = loggedIn("chiara.c");
+        page = chiara.press(row(chiara.open(ADMIN + "topics"), "Harbour"), "Delete");
+        assertEquals("Council votes on the new quay, Ferry timetable changes in January, Lighthouse opens for visitors",
+            page.selectFirst("dd.crud-col-stories").text());
+        page = chiara.submit(page, "form.crud-form");
+        assertEquals("Topic \"Harbour\" has been deleted.", flash(page));
+    }
+
+    @Test
+    void publishingAnArticleKeepsItsTopics() {
+        var erin = loggedIn("erin.e");
+        var page = erin.submit(erin.open(ADMIN + "articles"), "form.crud-search", "crudSearch", "Lighthouse");
+        page = erin.submit(erin.press(row(page, "Lighthouse opens for visitors"), "Publish"), "form.crud-form");
+        assertEquals("published", row(page, "Lighthouse opens for visitors").selectFirst(".crud-badge-published").text());
+        assertEquals("Harbour, Visitors", row(page, "Lighthouse opens for visitors").selectFirst("td.crud-col-topics").text());
     }
 
     @Test

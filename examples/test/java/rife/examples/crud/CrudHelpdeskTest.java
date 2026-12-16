@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import rife.database.Datasource;
 import rife.examples.crud.models.Priority;
+import rife.examples.crud.models.TicketEvent;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -41,16 +42,19 @@ class CrudHelpdeskTest {
     void theOverviewSaysWhichDeploymentThisIs() {
         var page = admin_.open("/helpdesk/");
         assertEquals("staging", page.selectFirst(".crud-env").text());
-        assertEquals(List.of("Agents", "Tickets", "Log entries"), page.select(".crud-card-label").eachText());
-        assertEquals(List.of("3", "6", "0"), page.select(".crud-card-count").eachText());
-        assertEquals(List.of("Overview", "Agents", "Tickets", "Log entries"), page.select("nav.crud-menu a").eachText());
+        assertEquals(List.of("Agents", "Labels", "Tickets", "Log entries"), page.select(".crud-card-label").eachText());
+        assertEquals(List.of("3", "3", "6", "0"), page.select(".crud-card-count").eachText());
+        // what's only set up once in a while is grouped at the end of the menu
+        assertEquals(List.of("Overview", "Tickets", "Log entries", "Agents", "Labels"), page.select("nav.crud-menu a").eachText());
+        assertEquals("Setup", page.selectFirst(".crud-menu-group-label").text());
+        assertEquals(List.of("Agents", "Labels"), page.select(".crud-menu-group a").eachText());
         assertEquals(List.of("Intranet"), page.select("nav.crud-links a").eachText());
     }
 
     @Test
     void theTicketFormOffersTheRightControlForEveryKindOfValue() {
         var page = admin_.click(admin_.open("/helpdesk/tickets"), "Add Ticket");
-        assertEquals(List.of("Request", "Handling", "Outcome"), page.select("fieldset.crud-section legend").eachText());
+        assertEquals(List.of("Request", "Handling", "Outcome"), page.select("fieldset.crud-section > legend").eachText());
 
         // an enum offers its constants, and one that has to be set offers nothing else
         assertEquals(List.of("Low", "Normal", "High", "Urgent"), page.select("#crud-priority option").eachText());
@@ -182,6 +186,8 @@ class CrudHelpdeskTest {
 
         page = admin_.press(row(page, "HD-0101"), "Wait for requester");
         assertEquals("Ticket HD-0101 is waiting.", flash(page));
+        // changing the status keeps the labels
+        assertEquals("on site", row(page, "HD-0101").selectFirst("td.crud-col-labels").text());
         assertEquals("good", flashKind(page));
 
         page = admin_.press(row(page, "HD-0101"), "Close");
@@ -207,6 +213,52 @@ class CrudHelpdeskTest {
         assertEquals(5, page.select("tbody tr").size());
         assertTrue(page.select("nav.crud-pages").isEmpty());
         assertEquals(List.of("HD-0106 deleted"), logged());
+    }
+
+    @Test
+    void aTicketIsLabelledFromEitherSide() {
+        var page = admin_.open("/helpdesk/tickets");
+        assertEquals(List.of("on site", "network", "", "accounts", "on site"),
+            page.select("td.crud-col-labels").stream().map(cell -> cell.text()).toList());
+        // narrower screens leave the labels out first
+        assertTrue(page.selectFirst("th.crud-col-labels").hasClass("crud-secondary"));
+
+        page = admin_.press(row(page, "HD-0102"), "Edit");
+        // when the ticket came in is shown above the form, and isn't changed
+        assertNotNull(page.selectFirst("dl.crud-details dd.crud-col-openedAt"));
+        assertNull(page.selectFirst("[name=openedAt]"));
+        assertEquals(List.of("accounts", "network", "on site"), page.select("fieldset.crud-field-labels label.crud-pick").eachText());
+        page.selectFirst("fieldset.crud-field-labels label.crud-pick:contains(on site) input").attr("checked", true);
+        page = admin_.submit(page, "form.crud-form");
+        assertEquals("network, on site", row(page, "HD-0102").selectFirst("td.crud-col-labels").text());
+
+        // the label ticks the tickets it's on
+        page = admin_.press(row(admin_.open("/helpdesk/labels"), "on site"), "Edit");
+        assertEquals(List.of("HD-0101", "HD-0102", "HD-0105"), page.select("fieldset.crud-field-tickets label.crud-pick:has(input[checked])").eachText());
+        page.selectFirst("fieldset.crud-field-tickets label.crud-pick:contains(HD-0101) input").removeAttr("checked");
+        admin_.submit(page, "form.crud-form");
+        assertEquals("", row(admin_.open("/helpdesk/tickets"), "HD-0101").selectFirst("td.crud-col-labels").text());
+    }
+
+    @Test
+    void theSearchAlsoReadsWhatTheRequesterWrote() {
+        // no listed column says "wrote", only the descriptions do
+        var page = admin_.submit(admin_.open("/helpdesk/tickets"), "form.crud-search", "crudSearch", "wrote about 'password");
+        assertEquals("Tickets matching 'wrote about 'password': 1", page.selectFirst(".crud-count").text());
+        assertEquals(List.of("Password reset"), column(page, "subject"));
+    }
+
+    @Test
+    void theNewestLogEntryComesFirst() {
+        for (var minute = 0; minute < 2; minute++) {
+            var event = new TicketEvent();
+            event.setTicketId(1);
+            event.setReference("HD-0101");
+            event.setHappened(new java.util.Date(1798761600000L + minute * 60_000L));
+            event.setWhat(0 == minute ? "first" : "second");
+            helpdesk_.log.save(event);
+        }
+        assertEquals(List.of("second", "first"), column(admin_.open("/helpdesk/log"), "what"));
     }
 
     @Test

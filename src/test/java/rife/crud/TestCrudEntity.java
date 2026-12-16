@@ -923,7 +923,7 @@ public class TestCrudEntity {
         assertEquals(java.util.Set.of("avatar", "readers", "tags", "aliases"), undisplayable.keySet());
         assertTrue(undisplayable.get("avatar").contains("uploads"), undisplayable.get("avatar"));
         assertTrue(undisplayable.get("readers").contains("point back"), undisplayable.get("readers"));
-        assertTrue(undisplayable.get("tags").contains("picks them"), undisplayable.get("tags"));
+        assertTrue(undisplayable.get("tags").contains("instances of another bean"), undisplayable.get("tags"));
         assertTrue(undisplayable.get("aliases").contains("several values"), undisplayable.get("aliases"));
 
         // a relationship that points at one other instance shows and enters

@@ -284,11 +284,37 @@ public abstract class CrudElement<T> implements Element {
     // and above the edit form
     Shown shown(Context c, Template t, T instance, String property) {
         var value = entity_.formattedValue(instance, property);
-        var referenced = referencedInstance(c, instance, property);
-        var displayed = null == referenced ? entity_.displayedValue(instance, property) : referenced.name();
+        var picked = entity_.isPicking(property) ? pickedInstances(c, instance, property) : null;
+        var more = 0;
+        if (picked != null && picked.size() > RELATED_SHOWN) {
+            more = picked.size() - RELATED_SHOWN;
+            picked = picked.subList(0, RELATED_SHOWN);
+        }
+        var referenced = null == picked ? referencedInstance(c, instance, property) : null;
+        var displayed = picked != null ? namesOf(picked) + andMore(more) : null == referenced ? entity_.displayedValue(instance, property) : referenced.name();
         var renderer = entity_.getOptions().column(property);
         var cell = renderer == null ? null : renderer.render(c, instance, displayed);
         if (null == cell) {
+            if (picked != null) {
+                var markup = new StringBuilder();
+                for (var item : picked) {
+                    if (!markup.isEmpty()) {
+                        markup.append(", ");
+                    }
+                    t.setValueEncoded("crud:shownText", item.name());
+                    if (item.editUrl() != null) {
+                        t.setValueEncoded("crud:referenceUrl", item.editUrl());
+                        markup.append(t.getBlock("crud:shown:reference"));
+                    } else {
+                        markup.append(t.getBlock("crud:shown:text"));
+                    }
+                }
+                if (more > 0) {
+                    t.setValueEncoded("crud:shownText", andMore(more));
+                    markup.append(t.getBlock("crud:shown:text"));
+                }
+                return new Shown(markup.toString(), displayed);
+            }
             t.setValueEncoded("crud:shownText", displayed);
             if (referenced != null && referenced.editUrl() != null) {
                 t.setValueEncoded("crud:referenceUrl", referenced.editUrl());
@@ -390,8 +416,10 @@ public abstract class CrudElement<T> implements Element {
     record Referenced(String name, String editUrl) {
     }
 
-    // an option of a select that picks another instance
-    record Choice(String value, String label) {
+    // an option that picks another instance, which is locked when the user
+    // can't edit that instance, since a link between two instances changes
+    // both of them
+    record Choice(String value, String label, boolean locked) {
     }
 
     private static final String REFERENCES_ATTRIBUTE = "rife.crud.references";
@@ -422,6 +450,129 @@ public abstract class CrudElement<T> implements Element {
             cache.put(key, result);
         }
         return result;
+    }
+
+    // a deletion takes the links of an instance along, which changes the
+    // instances at their other ends, so it's refused while one of those
+    // can't be changed by the user
+    String lockedLinksRefusal(Context c, T instance) {
+        var names = new ArrayList<String>();
+        for (var property : entity_.pickingProperties()) {
+            var related = referenced(property);
+            // nothing is locked for a user who may edit all of them
+            if (null == related || isVisible(c, related) && !related.getOptions().hasEditableCondition()) {
+                continue;
+            }
+            for (var held : entity_.pickedHeld(instance, property)) {
+                var name = lockedName(c, related, held);
+                if (name != null) {
+                    names.add("\"" + name + "\"");
+                }
+            }
+        }
+        if (names.isEmpty()) {
+            return null;
+        }
+        var linked = String.join(", ", names.subList(0, Math.min(names.size(), RELATED_SHOWN)));
+        if (names.size() > RELATED_SHOWN) {
+            linked += " and " + (names.size() - RELATED_SHOWN) + " more";
+        }
+        return named(c, instance) + " can't be deleted, since it's linked to " + linked + ", which you can't change.";
+    }
+
+    private static final String LOCKED_ATTRIBUTE = "rife.crud.locked";
+
+    // the name of a linked instance that the user can't change, or null,
+    // which every row of a page asks about the instances it links to
+    private <R> String lockedName(Context c, CrudEntity<R> related, Object held) {
+        @SuppressWarnings("unchecked")
+        var cache = (java.util.Map<String, java.util.Optional<String>>) c.attribute(LOCKED_ATTRIBUTE);
+        if (null == cache) {
+            cache = new java.util.HashMap<>();
+            c.setAttribute(LOCKED_ATTRIBUTE, cache);
+        }
+        var identifier = heldIdentifier(held);
+        return cache.computeIfAbsent(related.getSlug() + "#" + identifier, key -> {
+            var instance = asRelated(related, held);
+            if (null == instance && identifier >= Integer.MIN_VALUE && identifier <= Integer.MAX_VALUE) {
+                instance = related.createManager(admin_.datasource()).restore((int) identifier);
+            }
+            if (null == instance || isVisible(c, related) && related.getOptions().isEditable(c, instance)) {
+                return java.util.Optional.empty();
+            }
+            return java.util.Optional.of(nameOf(c, related, instance));
+        }).orElse(null);
+    }
+
+    // the instances that a relationship to several holds, by their names and
+    // in the order of those names, or by their identifiers when their
+    // entity isn't in the administration
+    List<Referenced> pickedInstances(Context c, T instance, String property) {
+        var related = referenced(property);
+        var result = new ArrayList<Referenced>();
+        if (null == related) {
+            for (var identifier : entity_.pickedIdentifiers(instance, property)) {
+                result.add(new Referenced(String.valueOf(identifier), null));
+            }
+            return result;
+        }
+        @SuppressWarnings("unchecked")
+        var cache = (java.util.Map<String, Referenced>) c.attribute(REFERENCES_ATTRIBUTE);
+        if (null == cache) {
+            cache = new java.util.HashMap<>();
+            c.setAttribute(REFERENCES_ATTRIBUTE, cache);
+        }
+        for (var held : entity_.pickedHeld(instance, property)) {
+            result.add(cache.computeIfAbsent(related.getSlug() + "\n" + heldIdentifier(held), key -> describeHeld(c, related, held)));
+        }
+        var collator = java.text.Collator.getInstance(rife.tools.Localization.getLocale());
+        result.sort((one, other) -> collator.compare(one.name(), other.name()));
+        return result;
+    }
+
+    private static long heldIdentifier(Object held) {
+        return ((Number) CrudEntity.identifierOf(held)).longValue();
+    }
+
+    // the entity is matched to a relationship by its table, so another bean
+    // class on that table is read through the entity itself instead
+    private static <R> R asRelated(CrudEntity<R> related, Object held) {
+        return related.getBeanClass().isInstance(held) ? related.getBeanClass().cast(held) : null;
+    }
+
+    private <R> Referenced describeHeld(Context c, CrudEntity<R> related, Object held) {
+        var instance = asRelated(related, held);
+        if (null == instance) {
+            return describe(c, related, heldIdentifier(held));
+        }
+        String url = null;
+        if (isVisible(c, related) && related.getOptions().isEditable(c, instance)) {
+            url = c.urlFor(admin_.routes(related).edit).pathInfo(String.valueOf(related.identifierValue(instance))).toString();
+        }
+        return new Referenced(nameOf(c, related, instance), url);
+    }
+
+    // the names of the first of them, then how many more there are
+    static String cappedNamesOf(List<Referenced> picked) {
+        if (picked.size() <= RELATED_SHOWN) {
+            return namesOf(picked);
+        }
+        return namesOf(picked.subList(0, RELATED_SHOWN)) + andMore(picked.size() - RELATED_SHOWN);
+    }
+
+    private static String andMore(int more) {
+        return more > 0 ? " and " + more + " more" : "";
+    }
+
+    private static String namesOf(List<Referenced> picked) {
+        var result = new StringBuilder();
+        for (var item : picked) {
+            if (!result.isEmpty()) {
+                result.append(", ");
+            }
+            result.append(item.name());
+        }
+        return result.toString();
     }
 
     private <R> Referenced describe(Context c, CrudEntity<R> related, long identifier) {
@@ -463,7 +614,8 @@ public abstract class CrudElement<T> implements Element {
         var collator = java.text.Collator.getInstance(rife.tools.Localization.getLocale());
         var result = new ArrayList<Choice>();
         for (var instance : related.createManager(admin_.datasource()).restore()) {
-            result.add(new Choice(String.valueOf(related.identifierValue(instance)), nameOf(c, related, instance)));
+            var locked = !isVisible(c, related) || !related.getOptions().isEditable(c, instance);
+            result.add(new Choice(String.valueOf(related.identifierValue(instance)), nameOf(c, related, instance), locked));
         }
         result.sort((one, other) -> collator.compare(one.label(), other.label()));
         return result;
@@ -599,11 +751,12 @@ public abstract class CrudElement<T> implements Element {
     void fillFromForm(Context c, T instance, List<String> properties) {
         var plain = new ArrayList<String>();
         for (var property : properties) {
-            if (!entity_.isInstanceReference(property)) {
+            if (!entity_.isInstanceReference(property) && !entity_.isPicking(property)) {
                 plain.add(property);
             }
         }
         c.parametersBean(instance, null, plain);
+        fillPicked(c, instance, properties);
         for (var property : properties) {
             if (!entity_.isInstanceReference(property) || null == c.parameter(property)) {
                 continue;
@@ -632,6 +785,83 @@ public abstract class CrudElement<T> implements Element {
             if (null == referenced) {
                 keepCleared(instance, property);
             }
+        }
+    }
+
+    // an unticked checkbox sends nothing, so the form says which of these
+    // fields it showed, and a submission that didn't show one, like a
+    // script posting the other fields, leaves what it holds alone; the
+    // instances are only pointed at, so they're looked up and never written
+    private void fillPicked(Context c, T instance, List<String> properties) {
+        var shown = c.parameterValues(PICKS_PARAMETER);
+        if (null == shown) {
+            return;
+        }
+        var shown_properties = java.util.Arrays.asList(shown);
+        for (var property : properties) {
+            if (!entity_.isPicking(property) || !shown_properties.contains(property) || null == referenced(property)) {
+                continue;
+            }
+            var locked = new java.util.HashSet<String>();
+            for (var choice : choices(c, property)) {
+                if (choice.locked()) {
+                    locked.add(choice.value());
+                }
+            }
+            // what the user can't edit keeps the links it has, whatever was
+            // submitted for it
+            var identifiers = new java.util.LinkedHashSet<String>();
+            for (var stored : entity_.pickedIdentifiers(instance, property)) {
+                if (locked.contains(String.valueOf(stored))) {
+                    identifiers.add(String.valueOf(stored));
+                }
+            }
+            var unknown = false;
+            var submitted = c.parameterValues(property);
+            if (submitted != null) {
+                for (var identifier : submitted) {
+                    // "03" names instance 3 as well, so identifiers are
+                    // compared as numbers
+                    String canonical;
+                    try {
+                        canonical = String.valueOf(Integer.parseInt(identifier));
+                    } catch (NumberFormatException e) {
+                        unknown = true;
+                        continue;
+                    }
+                    if (!locked.contains(canonical)) {
+                        identifiers.add(canonical);
+                    }
+                }
+            }
+            var manager = GenericQueryManagerFactory.instance(admin_.datasource(), entity_.pickedClass(property));
+            java.util.Collection<Object> picked = java.util.Set.class == propertyType(property) ? new java.util.LinkedHashSet<>() : new ArrayList<>();
+            for (var identifier : identifiers) {
+                var found = manager.restore(Integer.parseInt(identifier));
+                if (found != null) {
+                    picked.add(found);
+                } else if (!locked.contains(identifier)) {
+                    unknown = true;
+                }
+            }
+            if (unknown && instance instanceof rife.validation.Validated validated) {
+                validated.addValidationError(new rife.validation.ValidationError.INVALID(entity_.subjectOfProperty(property)));
+            }
+            try {
+                BeanUtils.setPropertyValue(instance, property, picked);
+            } catch (BeanUtilsException e) {
+                throw new PropertyAccessException(entity_.getBeanClass(), property, e);
+            }
+        }
+    }
+
+    static final String PICKS_PARAMETER = "crudPicks";
+
+    private Class<?> propertyType(String property) {
+        try {
+            return BeanUtils.getPropertyType(entity_.getBeanClass(), property);
+        } catch (BeanUtilsException e) {
+            return null;
         }
     }
 

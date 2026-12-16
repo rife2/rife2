@@ -3,6 +3,9 @@
 <!--b errorItem:field--><li><a href="#crud-{{v crud:errorProperty/}}">{{v crud:message/}}</a></li><!--/b-->
 
 <!--b field--><div class="crud-field crud-field-{{v crud:property/}}{{v crud:fieldKind/}}{{v crud:invalid/}}"><label for="crud-{{v crud:property/}}">{{v crud:label/}}<!--v crud:required--><!--/v--></label><!--v crud:control--><!--/v--><!--v crud:help--><!--/v--><!--v crud:error--><!--/v--><!--v crud:conflict--><!--/v--></div><!--/b-->
+<!--b field:picks--><fieldset class="crud-field crud-field-{{v crud:property/}} crud-picks{{v crud:invalid/}}" id="crud-{{v crud:property/}}"{{v crud:aria/}}><legend>{{v crud:label/}}<!--v crud:required--><!--/v--></legend><input type="hidden" name="crudPicks" value="{{v crud:property/}}"><!--v crud:control--><!--/v--><!--v crud:help--><!--/v--><!--v crud:error--><!--/v--><!--v crud:conflict--><!--/v--></fieldset><!--/b-->
+<!--b pick--><label class="crud-pick"><input type="checkbox" class="crud-checkbox" name="{{v crud:property/}}" value="{{v crud:optionValue/}}"{{v crud:checked/}}{{v crud:locked/}}> {{v crud:optionLabel/}}</label><!--/b-->
+<!--b picks:none--><p class="crud-picks-none">There's nothing to pick from yet.</p><!--/b-->
 <!--b fieldKind:check--> crud-checkfield<!--/b-->
 <!--b invalid--> crud-invalid<!--/b-->
 <!--b required--> <abbr title="required">*</abbr><!--/b-->
@@ -16,6 +19,7 @@
 <!--b textarea--><textarea class="crud-textarea" id="crud-{{v crud:property/}}" name="{{v crud:property/}}" rows="5"{{v crud:attributes/}}{{v crud:aria/}}>{{v crud:value/}}</textarea><!--/b-->
 <!--b checkbox--><input type="checkbox" class="crud-checkbox" id="crud-{{v crud:property/}}" name="{{v crud:property/}}" value="true"{{v crud:checked/}}{{v crud:aria/}}><!--/b-->
 <!--b checked--> checked<!--/b-->
+<!--b locked--> disabled<!--/b-->
 <!--b select--><select class="crud-select" id="crud-{{v crud:property/}}" name="{{v crud:property/}}"{{v crud:aria/}}><!--v crud:options--><!--/v--></select><!--/b-->
 <!--b option--><option value="{{v crud:optionValue/}}">{{v crud:optionLabel/}}</option><!--/b-->
 <!--b option:selected--><option value="{{v crud:optionValue/}}" selected>{{v crud:optionLabel/}}</option><!--/b-->

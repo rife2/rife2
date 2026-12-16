@@ -409,6 +409,10 @@ public class CrudEntityOptions<T> {
      * changed through a forged request. The submission is evaluated once the
      * update holds the row of the instance, or its list on an entity that is
      * ordered manually, on the instance as it is stored at that moment.
+     * <p>A many-to-many link changes the instances at both of its ends, so
+     * the condition also decides about the links to an instance from the
+     * other side: the checkbox of a refused instance is disabled, and an
+     * instance that's linked to a refused one isn't deleted.
      *
      * @param editable the condition that accepts the editable instances
      * @return this options instance
@@ -1246,6 +1250,10 @@ public class CrudEntityOptions<T> {
      */
     public boolean isEditable(Context context, T instance) {
         return editable_ == null || editable_.accepts(context, instance);
+    }
+
+    boolean hasEditableCondition() {
+        return editable_ != null;
     }
 
     /**

@@ -53,6 +53,12 @@ public class CrudDelete<T> extends CrudElement<T> {
             redirectToBrowse(c);
             return;
         }
+        var linked = lockedLinksRefusal(c, instance);
+        if (linked != null) {
+            warn(c, linked);
+            redirectToBrowse(c);
+            return;
+        }
 
         var routes = admin_.routes(entity_);
         var id = requestedIdentifier(c);
@@ -108,7 +114,15 @@ public class CrudDelete<T> extends CrudElement<T> {
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.delete).pathInfo(String.valueOf(id)).params(state));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
 
-        appendDetails(c, t, instance, detailProperties());
+        // the links go with the instance, so they're named whether they're
+        // listed or not
+        var details = detailProperties();
+        for (var property : entity_.pickingProperties()) {
+            if (!details.contains(property)) {
+                details.add(property);
+            }
+        }
+        appendDetails(c, t, instance, details);
         appendPointingBack(c, t, instance);
 
         t.setBlock(CONTENT_VALUE, "crud:delete");
@@ -136,6 +150,11 @@ public class CrudDelete<T> extends CrudElement<T> {
                 forceRequestedIdentifier(current, id);
                 if (!entity_.getOptions().isDeletable(c, current)) {
                     result[0] = new Result(Outcome.NOT_DELETABLE, null);
+                    return;
+                }
+                var linked = lockedLinksRefusal(c, current);
+                if (linked != null) {
+                    result[0] = new Result(Outcome.REFUSED, linked);
                     return;
                 }
                 var refusal = checkHooks(c, "beforeDelete", entity_.getOptions().getBeforeDeleteHooks(), current);
@@ -180,6 +199,11 @@ public class CrudDelete<T> extends CrudElement<T> {
             forceRequestedIdentifier(held, id);
             if (!entity_.getOptions().isDeletable(c, held)) {
                 result[0] = new Result(Outcome.NOT_DELETABLE, null);
+                return;
+            }
+            var linked = lockedLinksRefusal(c, held);
+            if (linked != null) {
+                result[0] = new Result(Outcome.REFUSED, linked);
                 return;
             }
             var refusal = checkHooks(c, "beforeDelete", entity_.getOptions().getBeforeDeleteHooks(), held);
