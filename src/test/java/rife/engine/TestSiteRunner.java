@@ -1756,11 +1756,16 @@ public class TestSiteRunner {
                         response.encodeURL("/a?x=1").equals("/a;jsessionid=" + id + "?x=1") ? "query" : "no query",
                         response.encodeURL("/a#top").equals("/a;jsessionid=" + id + "#top") ? "fragment" : "no fragment",
                         response.encodeURL("/a;jsessionid=old?x=1").equals("/a;jsessionid=" + id + "?x=1") ? "replaced" : "not replaced",
-                        response.encodeURL("/a;jsessionid=old").equals("/a;jsessionid=" + id) ? "replaced at end" : "not replaced at end"));
+                        response.encodeURL("/a;jsessionid=old").equals("/a;jsessionid=" + id) ? "replaced at end" : "not replaced at end",
+                        response.encodeURL("/a#/items?id=1").equals("/a;jsessionid=" + id + "#/items?id=1") ? "fragment with a question mark" : "inside the fragment",
+                        response.encodeURL("/a;jsessionid=old#/items?id=1").equals("/a;jsessionid=" + id + "#/items?id=1") ? "replaced before the fragment" : "replaced inside the fragment",
+                        response.encodeURL("/a#x;jsessionid=old").equals("/a;jsessionid=" + id + "#x;jsessionid=old") ? "fragment kept" : "fragment changed",
+                        response.encodeURL("/a?x=1#top").equals("/a;jsessionid=" + id + "?x=1#top") ? "query then fragment" : "inside the query",
+                        response.encodeURL("/a?next=/b;jsessionid=old&y=2").equals("/a;jsessionid=" + id + "?next=/b;jsessionid=old&y=2") ? "query kept" : "query changed"));
                 });
             }
         })) {
-            assertEquals("query|fragment|replaced|replaced at end", runner.handle("/links").getText());
+            assertEquals("query|fragment|replaced|replaced at end|fragment with a question mark|replaced before the fragment|fragment kept|query then fragment|query kept", runner.handle("/links").getText());
         }
     }
 

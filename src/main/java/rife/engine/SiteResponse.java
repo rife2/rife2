@@ -768,30 +768,25 @@ public class SiteResponse extends AbstractResponse {
 
         var prefix = ";" + SiteRunner.SESSION_URL_PARAMETER + "=";
 
-        var existing = url.indexOf(prefix);
+        // the path ends at the query or at the fragment, whichever comes
+        // first, since a fragment can hold a question mark
+        var end = url.length();
+        var query = url.indexOf('?');
+        if (query != -1) {
+            end = query;
+        }
+        var fragment = url.indexOf('#');
+        if (fragment != -1 && fragment < end) {
+            end = fragment;
+        }
+        var path = url.substring(0, end);
+
+        var existing = path.indexOf(prefix);
         if (existing != -1) {
-            var suffix = url.indexOf('?', existing);
-            if (suffix < 0) {
-                suffix = url.indexOf('#', existing);
-            }
-
-            if (suffix <= existing) {
-                return url.substring(0, existing + prefix.length()) + id;
-            }
-
-            return url.substring(0, existing + prefix.length()) + id + url.substring(suffix);
+            path = path.substring(0, existing);
         }
 
-        var suffix = url.indexOf('?');
-        if (suffix < 0) {
-            suffix = url.indexOf('#');
-        }
-
-        if (suffix < 0) {
-            return url + prefix + id;
-        }
-
-        return url.substring(0, suffix) + prefix + id + url.substring(suffix);
+        return path + prefix + id + url.substring(end);
     }
 
     public void setLocale(Locale locale) {

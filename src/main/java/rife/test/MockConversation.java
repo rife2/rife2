@@ -630,21 +630,18 @@ public class MockConversation implements AutoCloseable {
             return null;
         }
 
-        var index_query = url.indexOf('?');
+        // a fragment can hold a question mark that doesn't start a query
         var index_anchor = url.indexOf('#');
+        if (index_anchor != -1) {
+            url = url.substring(0, index_anchor);
+        }
 
+        var index_query = url.indexOf('?');
         if (-1 == index_query) {
             return null;
         }
 
-        String query = null;
-        if (index_anchor != -1) {
-            query = url.substring(index_query + 1, index_anchor);
-        } else {
-            query = url.substring(index_query + 1);
-        }
-
-        return extractQueryParameters(query);
+        return extractQueryParameters(url.substring(index_query + 1));
     }
 
     static Map<String, String[]> extractQueryParameters(String query) {

@@ -730,6 +730,21 @@ public class TestMocksEngine {
         assertNull(conversation.doRequest("https://example.com/login?next=http://localhost/"));
     }
 
+    // a hash route can hold a question mark that isn't the start of a query
+    @Test
+    void testALinkWithAQuestionMarkInItsFragmentIsParsed() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/page", c -> c.print("<a href=\"#/items?id=1\">route</a><a href=\"/list?page=2#/items?id=1\">list</a>"));
+            }
+        });
+
+        var links = conversation.doRequest("/page").getParsedHtml().getLinks();
+        assertEquals(0, links.get(0).getParameters().size());
+        assertArrayEquals(new String[]{"2"}, links.get(1).getParameters().get("page"));
+        assertEquals(1, links.get(1).getParameters().size());
+    }
+
     @Test
     void testALinkOnHttpsCanBeFollowed() {
         var site = new Site() {
