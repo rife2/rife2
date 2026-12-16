@@ -203,16 +203,35 @@ public class MockConversation implements AutoCloseable {
 
         // strip away the server root URL, or fail the request in case
         // the url doesn't start with the correct server root
-        var server_root = request.getServerRootUrl(-1);
         if (url.contains(":/")) {
-            if (!url.startsWith(server_root)) {
+            var length = serverRootLength(url, request.getServerRootUrl(-1));
+            if (length < 0) {
+                length = serverRootLength(url, request.getScheme() + "://" + request.getServerName() + ":" + request.getServerPort());
+            }
+            if (length < 0) {
                 return null;
             }
 
-            url = url.substring(server_root.length());
+            url = url.substring(length);
         }
 
         return (MockResponse) runner_.handle(url, request);
+    }
+
+    // the scheme and the host aren't case-sensitive, and the root has to be
+    // followed by the path, so that another port or host doesn't match
+    private static int serverRootLength(String url, String root) {
+        if (!url.regionMatches(true, 0, root, 0, root.length())) {
+            return -1;
+        }
+        if (url.length() == root.length()) {
+            return root.length();
+        }
+        var next = url.charAt(root.length());
+        if (next == '/' || next == ';' || next == '?' || next == '#') {
+            return root.length();
+        }
+        return -1;
     }
 
     /**

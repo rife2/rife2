@@ -510,7 +510,7 @@ public class MockRequest extends SiteRequest {
         if (port <= -1) {
             port = getServerPort();
         }
-        if (port != 80) {
+        if (port != 80 && port != 443) {
             server_root.append(':')
                 .append(port);
         }

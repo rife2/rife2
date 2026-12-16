@@ -661,6 +661,71 @@ public class TestMocksEngine {
         assertNull(conversation.doRequest("http://10.0.0.1/simple/html"));
     }
 
+    // a server leaves the default port of either scheme out of its links
+    @Test
+    void testTheDefaultPortIsLeftOutOfTheRootUrl() {
+        var site = new Site() {
+            public void setup() {
+                get("/root", c -> c.print(c.webappRootUrl()));
+            }
+        };
+
+        assertEquals("https://localhost/", new MockConversation(site).scheme("https").serverPort(443).doRequest("/root").getText());
+        assertEquals("http://localhost/", new MockConversation(site).scheme("http").serverPort(80).doRequest("/root").getText());
+        assertEquals("https://localhost:8443/", new MockConversation(site).scheme("https").serverPort(8443).doRequest("/root").getText());
+    }
+
+    @Test
+    void testAFullUrlMatchesTheConversationWithOrWithoutItsDefaultPort() {
+        var site = new Site() {
+            public void setup() {
+                get("/p", c -> c.print("p"));
+                get("/", c -> c.print("home"));
+            }
+        };
+
+        var https = new MockConversation(site).scheme("https").serverPort(443);
+        assertEquals("p", https.doRequest("https://localhost/p").getText());
+        assertEquals("p", https.doRequest("https://localhost:443/p").getText());
+        assertEquals("p", https.doRequest("https://localhost:443/p?a=1").getText());
+        assertEquals("home", https.doRequest("https://localhost").getText());
+        assertEquals("home", https.doRequest("https://localhost?a=1").getText());
+        assertEquals("home", https.doRequest("https://localhost;jsessionid=abc").getText());
+        assertEquals("home", https.doRequest("https://localhost#top").getText());
+        assertEquals("p", https.doRequest("HTTPS://LOCALHOST/p").getText());
+        assertNull(https.doRequest("https://localhost:8443/p"));
+        assertNull(https.doRequest("https://localhostx/p"));
+        assertNull(https.doRequest("https://localhost.example.com/p"));
+        assertNull(https.doRequest("http://localhost/p"));
+
+        var http = new MockConversation(site);
+        assertEquals("p", http.doRequest("http://localhost/p").getText());
+        assertEquals("p", http.doRequest("http://localhost:80/p").getText());
+        assertNull(http.doRequest("http://localhost:9999/p"));
+
+        var other = new MockConversation(site).serverPort(8080);
+        assertEquals("p", other.doRequest("http://localhost:8080/p").getText());
+        assertNull(other.doRequest("http://localhost/p"));
+        assertNull(other.doRequest("http://localhost:80801/p"));
+    }
+
+    @Test
+    void testALinkOnHttpsCanBeFollowed() {
+        var site = new Site() {
+            Route target;
+
+            public void setup() {
+                target = get("/target", c -> c.print("arrived"));
+                get("/go", c -> c.redirect(c.urlFor(target)));
+            }
+        };
+
+        var conversation = new MockConversation(site).scheme("https").serverPort(443);
+        var location = conversation.doRequest("/go").getHeader("Location");
+        assertEquals("https://localhost/target", location);
+        assertEquals("arrived", conversation.doRequest(location).getText());
+    }
+
     @Test
     void testCookies() {
         var conversation = new MockConversation(new Site() {
