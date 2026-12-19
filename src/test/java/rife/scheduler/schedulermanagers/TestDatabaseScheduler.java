@@ -36,6 +36,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static rife.scheduler.SchedulerTesting.stopAndAwait;
 
 public class TestDatabaseScheduler {
+    // the logging keeps its loggers only weakly, so a handler added to one
+    // that nothing else holds is lost with it at the next collection
+    private static final java.util.logging.Logger SCHEDULER_LOGGER = java.util.logging.Logger.getLogger("rife.scheduler");
+
     public void setup(Datasource datasource) {
         var scheduler_manager = DatabaseSchedulingFactory.instance(datasource);
         try {
@@ -416,7 +420,9 @@ public class TestDatabaseScheduler {
             public void close() {
             }
         };
-        java.util.logging.Logger.getLogger("rife.scheduler").addHandler(handler);
+        SCHEDULER_LOGGER.addHandler(handler);
+        // a logger that isn't held would be collected here
+        System.gc();
         return handler;
     }
 
@@ -466,7 +472,7 @@ public class TestDatabaseScheduler {
                 }
             }
         } finally {
-            java.util.logging.Logger.getLogger("rife.scheduler").removeHandler(handler);
+            SCHEDULER_LOGGER.removeHandler(handler);
             if (moved) {
                 moveTheTaskTable(single, false);
             }
@@ -482,7 +488,7 @@ public class TestDatabaseScheduler {
         single.setPoolWaitTimeout(5_000);
         setup(single);
         var errors = new java.util.concurrent.CopyOnWriteArrayList<java.util.logging.LogRecord>();
-        var logger = java.util.logging.Logger.getLogger("rife.scheduler");
+        var logger = SCHEDULER_LOGGER;
         var handler = new java.util.logging.Handler() {
             public void publish(java.util.logging.LogRecord record) {
                 if (record.getLevel().intValue() >= java.util.logging.Level.WARNING.intValue()) {
@@ -569,7 +575,7 @@ public class TestDatabaseScheduler {
                 stopAndAwait(scheduler);
             }
         } finally {
-            java.util.logging.Logger.getLogger("rife.scheduler").removeHandler(handler);
+            SCHEDULER_LOGGER.removeHandler(handler);
             tearDown(single);
             single.cleanup();
         }
