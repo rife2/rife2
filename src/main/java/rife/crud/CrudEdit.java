@@ -201,6 +201,8 @@ public class CrudEdit<T> extends CrudElement<T> {
         t.setBlock("crud:baseline", "crud:baseline:present");
         var form = new CrudFormBuilder(entity_, c.template("crud.fields"), false, c.method() == RequestMethod.POST ? c : null);
         form.choices(property -> choices(c, property));
+        form.files(property -> storedFile(c, stored, property));
+        multipart(t, entity_.getEditableProperties());
         if (conflicts != null) {
             form.conflicts(conflicts);
         }
@@ -358,6 +360,17 @@ public class CrudEdit<T> extends CrudElement<T> {
                 throw new PropertyAccessException(entity_.getBeanClass(), property, e);
             }
         }
+        // the digest leaves files out, so one that was replaced since this
+        // request read the row is only kept by carrying it over here
+        for (var property : entity_.getEditableProperties()) {
+            if (entity_.isPersisted(property) && isFileKept(c, property)) {
+                try {
+                    BeanUtils.setPropertyValue(instance, property, BeanUtils.getPropertyValue(current, property));
+                } catch (BeanUtilsException e) {
+                    throw new PropertyAccessException(entity_.getBeanClass(), property, e);
+                }
+            }
+        }
 
         prepare(c, instance);
         forceIdentifier(instance, id);
@@ -412,6 +425,9 @@ public class CrudEdit<T> extends CrudElement<T> {
     private Map<String, String> conflictHints(Context c, T stored, T filled) {
         var hints = new java.util.LinkedHashMap<String, String>();
         for (var property : entity_.getEditableProperties()) {
+            if (entity_.isFile(property)) {
+                continue;
+            }
             var now = entity_.inputValue(stored, property);
             var submitted = entity_.inputValue(filled, property);
             if (!java.util.Objects.equals(now, submitted)) {
@@ -419,6 +435,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                     hints.put(property, cappedNamesOf(pickedInstances(c, stored, property)));
                     continue;
                 }
+
                 var referenced = referencedInstance(c, stored, property);
                 var label = null == referenced ? entity_.valueLabel(property, entity_.rawValue(stored, property)) : referenced.name();
                 hints.put(property, now == null ? "" : label != null ? label : entity_.displayedAnswer(property, now));

@@ -122,13 +122,79 @@ public class TestCrudEntity {
     }
 
     @Test
-    void testFilePropertiesArentPartOfTheForms() {
+    void testAFileOfBytesIsEnteredThroughTheForms() {
         var entity = entity(Mapped.class);
+        assertTrue(entity.getAddableProperties().contains("avatar"));
+        assertTrue(entity.getEditableProperties().contains("avatar"));
+        // while a list never shows what it holds
+        assertFalse(entity.getListedProperties().contains("avatar"));
+    }
 
-        // a field whose content would be silently dropped isn't rendered at
-        // all as long as the forms don't upload
-        assertFalse(entity.getAddableProperties().contains("avatar"));
-        assertFalse(entity.getEditableProperties().contains("avatar"));
+    public static class Transient extends MetaData {
+        private int id_ = -1;
+        private String upload_ = null;
+        private String path_ = null;
+
+        public void activateMetaData() {
+            addConstraint(new ConstrainedProperty("id").identifier(true).editable(false));
+            addConstraint(new ConstrainedProperty("upload").file(true).persistent(false));
+        }
+
+        public void setId(int id) { id_ = id; }
+        public int getId() { return id_; }
+        public void setUpload(String upload) { upload_ = upload; }
+        public String getUpload() { return upload_; }
+        public void setPath(String path) { path_ = path; }
+        public String getPath() { return path_; }
+    }
+
+    public static class Pictured extends MetaData {
+        private int id_ = -1;
+        private byte[] image_ = null;
+        private byte[] icon_ = null;
+        private String title_ = null;
+
+        public void activateMetaData() {
+            addConstraint(new ConstrainedProperty("id").identifier(true).editable(false));
+            addConstraint(new ConstrainedProperty("image").file(true));
+            addConstraint(new ConstrainedProperty("icon").file(true).mimeType(rife.cmf.MimeType.IMAGE_PNG));
+        }
+
+        public void setId(int id) { id_ = id; }
+        public int getId() { return id_; }
+        public void setImage(byte[] image) { image_ = image; }
+        public byte[] getImage() { return image_; }
+        public void setIcon(byte[] icon) { icon_ = icon; }
+        public byte[] getIcon() { return icon_; }
+        public void setTitle(String title) { title_ = title; }
+        public String getTitle() { return title_; }
+    }
+
+    @Test
+    void testAFileThatIsntSavedInItsColumnIsSaidOutLoud() {
+        // a mime type keeps the content out of the column
+        var entity = entity(Pictured.class);
+        assertTrue(entity.getEditableProperties().contains("image"));
+        assertFalse(entity.getEditableProperties().contains("icon"));
+        assertTrue(entity.getUndisplayableProperties().get("icon").contains("saved in a byte[]"), entity.getUndisplayableProperties().toString());
+    }
+
+    @Test
+    void testTheRowIsntLockedThroughAFile() {
+        var entity = entity(Pictured.class);
+        var manager = rife.database.querymanagers.generic.GenericQueryManagerFactory.instance(TestDatasources.H2, Pictured.class);
+        // the file comes first, but writing it again would rewrite its content
+        assertEquals("title", entity.lockColumn(manager));
+    }
+
+    @Test
+    void testAnUploadedFileThatIsntSavedIsStillEntered() {
+        // a file that isn't saved is still entered when an upload stores it
+        var entity = new CrudEntity<>(Transient.class, new CrudEntityOptions<Transient>()
+            .upload("upload", (c, instance, file) -> instance.setPath(file.getName())));
+        assertTrue(entity.getAddableProperties().contains("upload"));
+        assertTrue(entity.getEditableProperties().contains("upload"));
+        assertFalse(entity(Transient.class).getAddableProperties().contains("upload"));
     }
 
     @Test
@@ -920,8 +986,7 @@ public class TestCrudEntity {
         var entity = entity(Related.class);
         var undisplayable = entity.getUndisplayableProperties();
 
-        assertEquals(java.util.Set.of("avatar", "readers", "tags", "aliases"), undisplayable.keySet());
-        assertTrue(undisplayable.get("avatar").contains("uploads"), undisplayable.get("avatar"));
+        assertEquals(java.util.Set.of("readers", "tags", "aliases"), undisplayable.keySet());
         assertTrue(undisplayable.get("readers").contains("point back"), undisplayable.get("readers"));
         assertTrue(undisplayable.get("tags").contains("instances of another bean"), undisplayable.get("tags"));
         assertTrue(undisplayable.get("aliases").contains("several values"), undisplayable.get("aliases"));
@@ -1721,9 +1786,11 @@ public class TestCrudEntity {
         public int getPosition() { return position_; }
     }
 
+    // a file that's neither held in a byte[] nor stored by an upload has no
+    // field
     public static class MandatoryUpload extends MetaData {
         private int id_ = -1;
-        private byte[] avatar_ = null;
+        private String avatar_ = null;
 
         public void activateMetaData() {
             addConstraint(new ConstrainedProperty("id").identifier(true).editable(false));
@@ -1732,8 +1799,8 @@ public class TestCrudEntity {
 
         public void setId(int id) { id_ = id; }
         public int getId() { return id_; }
-        public void setAvatar(byte[] avatar) { avatar_ = avatar; }
-        public byte[] getAvatar() { return avatar_; }
+        public void setAvatar(String avatar) { avatar_ = avatar; }
+        public String getAvatar() { return avatar_; }
     }
 
     @Test

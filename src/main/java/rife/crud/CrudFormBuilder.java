@@ -49,6 +49,11 @@ class CrudFormBuilder {
     private final Context submitted_;
     private Map<String, String> conflicts_ = Map.of();
     private java.util.function.Function<String, List<CrudElement.Choice>> choices_ = property -> null;
+    private java.util.function.Function<String, StoredFile> files_ = property -> null;
+
+    // what an edit form says about the file that a property holds now
+    record StoredFile(String text, String downloadUrl, boolean removable) {
+    }
 
     CrudFormBuilder(CrudEntity<?> entity, Template fields, boolean adding) {
         this(entity, fields, adding, null);
@@ -72,6 +77,11 @@ class CrudFormBuilder {
     // each property that this tells them for
     void choices(java.util.function.Function<String, List<CrudElement.Choice>> choices) {
         choices_ = choices;
+    }
+
+    // says, above each file field this tells it for, what's stored now
+    void files(java.util.function.Function<String, StoredFile> files) {
+        files_ = files;
     }
 
     String generateFields(Object instance) {
@@ -229,7 +239,9 @@ class CrudFormBuilder {
                 }
                 yield String.join(", ", labels.subList(0, labels.size() - 1)) + " and " + labels.get(labels.size() - 1) + " are already taken together.";
             }
-            case ValidationError.IDENTIFIER_WRONG_LENGTH -> lengthMessage(subject, constraint, type);
+            case ValidationError.IDENTIFIER_WRONG_LENGTH -> entity_.isFile(property) ?
+                subject + " is larger than the " + CrudEntity.fileSize(rife.config.RifeConfig.engine().getFileUploadSizeLimit()) + " that can be uploaded." :
+                lengthMessage(subject, constraint, type);
             case ValidationError.IDENTIFIER_WRONG_FORMAT -> subject + " has the wrong format.";
             case ValidationError.IDENTIFIER_INVALID -> invalidMessage(instance, property, subject, constraint, type, error);
             case ValidationError.IDENTIFIER_NOT_NUMERIC -> subject + " has to be " + kindOf(type, constraint) + ".";
@@ -499,6 +511,10 @@ class CrudFormBuilder {
             described.add("crud-" + property + "-conflict");
         }
         var aria = new StringBuilder();
+        var stored_file = entity_.isFile(property) ? files_.apply(property) : null;
+        if (stored_file != null) {
+            described.add("crud-" + property + "-current");
+        }
         if (!described.isEmpty()) {
             fields_.setValueEncoded("crud:describedIds", String.join(" ", described));
             aria.append(fields_.getBlock("describedBy"));
@@ -522,7 +538,9 @@ class CrudFormBuilder {
         fields_.blankValue("crud:fieldKind");
 
         var choices = choices_.apply(property);
-        if (choices != null) {
+        if (entity_.isFile(property)) {
+            fields_.setValue("crud:control", file(property, constraint, stored_file));
+        } else if (choices != null) {
             fields_.setValue("crud:control", referenceSelect(constraint, type, value, choices));
         } else if (constraint != null && constraint.isInList()) {
             fields_.setValue("crud:control", select(property, constraint, type, value, constraint.getInList()));
@@ -738,6 +756,39 @@ class CrudFormBuilder {
         fields_.setValue("crud:attributes", attributes(constraint, null));
         fields_.setValueEncoded("crud:value", value);
         return fields_.getBlock("textarea");
+    }
+
+    // a file that's stored doesn't have to be chosen again, which only an
+    // addition needs
+    private String file(String property, ConstrainedProperty constraint, StoredFile stored) {
+        fields_.setValue("crud:attributes", adding_ && constraint != null && constraint.isNotNull() ? fields_.getBlock("attribute:required") : "");
+        if (null == stored) {
+            fields_.blankValue("crud:fileCurrent");
+            fields_.blankValue("crud:fileRemove");
+        } else {
+            fields_.setValueEncoded("crud:fileText", stored.text());
+            if (stored.downloadUrl() != null) {
+                fields_.setValueEncoded("crud:downloadUrl", stored.downloadUrl());
+                fields_.setBlock("crud:fileDownload", "file:download");
+            } else {
+                fields_.blankValue("crud:fileDownload");
+            }
+            fields_.setBlock("crud:fileCurrent", "file:current");
+            if (stored.removable()) {
+                var removed = null == submitted_ ? null : submitted_.parameterValues(CrudElement.REMOVE_PARAMETER);
+                if (removed != null && java.util.Arrays.asList(removed).contains(property)) {
+                    fields_.setBlock("crud:checked", "checked");
+                } else {
+                    fields_.blankValue("crud:checked");
+                }
+                fields_.setBlock("crud:fileRemove", "file:remove");
+            } else {
+                fields_.blankValue("crud:fileRemove");
+            }
+        }
+        var result = fields_.getBlock("file");
+        fields_.removeValues(java.util.List.of("crud:fileText", "crud:downloadUrl", "crud:fileDownload", "crud:fileCurrent", "crud:fileRemove", "crud:attributes", "crud:checked"));
+        return result;
     }
 
     private String input(ConstrainedProperty constraint, Class<?> type, String value) {

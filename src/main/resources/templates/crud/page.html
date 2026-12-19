@@ -100,6 +100,7 @@
 <!--b crud:cell--><td class="{{v crud:columnClass/}}" data-label="{{v crud:columnLabel/}}">{{v crud:cellContent/}}</td><!--/b-->
 <!--b crud:shown:text-->{{v crud:shownText/}}<!--/b-->
 <!--b crud:shown:reference--><a class="crud-reference" href="{{v crud:referenceUrl/}}"><!--v crud:shownText/--></a><!--/b-->
+<!--b crud:shown:file--><a class="crud-download" href="{{v crud:downloadUrl/}}">Download<span class="crud-hidden"> <!--v crud:shownText/--></span></a><!--/b-->
 <!--b crud:shown:bool--><span class="crud-bool crud-bool-{{v crud:boolClass/}}">{{v crud:shownText/}}</span><!--/b-->
 <!--b crud:shown:badge--><span class="crud-badge{{v crud:badgeStyle/}}">{{v crud:shownText/}}</span><!--/b-->
 <!--b crud:badgeStyle:present--> crud-badge-{{v crud:badgeStyleName/}}<!--/b-->
@@ -145,7 +146,7 @@
 <!--v crud:formPages--><!--/v-->
 <!--v crud:formDetails--><!--/v-->
 <!--v errors--><!--/v-->
-<form class="crud-form" method="post" action="{{v crud:formUrl/}}">
+<form class="crud-form" method="post" action="{{v crud:formUrl/}}"{{v crud:formEnctype}}{{/v}}>
 <!--v route:inputs:--><!--/v-->
 <!--v crud:baseline--><!--/v-->
 <!--v crud:fields--><!--/v-->
@@ -156,6 +157,8 @@
 </form>
 <!--v crud:related--><!--/v-->
 <!--/b-->
+
+<!--b crud:multipart--> enctype="multipart/form-data"<!--/b-->
 
 <!--b crud:delete-->
 <h1><!--v crud:formTitle/--></h1>

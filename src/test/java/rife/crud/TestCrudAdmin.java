@@ -1625,6 +1625,8 @@ public class TestCrudAdmin {
         // the buttons of an edit page stand apart from each other and the form
         assertTrue(styles.contains(".crud-formpages { display: flex; flex-wrap: wrap; gap: .3rem .6rem; margin: 0 0 1rem; }"), styles);
         assertTrue(styles.contains(".crud-filter { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid;"), styles);
+        // the checkbox that removes a stored file reads like the others
+        assertTrue(styles.contains(".crud-field .crud-fileremove { display: flex; align-items: center; gap: .5rem; font-size: inherit; color: var(--crud-ink); }"), styles);
         // a page with little on it still takes the whole column
         assertTrue(styles.contains(".crud-main { width: 100%; box-sizing: border-box; max-width: calc(var(--crud-width) + 2rem);"), styles);
         // the label of a card's name stays a label

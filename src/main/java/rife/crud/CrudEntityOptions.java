@@ -52,6 +52,7 @@ public class CrudEntityOptions<T> {
     private java.util.function.Function<Context, String> summary_ = null;
     private String emptyText_ = null;
     private final List<CrudPrepareHook<T>> prepares_ = new ArrayList<>();
+    private final Map<String, CrudUpload<T>> uploads_ = new LinkedHashMap<>();
     private final List<CrudCommitHook<T>> addCommits_ = new ArrayList<>();
     private final List<CrudCommitHook<T>> updateCommits_ = new ArrayList<>();
     private final List<CrudCommitHook<T>> deleteCommits_ = new ArrayList<>();
@@ -106,6 +107,7 @@ public class CrudEntityOptions<T> {
         summary_ = other.summary_;
         emptyText_ = other.emptyText_;
         prepares_.addAll(other.prepares_);
+        uploads_.putAll(other.uploads_);
         addCommits_.addAll(other.addCommits_);
         updateCommits_.addAll(other.updateCommits_);
         deleteCommits_.addAll(other.deleteCommits_);
@@ -260,7 +262,10 @@ public class CrudEntityOptions<T> {
      * column stay what the constraints made them. The value shows the same
      * way in the details on the pages that ask before a deletion or an
      * action, and above the edit form. A property that only the
-     * {@linkplain #details details} show can have a renderer too.
+     * {@linkplain #details details} show can have a renderer too. A file
+     * that's saved in a {@code byte[]} always shows as a link that downloads
+     * it, so a renderer for it throws an
+     * {@link rife.crud.exceptions.UndisplayablePropertyException}.
      *
      * @param property the property whose column is rendered
      * @param renderer the renderer that decides what its cells show
@@ -748,8 +753,10 @@ public class CrudEntityOptions<T> {
      * <pre>.sortBy("title")</pre>
      * <p>Clicking the header of a column still sorts by that column. The
      * property has to be stored in the database, but it doesn't have to be
-     * listed. An entity whose instances are ordered manually always opens in
-     * that order, so registering one with this set throws a
+     * listed. Sorting by a file throws an
+     * {@link rife.crud.exceptions.UndisplayablePropertyException}. An entity
+     * whose instances are ordered manually always opens in that order, so
+     * registering one with this set throws a
      * {@link rife.crud.exceptions.SortByOrderedEntityException}. The list
      * opens in one order, so calling this again replaces it.
      *
@@ -890,9 +897,9 @@ public class CrudEntityOptions<T> {
      * <p>The details above the edit form leave out the properties that the
      * form enters itself. A long text shows its first lines, with a button
      * that opens all of it over the page.
-     * <p>A property that the administration can't show, like a file or a
-     * list, throws an
-     * {@link rife.crud.exceptions.UndisplayablePropertyException}.
+     * <p>A property that the administration can't show, like a list, throws
+     * an {@link rife.crud.exceptions.UndisplayablePropertyException}, and so
+     * does a file, which is listed to show it.
      *
      * @param properties the properties that the details show as well
      * @return this options instance
@@ -960,6 +967,38 @@ public class CrudEntityOptions<T> {
 
     String emptyText() {
         return emptyText_;
+    }
+
+    /**
+     * Stores the files that are uploaded for a property somewhere else than
+     * in a column of the instance, like on disk.
+     * <p>A property with a {@code file} constraint is entered through a
+     * file field. Without an upload, it holds the content of the file in a
+     * {@code byte[]}, which is stored in its own column. With one, the
+     * upload is given the file and sets what the instance keeps of it, so the
+     * property can be of any type:
+     * <pre>.upload("packagePath", (c, model, file) -&gt; model.setPackagePath(packages.store(model, file.getFile())))</pre>
+     * <p>The upload runs before the validation and the transaction, so the
+     * submission can still be refused after it stored the file. See
+     * {@link CrudUpload} for when it runs.
+     *
+     * @param property the property with a {@code file} constraint
+     * @param upload   stores the file and sets what the instance keeps of it
+     * @return this options instance
+     * @see CrudUpload
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> upload(String property, CrudUpload<T> upload) {
+        verifyChangeable();
+        if (null == property) throw new IllegalArgumentException("property can't be null.");
+        if (null == upload) throw new IllegalArgumentException("upload can't be null.");
+
+        uploads_.put(property, upload);
+        return this;
+    }
+
+    Map<String, CrudUpload<T>> uploads() {
+        return Collections.unmodifiableMap(uploads_);
     }
 
     /**

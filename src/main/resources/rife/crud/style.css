@@ -106,7 +106,7 @@
 /* a grid item with auto margins only takes the width of what it holds */
 .crud-main { width: 100%; box-sizing: border-box; max-width: calc(var(--crud-width) + 2rem); margin: 0 auto; padding: 1.25rem 1rem 3rem; }
 .crud-main h1 { font-size: 1.3rem; margin: 0 0 1rem; }
-a.crud-reference { color: var(--crud-accent-text); }
+a.crud-reference, a.crud-download { color: var(--crud-accent-text); }
 .crud-related { margin-block-start: 1.5rem; max-width: 40rem; }
 .crud-related h2 { font-size: 1rem; margin: 0 0 .4rem; }
 .crud-related ul { margin: 0; padding-inline-start: 1.2rem; }
@@ -203,6 +203,9 @@ a.crud-reference { color: var(--crud-accent-text); }
 .crud-picks .crud-pick { display: flex; align-items: center; gap: .5rem; font-size: inherit; color: var(--crud-ink); }
 .crud-picks .crud-pick input { width: 1.1rem; height: 1.1rem; margin: 0; padding: 0; flex: none; }
 .crud-picks-none { margin: 0; color: var(--crud-muted); }
+.crud-filecurrent { margin: 0; }
+.crud-field .crud-fileremove { display: flex; align-items: center; gap: .5rem; font-size: inherit; color: var(--crud-ink); }
+.crud-field .crud-fileremove input { width: 1.1rem; height: 1.1rem; margin: 0; padding: 0; }
 .crud-invalid input, .crud-invalid select, .crud-invalid textarea { border-color: var(--crud-danger); }
 .crud-help { margin: .25rem 0 0; font-size: .85em; color: var(--crud-muted); }
 .crud-fielderror { margin: 0; font-size: .8rem; color: var(--crud-danger-text); }

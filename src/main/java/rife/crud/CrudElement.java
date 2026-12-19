@@ -14,6 +14,7 @@ import rife.database.queries.Update;
 import rife.database.querymanagers.generic.GenericQueryManager;
 import rife.database.querymanagers.generic.GenericQueryManagerFactory;
 import rife.engine.Context;
+import rife.engine.UploadedFile;
 import rife.engine.Element;
 import rife.template.Template;
 import rife.tools.BeanUtils;
@@ -75,11 +76,22 @@ public abstract class CrudElement<T> implements Element {
      */
     public final void process(Context c)
     throws Exception {
-        if (entity_ != null && !isVisible(c, entity_)) {
-            forbidden(c);
-            return;
+        try {
+            if (entity_ != null && !isVisible(c, entity_)) {
+                forbidden(c);
+                return;
+            }
+            perform(c);
+        } finally {
+            // the engine only removes an uploaded file when the server stops
+            for (var files : c.files().values()) {
+                for (var file : files) {
+                    if (file != null) {
+                        file.close();
+                    }
+                }
+            }
         }
-        perform(c);
     }
 
     /**
@@ -283,6 +295,9 @@ public abstract class CrudElement<T> implements Element {
     // a value reads the same in the table, in the details of a confirmation
     // and above the edit form
     Shown shown(Context c, Template t, T instance, String property) {
+        if (entity_.isStoredFile(property)) {
+            return shownFile(c, t, instance, property, entity_.rawValue(instance, property) != null, null);
+        }
         var value = entity_.formattedValue(instance, property);
         var picked = entity_.isPicking(property) ? pickedInstances(c, instance, property) : null;
         var more = 0;
@@ -348,6 +363,23 @@ public abstract class CrudElement<T> implements Element {
                 yield new Shown(t.getBlock("crud:shown:html"), cell.text());
             }
         };
+    }
+
+    // a stored file shows a link that downloads it, which the list offers
+    // without reading the file, so it's told whether there is one; in a
+    // row, the link names the row as well, since every row has one
+    Shown shownFile(Context c, Template t, T instance, String property, boolean stored, String rowName) {
+        if (!stored) {
+            t.setValueEncoded("crud:shownText", "");
+            return new Shown(t.getBlock("crud:shown:text"), "");
+        }
+        t.setValueEncoded("crud:downloadUrl", c.urlFor(admin_.routes(entity_).download).pathInfo(property + "/" + entity_.identifierValue(instance)));
+        var label = entity_.getPropertyLabel(property);
+        if (rowName != null) {
+            label += " of " + rowName;
+        }
+        t.setValueEncoded("crud:shownText", label);
+        return new Shown(t.getBlock("crud:shown:file"), "Download");
     }
 
     // the text that a value shows, without its markup, or null when a
@@ -543,7 +575,7 @@ public abstract class CrudElement<T> implements Element {
         var manager = entity.createManager(admin_.datasource());
         var size = first ? 1 : POINTING_BATCH;
         for (var offset = 0; ; offset += size, size = Math.min(size * 4, POINTING_BATCH)) {
-            var batch = manager.restore(manager.getRestoreQuery().where(column, "=", identifier)
+            var batch = manager.restore(entity.restoreQueryWithoutFiles(manager).where(column, "=", identifier)
                 .orderBy(manager.getIdentifierColumn()).limit(size).offset(offset));
             for (var held : batch) {
                 if (!next.test(held)) {
@@ -657,7 +689,7 @@ public abstract class CrudElement<T> implements Element {
         var identifier = heldIdentifier(held);
         var instance = asRelated(entity, held);
         if (null == instance && identifier >= Integer.MIN_VALUE && identifier <= Integer.MAX_VALUE) {
-            instance = entity.createManager(admin_.datasource()).restore((int) identifier);
+            instance = entity.restoreWithoutFiles(entity.createManager(admin_.datasource()), (int) identifier);
         }
         if (null == instance) {
             return null;
@@ -742,7 +774,7 @@ public abstract class CrudElement<T> implements Element {
     private <R> Referenced describe(Context c, CrudEntity<R> related, long identifier) {
         R found = null;
         if (identifier >= Integer.MIN_VALUE && identifier <= Integer.MAX_VALUE) {
-            found = related.createManager(admin_.datasource()).restore((int) identifier);
+            found = related.restoreWithoutFiles(related.createManager(admin_.datasource()), (int) identifier);
         }
         // a row that's gone still shows what's stored, as it did before
         if (null == found) {
@@ -777,7 +809,8 @@ public abstract class CrudElement<T> implements Element {
     private <R> List<Choice> choicesOf(Context c, CrudEntity<R> related) {
         var collator = java.text.Collator.getInstance(rife.tools.Localization.getLocale());
         var result = new ArrayList<Choice>();
-        for (var instance : related.createManager(admin_.datasource()).restore()) {
+        var manager = related.createManager(admin_.datasource());
+        for (var instance : manager.restore(related.restoreQueryWithoutFiles(manager))) {
             var locked = !isVisible(c, related) || !related.getOptions().isEditable(c, instance);
             result.add(new Choice(String.valueOf(related.identifierValue(instance)), nameOf(c, related, instance), locked));
         }
@@ -850,7 +883,7 @@ public abstract class CrudElement<T> implements Element {
             return null;
         }
         var items = new ArrayList<Referenced>();
-        for (var found : manager.restore(manager.getRestoreQuery().where(column, "=", identifier).orderBy(manager.getIdentifierColumn()).limit(RELATED_SHOWN))) {
+        for (var found : manager.restore(CrudEntity.restoreQueryWithoutFiles(manager, main_class).where(column, "=", identifier).orderBy(manager.getIdentifierColumn()).limit(RELATED_SHOWN))) {
             items.add(new Referenced(String.valueOf(CrudEntity.identifierOf(found)), null));
         }
         return new Related(title, items, count - items.size());
@@ -863,7 +896,7 @@ public abstract class CrudElement<T> implements Element {
         if (0 == count) {
             return null;
         }
-        var query = manager.getRestoreQuery().where(column, "=", identifier).limit(RELATED_SHOWN);
+        var query = other.restoreQueryWithoutFiles(manager).where(column, "=", identifier).limit(RELATED_SHOWN);
         // in the order of their names, when the names are text that's stored
         for (var listed : other.getListedProperties()) {
             if ("text".equals(other.valueKind(listed)) && other.getSearchableProperties().contains(listed)) {
@@ -915,7 +948,7 @@ public abstract class CrudElement<T> implements Element {
     void fillFromForm(Context c, T instance, List<String> properties) {
         var plain = new ArrayList<String>();
         for (var property : properties) {
-            if (!entity_.isInstanceReference(property) && !entity_.isPicking(property)) {
+            if (!entity_.isInstanceReference(property) && !entity_.isPicking(property) && !entity_.hasUpload(property)) {
                 plain.add(property);
             }
         }
@@ -929,8 +962,7 @@ public abstract class CrudElement<T> implements Element {
             Object referenced = null;
             if (submitted != null && !submitted.isEmpty()) {
                 try {
-                    referenced = GenericQueryManagerFactory.instance(admin_.datasource(), entity_.referencedClass(property))
-                        .restore(Integer.parseInt(submitted));
+                    referenced = restoreLinked(entity_.referencedClass(property), Integer.parseInt(submitted));
                 } catch (NumberFormatException e) {
                     referenced = null;
                 }
@@ -950,6 +982,95 @@ public abstract class CrudElement<T> implements Element {
                 keepCleared(instance, property);
             }
         }
+        // last, so that an upload sees the instance as it was submitted
+        fillFiles(c, instance, properties);
+    }
+
+    // a file that's chosen replaces the one that's stored, while choosing
+    // none keeps it, unless removing it was asked for
+    private void fillFiles(Context c, T instance, List<String> properties) {
+        for (var property : properties) {
+            if (!entity_.isFile(property)) {
+                continue;
+            }
+            var chosen = chosenFile(c, property);
+            if (entity_.hasUpload(property) && chosen != null) {
+                if (chosen.wasSizeExceeded()) {
+                    if (instance instanceof rife.validation.Validated validated) {
+                        validated.addValidationError(new rife.validation.ValidationError.WRONG_LENGTH(entity_.subjectOfProperty(property)));
+                    }
+                    continue;
+                }
+                entity_.getOptions().uploads().get(property).store(c, instance, chosen);
+            } else if (null == chosen && isRemoved(c, property)) {
+                try {
+                    BeanUtils.setPropertyValue(instance, property, null);
+                } catch (BeanUtilsException e) {
+                    throw new PropertyAccessException(entity_.getBeanClass(), property, e);
+                }
+            }
+        }
+    }
+
+    static final String REMOVE_PARAMETER = "crudRemove";
+
+    private boolean isRemoved(Context c, String property) {
+        var removed = c.parameterValues(REMOVE_PARAMETER);
+        return entity_.isStoredFile(property) && removed != null && java.util.Arrays.asList(removed).contains(property);
+    }
+
+    // a file that the form neither replaced nor removed
+    boolean isFileKept(Context c, String property) {
+        return entity_.isFile(property) && null == chosenFile(c, property) && !isRemoved(c, property);
+    }
+
+    // restored whole, files included, since the hooks get it and can save
+    // it
+    private <R> R restoreLinked(Class<R> beanClass, int identifier) {
+        return GenericQueryManagerFactory.instance(admin_.datasource(), beanClass).restore(identifier);
+    }
+
+    // a form only sends the files that are chosen in it when it's told to
+    void multipart(Template t, List<String> properties) {
+        for (var property : properties) {
+            if (entity_.isFile(property)) {
+                t.setBlock("crud:formEnctype", "crud:multipart");
+                return;
+            }
+        }
+    }
+
+    // what is stored for a file property of an instance: a file in its own
+    // column can be downloaded and removed, what an upload keeps is only
+    // shown
+    CrudFormBuilder.StoredFile storedFile(Context c, T instance, String property) {
+        if (entity_.isStoredFile(property)) {
+            if (null == entity_.rawValue(instance, property)) {
+                return null;
+            }
+            var constraint = entity_.getConstraint(property);
+            var download = c.urlFor(admin_.routes(entity_).download).pathInfo(property + "/" + entity_.identifierValue(instance)).toString();
+            return new CrudFormBuilder.StoredFile("A file of " + entity_.formattedValue(instance, property) + " is stored.", download, !(constraint != null && constraint.isNotNull()));
+        }
+        var shown = entity_.formattedValue(instance, property);
+        if (shown.isEmpty()) {
+            return null;
+        }
+        return new CrudFormBuilder.StoredFile("Stored: " + shown, null, false);
+    }
+
+    // an empty file field still sends a part, which only names a file when
+    // one was chosen
+    private static UploadedFile chosenFile(Context c, String property) {
+        var files = c.files(property);
+        if (files != null) {
+            for (var file : files) {
+                if (file != null && file.getName() != null) {
+                    return file;
+                }
+            }
+        }
+        return null;
     }
 
     // an unticked checkbox sends nothing, so the form says which of these
@@ -998,10 +1119,10 @@ public abstract class CrudElement<T> implements Element {
                     }
                 }
             }
-            var manager = GenericQueryManagerFactory.instance(admin_.datasource(), entity_.pickedClass(property));
+            var picked_class = entity_.pickedClass(property);
             java.util.Collection<Object> picked = java.util.Set.class == propertyType(property) ? new java.util.LinkedHashSet<>() : new ArrayList<>();
             for (var identifier : identifiers) {
-                var found = manager.restore(Integer.parseInt(identifier));
+                var found = restoreLinked(picked_class, Integer.parseInt(identifier));
                 if (found != null) {
                     picked.add(found);
                 } else if (!locked.contains(identifier)) {

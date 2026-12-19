@@ -4,6 +4,8 @@
  */
 package rife.crud;
 
+import rife.database.DbQueryManager;
+import rife.database.RowProcessor;
 import rife.database.queries.AbstractWhereDelegateQuery;
 import rife.database.queries.Select;
 import rife.database.querymanagers.generic.GenericQueryManager;
@@ -270,7 +272,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
 
         // paging over an unordered result is only stable when the database
         // is told what the order is, so there's always an order by
-        var query = manager.getRestoreQuery().limit(limit).offset(offset);
+        var query = entity_.restoreQueryWithoutFiles(manager).limit(limit).offset(offset);
         if (narrowed) {
             narrow(query, search, filters);
         }
@@ -320,24 +322,26 @@ public class CrudBrowse<T> extends CrudElement<T> {
         // that the page happens to show
         var lists = reorderable ? listBounds(instances) : new HashMap<Long, int[]>();
         var held = reorderable ? heldInPlace(c, instances) : null;
+        var files = storedFiles(manager, instances);
         for (var instance : instances) {
             var id = entity_.identifierValue(instance);
             t.setValueEncoded("crud:rowId", id);
 
             var naming = namingProperty(c, instance);
             var row_name = null == naming ? null : shownText(c, instance, naming);
+            // the buttons of every row read the same, so the row they act on
+            // is named for those that can't see which row they're in
+            var row_label = null == row_name ? entity_.getLabel() + " " + id : row_name;
             t.blankValue("crud:cells");
             for (var property : entity_.getListedProperties()) {
-                var shown = shown(c, t, instance, property);
+                var shown = files.containsKey(property) ? shownFile(c, t, instance, property, files.get(property).contains(id), row_label) : shown(c, t, instance, property);
                 t.setValueEncoded("crud:columnLabel", entity_.getPropertyLabel(property));
                 t.setValueEncoded("crud:columnClass", browseColumnClass(property, naming));
                 t.setValue("crud:cellContent", shown.markup());
                 t.appendBlock("crud:cells", "crud:cell");
             }
 
-            // the buttons of every row read the same, so the row they act on
-            // is named for those that can't see which row they're in
-            t.setValueEncoded("crud:rowName", null == row_name ? entity_.getLabel() + " " + id : row_name);
+            t.setValueEncoded("crud:rowName", row_label);
 
             t.blankValue("crud:rowActions");
             if (entity_.getOptions().isEditable(c, instance)) {
@@ -535,7 +539,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
                     other_movable = movable.get(j);
                 } else {
                     var other_id = sequence.neighbour(id, list, upwards);
-                    var other = null == other_id ? null : manager.restore(other_id);
+                    var other = null == other_id ? null : entity_.restoreWithoutFiles(manager, other_id);
                     other_movable = null == other || options.isMovable(c, other);
                 }
                 if (!other_movable) {
@@ -544,6 +548,44 @@ public class CrudBrowse<T> extends CrudElement<T> {
             }
         }
         return held;
+    }
+
+    // Oracle refuses a list of more than 1000 values
+    static int presenceChunk_ = 1000;
+
+    // the rows that hold a file in each listed column of files, which is
+    // asked without reading the files
+    private Map<String, Set<Integer>> storedFiles(GenericQueryManager<T> manager, List<T> instances) {
+        var result = new HashMap<String, Set<Integer>>();
+        var files = entity_.getListedProperties().stream().filter(entity_::isStoredFile).toList();
+        if (instances.isEmpty() || files.isEmpty()) {
+            return result;
+        }
+        var chunks = new ArrayList<String>();
+        for (var from = 0; from < instances.size(); from += presenceChunk_) {
+            var ids = new StringBuilder();
+            for (var instance : instances.subList(from, Math.min(from + presenceChunk_, instances.size()))) {
+                if (!ids.isEmpty()) {
+                    ids.append(",");
+                }
+                ids.append(entity_.identifierValue(instance));
+            }
+            chunks.add(ids.toString());
+        }
+        var queries = new DbQueryManager(admin_.datasource());
+        for (var property : files) {
+            var stored = new HashSet<Integer>();
+            for (var ids : chunks) {
+                var select = new Select(admin_.datasource())
+                    .from(manager.getTable())
+                    .field(entity_.getIdentifierColumn())
+                    .where(entity_.getIdentifierColumn() + " IN (" + ids + ")")
+                    .whereAnd(entity_.getColumnName(property) + " IS NOT NULL");
+                queries.executeFetchAll(select, (RowProcessor) resultSet -> stored.add(resultSet.getInt(1)));
+            }
+            result.put(property, stored);
+        }
+        return result;
     }
 
     // reads the lowest and the highest ordinal of every list that the

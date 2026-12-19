@@ -99,6 +99,7 @@ public class CrudAdd<T> extends CrudElement<T> {
         t.setValue(SUBMIT_LABEL_VALUE, "Add");
         var form = new CrudFormBuilder(entity_, c.template("crud.fields"), true, c.method() == RequestMethod.POST ? c : null);
         form.choices(property -> choices(c, property));
+        multipart(t, entity_.getAddableProperties());
         t.setValue("errors", form.generateErrors(instance, refusalMessage(c)));
         t.setValue("crud:fields", form.generateFields(instance));
         t.blankValue("crud:formDetails");

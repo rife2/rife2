@@ -15,7 +15,7 @@ public class UndisplayablePropertyException extends CrudException {
     private final String reason_;
 
     public UndisplayablePropertyException(Class beanClass, String property, String role, String reason) {
-        super("The " + role + " of bean '" + beanClass.getName() + "' is the property '" + property + "', which the administration leaves out, since " + reason + ".");
+        super("The " + role + " of bean '" + beanClass.getName() + "' can't be the property '" + property + "', since " + reason + ".");
 
         beanClass_ = beanClass;
         property_ = property;

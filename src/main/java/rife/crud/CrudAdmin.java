@@ -667,6 +667,11 @@ public class CrudAdmin extends Router {
                 PathInfoHandling.MAP(m -> m.p("crudId", "\\d+").s().p("crudDirection", "up|down")),
                 new CrudMove<>(this, entity));
         }
+        if (!entity.getStoredFiles().isEmpty()) {
+            routes.download = get("/" + slug + "/file",
+                PathInfoHandling.MAP(m -> m.p("crudProperty", "\\w+").s().p("crudId", "\\d+")),
+                new CrudDownload<>(this, entity));
+        }
         for (var action : entity.getOptions().getActions()) {
             routes.actions.put(action.getName(),
                 route("/" + slug + "/action/" + action.getName(), identifier, new CrudPerform<>(this, entity, action)));
@@ -1117,6 +1122,7 @@ public class CrudAdmin extends Router {
         Route edit;
         Route delete;
         Route move;
+        Route download;
         final Map<String, Route> actions = new LinkedHashMap<>();
         final Map<String, Route> pages = new LinkedHashMap<>();
     }
