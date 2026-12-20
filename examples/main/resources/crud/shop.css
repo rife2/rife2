@@ -18,3 +18,4 @@
 .crud-page-edit .crud-form { border-left: 3px solid var(--crud-accent); padding-left: var(--crud-gap); }
 #crud-sku { text-transform: uppercase; font-family: ui-monospace, monospace; }
 .shop-price { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.shop-photo { display: block; max-width: 12rem; height: auto; margin-bottom: 0.5rem; }

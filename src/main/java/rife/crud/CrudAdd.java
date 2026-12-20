@@ -169,45 +169,52 @@ public class CrudAdd<T> extends CrudElement<T> {
         var outcome = new Outcome[]{Outcome.INVALID};
 
         try {
-            sequence.inList(restriction, () -> {
-                var ordinal = sequence.nextOrdinal(restriction);
-                assignOrdinal(instance, ordinal);
-                if (!validate(instance)) {
-                    return;
-                }
-                var refusal = checkHooks(c, "beforeAdd", entity_.getOptions().getBeforeAddHooks(), instance);
-                if (refusal != null) {
-                    refused(c, refusal);
-                    return;
-                }
+            storingFiles(c, () -> {
+                sequence.inList(restriction, () -> {
+                    var ordinal = sequence.nextOrdinal(restriction);
+                    assignOrdinal(instance, ordinal);
+                    if (!validate(instance)) {
+                        return;
+                    }
+                    var refusal = checkHooks(c, "beforeAdd", entity_.getOptions().getBeforeAddHooks(), instance);
+                    if (refusal != null) {
+                        refused(c, refusal);
+                        return;
+                    }
 
-                var stored_id = entity_.createManager(admin_.datasource()).insert(instance);
-                outcome[0] = stored_id != -1 ? Outcome.ADDED : Outcome.REFUSED;
-                if (outcome[0] != Outcome.ADDED) {
-                    return;
-                }
+                    var stored_id = entity_.createManager(admin_.datasource()).insert(instance);
+                    outcome[0] = stored_id != -1 ? Outcome.ADDED : Outcome.REFUSED;
+                    if (outcome[0] != Outcome.ADDED) {
+                        return;
+                    }
 
-                // the columns are read straight from the table inside the
-                // transaction that wrote them, so that a callback which
-                // moved the row out of the locked list and put the values
-                // back on the instance afterwards is still noticed
-                verifyPlacement(sequence, stored_id, restriction, ordinal);
-
-                // a callback of the insert can have changed the identifier,
-                // the ordinal or the list on the instance, which would hand
-                // the hooks an instance that doesn't describe what was
-                // stored
-                forceStoredPlacement(instance, stored_id, restriction, ordinal);
-
-                var hooks = entity_.getOptions().getAfterAddHooks();
-                if (!hooks.isEmpty()) {
-                    performHooks(c, "afterAdd", hooks, instance);
-                    // a hook that stored the instance again can have moved it
-                    // out of the list that is being held, and the ordinals
-                    // of the list it went to were never locked for it
+                    // the columns are read straight from the table inside the
+                    // transaction that wrote them, so that a callback which
+                    // moved the row out of the locked list and put the values
+                    // back on the instance afterwards is still noticed
                     verifyPlacement(sequence, stored_id, restriction, ordinal);
-                }
+
+                    // a callback of the insert can have changed the identifier,
+                    // the ordinal or the list on the instance, which would hand
+                    // the hooks an instance that doesn't describe what was
+                    // stored
+                    forceStoredPlacement(instance, stored_id, restriction, ordinal);
+
+                    var hooks = entity_.getOptions().getAfterAddHooks();
+                    if (!hooks.isEmpty()) {
+                        performHooks(c, "afterAdd", hooks, instance);
+                        // a hook that stored the instance again can have moved it
+                        // out of the list that is being held, and the ordinals
+                        // of the list it went to were never locked for it
+                        verifyPlacement(sequence, stored_id, restriction, ordinal);
+                    }
+                    storeFiles(c, instance);
+                });
+                return null;
             });
+        } catch (FileNotStoredException e) {
+            refused(c, fileNotStoredMessage(e, "hasn't been added"));
+            return Outcome.INVALID;
         } catch (DatabaseException e) {
             if (isTransactionConflict(e)) {
                 refused(c, "Something else was changed at the same time and this " + entity_.getLabel().toLowerCase(Locale.ROOT) +
@@ -300,15 +307,22 @@ public class CrudAdd<T> extends CrudElement<T> {
                 refused(c, refusal);
                 return Outcome.INVALID;
             }
-            inTransaction(() -> {
-                var stored_id = manager.insert(instance);
-                outcome[0] = stored_id != -1 ? Outcome.ADDED : Outcome.REFUSED;
-                if (outcome[0] == Outcome.ADDED) {
-                    forceStoredPlacement(instance, stored_id, -1, -1);
-                    performHooks(c, "afterAdd", entity_.getOptions().getAfterAddHooks(), instance);
-                }
+            storingFiles(c, () -> {
+                inTransaction(() -> {
+                    var stored_id = manager.insert(instance);
+                    outcome[0] = stored_id != -1 ? Outcome.ADDED : Outcome.REFUSED;
+                    if (outcome[0] == Outcome.ADDED) {
+                        forceStoredPlacement(instance, stored_id, -1, -1);
+                        performHooks(c, "afterAdd", entity_.getOptions().getAfterAddHooks(), instance);
+                        storeFiles(c, instance);
+                    }
+                });
+                return null;
             });
             return outcome[0];
+        } catch (FileNotStoredException e) {
+            refused(c, fileNotStoredMessage(e, "hasn't been added"));
+            return Outcome.INVALID;
         } catch (DatabaseException e) {
             if (isTransactionConflict(e)) {
                 refused(c, "Something else was changed at the same time and this " + entity_.getLabel().toLowerCase(Locale.ROOT) +

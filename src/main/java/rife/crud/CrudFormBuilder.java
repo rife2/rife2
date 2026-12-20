@@ -52,7 +52,7 @@ class CrudFormBuilder {
     private java.util.function.Function<String, StoredFile> files_ = property -> null;
 
     // what an edit form says about the file that a property holds now
-    record StoredFile(String text, String downloadUrl, boolean removable) {
+    record StoredFile(String content, boolean markup, String downloadUrl, boolean removable) {
     }
 
     CrudFormBuilder(CrudEntity<?> entity, Template fields, boolean adding) {
@@ -226,6 +226,9 @@ class CrudFormBuilder {
         } catch (PropertyAccessException | IllegalArgumentException e) {
             type = null;
         }
+        if (error instanceof CrudElement.FileRefused refused) {
+            return refused.message();
+        }
         return switch (error.getIdentifier()) {
             case ValidationError.IDENTIFIER_MANDATORY -> subject + " is required.";
             case ValidationError.IDENTIFIER_UNIQUENESS -> {
@@ -239,7 +242,7 @@ class CrudFormBuilder {
                 }
                 yield String.join(", ", labels.subList(0, labels.size() - 1)) + " and " + labels.get(labels.size() - 1) + " are already taken together.";
             }
-            case ValidationError.IDENTIFIER_WRONG_LENGTH -> entity_.isFile(property) ?
+            case ValidationError.IDENTIFIER_WRONG_LENGTH -> error instanceof CrudElement.FileTooLarge || entity_.isStoredFile(property) ?
                 subject + " is larger than the " + CrudEntity.fileSize(rife.config.RifeConfig.engine().getFileUploadSizeLimit()) + " that can be uploaded." :
                 lengthMessage(subject, constraint, type);
             case ValidationError.IDENTIFIER_WRONG_FORMAT -> subject + " has the wrong format.";
@@ -766,13 +769,13 @@ class CrudFormBuilder {
             fields_.blankValue("crud:fileCurrent");
             fields_.blankValue("crud:fileRemove");
         } else {
-            fields_.setValueEncoded("crud:fileText", stored.text());
-            if (stored.downloadUrl() != null) {
-                fields_.setValueEncoded("crud:downloadUrl", stored.downloadUrl());
-                fields_.setBlock("crud:fileDownload", "file:download");
+            if (stored.markup()) {
+                fields_.setValue("crud:fileText", stored.content());
             } else {
-                fields_.blankValue("crud:fileDownload");
+                fields_.setValueEncoded("crud:fileText", stored.content());
             }
+            fields_.setValueEncoded("crud:downloadUrl", stored.downloadUrl());
+            fields_.setBlock("crud:fileDownload", "file:download");
             fields_.setBlock("crud:fileCurrent", "file:current");
             if (stored.removable()) {
                 var removed = null == submitted_ ? null : submitted_.parameterValues(CrudElement.REMOVE_PARAMETER);

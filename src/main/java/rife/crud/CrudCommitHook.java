@@ -10,10 +10,11 @@ import rife.engine.Context;
  * The method of a {@code CrudCommitHook} will be executed once the
  * transaction of an addition, an update or a deletion has committed.
  * <p>This is where work outside the database belongs that must only happen
- * when the operation is certain, like removing the file of an instance that
- * was deleted. Nothing can be taken back anymore at that point, so a hook
- * that throws is logged, the hooks after it still run, and the user is told
- * that the operation succeeded but that the work after it failed.
+ * when the operation is certain, like telling another system about an
+ * instance that was deleted. Nothing can be taken back anymore at that
+ * point, so a hook that throws is logged, the hooks after it still run, and
+ * the user is told that the operation succeeded but that the work after it
+ * failed.
  * <p>The hooks run once the transaction of the operation has ended, which
  * is its commit, unless your own code already opened a transaction on the
  * same datasource around the request, which then commits later.

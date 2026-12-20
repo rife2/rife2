@@ -19,7 +19,7 @@
 <!--b textarea--><textarea class="crud-textarea" id="crud-{{v crud:property/}}" name="{{v crud:property/}}" rows="5"{{v crud:attributes/}}{{v crud:aria/}}>{{v crud:value/}}</textarea><!--/b-->
 <!--b checkbox--><input type="checkbox" class="crud-checkbox" id="crud-{{v crud:property/}}" name="{{v crud:property/}}" value="true"{{v crud:checked/}}{{v crud:aria/}}><!--/b-->
 <!--b file--><!--v crud:fileCurrent--><!--/v--><input type="file" class="crud-file" id="crud-{{v crud:property/}}" name="{{v crud:property/}}"{{v crud:attributes/}}{{v crud:aria/}}><!--v crud:fileRemove--><!--/v--><!--/b-->
-<!--b file:current--><p class="crud-filecurrent" id="crud-{{v crud:property/}}-current"><!--v crud:fileText/--><!--v crud:fileDownload--><!--/v--></p><!--/b-->
+<!--b file:current--><div class="crud-filecurrent" id="crud-{{v crud:property/}}-current"><!--v crud:fileText/--><!--v crud:fileDownload--><!--/v--></div><!--/b-->
 <!--b file:download--> <a href="{{v crud:downloadUrl/}}">Download<span class="crud-hidden"> <!--v crud:label/--></span></a><!--/b-->
 <!--b file:remove--><label class="crud-fileremove"><input type="checkbox" class="crud-checkbox" name="crudRemove" value="{{v crud:property/}}"{{v crud:checked/}}> Remove the stored file<span class="crud-hidden"> of <!--v crud:label/--></span></label><!--/b-->
 <!--b checked--> checked<!--/b-->

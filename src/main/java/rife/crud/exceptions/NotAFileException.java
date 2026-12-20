@@ -12,8 +12,8 @@ public class NotAFileException extends CrudException {
     private final Class beanClass_;
     private final String property_;
 
-    public NotAFileException(Class beanClass, String property) {
-        super("The property '" + property + "' of bean '" + beanClass.getName() + "' has an upload, while it has no file constraint that makes the form upload a file for it.");
+    public NotAFileException(Class beanClass, String property, String role) {
+        super("The property '" + property + "' of bean '" + beanClass.getName() + "' has a " + role + ", while it has no file constraint that makes the form upload a file for it.");
 
         beanClass_ = beanClass;
         property_ = property;

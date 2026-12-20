@@ -7,7 +7,13 @@ package rife.examples.crud;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import rife.database.Datasource;
+import rife.test.MockFileUpload;
+
+import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import java.util.List;
 
@@ -18,9 +24,12 @@ class CrudShopTest {
     private CrudShop shop_;
     private Administrator admin_;
 
+    @TempDir
+    Path photos_;
+
     @BeforeEach
     void setup() {
-        shop_ = new CrudShop(new Datasource("org.h2.Driver", "jdbc:h2:mem:crud_shop_test;DB_CLOSE_DELAY=-1", "sa", "", 5));
+        shop_ = new CrudShop(new Datasource("org.h2.Driver", "jdbc:h2:mem:crud_shop_test;DB_CLOSE_DELAY=-1", "sa", "", 5), photos_);
         admin_ = new Administrator(shop_);
         shop_.admin.install();
         shop_.seed();
@@ -124,6 +133,45 @@ class CrudShopTest {
         assertEquals("TEA-0005", column(page, "sku").get(column(page, "name").indexOf("Gunpowder")));
         assertEquals("good", flashKind(page));
         assertEquals(8, shop_.products.count());
+    }
+
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+
+    private static MockFileUpload photo(String name, byte[] content) {
+        // a browser guesses the type from the name
+        return new MockFileUpload(name, new ByteArrayInputStream(content), "image/png");
+    }
+
+    @Test
+    void aProductPhotoIsKeptOnDiskAndShownOnItsPage()
+    throws Exception {
+        var page = admin_.press(row(admin_.open("/shop/products"), "Earl Grey"), "Edit");
+        var id = shop_.products.restoreFirst(shop_.products.getRestoreQuery().where("name", "=", "Earl Grey")).getId();
+
+        // what isn't an image is refused, whatever its name says
+        page = admin_.submitWithFile(page, "form.crud-form", "photo", photo("tea.png", "<script>".getBytes()));
+        assertEquals("A photo is a PNG or a JPEG image.", page.getElementById("crud-photo-error").text());
+        assertNull(shop_.products.restore(id).getPhoto());
+
+        page = admin_.submitWithFile(page, "form.crud-form", "photo", photo("tea.png", PNG));
+        assertEquals("Product \"Earl Grey\" has been updated.", flash(page));
+        assertEquals("image/png", shop_.products.restore(id).getPhoto());
+        assertArrayEquals(PNG, Files.readAllBytes(photos_.resolve("product-" + id)));
+
+        page = admin_.press(row(page, "Earl Grey"), "Edit");
+        var image = page.selectFirst("#crud-photo-current img.shop-photo");
+        assertNotNull(image, page.selectFirst("main").toString());
+        assertEquals("Photo of Earl Grey", image.attr("alt"));
+        var download = admin_.conversation.doRequest(image.attr("src"));
+        assertTrue(download.getContentType().startsWith("image/png"), download.getContentType());
+        assertArrayEquals(PNG, download.getBytes());
+
+        // a product is only deleted once it's inactive, and its photo goes with it
+        page = admin_.submit(page, "form.crud-form", "active", null, "stock", "0");
+        page = admin_.submit(admin_.press(row(page, "Earl Grey"), "Delete"), "form.crud-form");
+        assertEquals("Product \"Earl Grey\" has been deleted.", flash(page));
+        assertNull(shop_.products.restore(id));
+        assertFalse(Files.exists(photos_.resolve("product-" + id)));
     }
 
     @Test

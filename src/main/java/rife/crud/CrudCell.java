@@ -4,31 +4,41 @@
  */
 package rife.crud;
 
+import rife.template.Template;
+
 /**
  * This class describes a single cell of the browse table, as a
- * {@link CrudColumnRenderer} renders it instead of the value.
+ * {@link CrudColumnRenderer} renders it instead of the value, or what the
+ * edit form shows of a stored file, as a {@link CrudFileView} decides.
  * <p>A cell is one of three things: text, which is displayed like the
  * value would have been; a badge, which wraps the text in a small
  * marker that can be styled by name; or markup, which is written into the
- * cell as-is.
+ * cell as-is, and which a template can provide.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @see CrudEntityOptions#column(String, CrudColumnRenderer)
+ * @see CrudEntityOptions#showFile(String, CrudFileView)
  * @since 1.11.0
  */
 public final class CrudCell {
-    enum Kind {TEXT, BADGE, HTML}
+    enum Kind {TEXT, BADGE, HTML, TEMPLATE}
 
     private final Kind kind_;
     private final String content_;
     private final String style_;
     private final String text_;
+    private final Template template_;
 
     private CrudCell(Kind kind, String content, String style, String text) {
+        this(kind, content, style, text, null);
+    }
+
+    private CrudCell(Kind kind, String content, String style, String text, Template template) {
         kind_ = kind;
         content_ = content;
         style_ = style;
         text_ = text;
+        template_ = template;
     }
 
     /**
@@ -133,6 +143,53 @@ public final class CrudCell {
         return new CrudCell(Kind.HTML, html, null, text);
     }
 
+    /**
+     * Creates a cell that writes the content of a template into the browse
+     * table, or into the edit form for a {@link CrudFileView}.
+     * <p>The template is processed like printing it would, which fills in
+     * the values that the engine provides, like {@code route:} tags, and its
+     * content is taken right after the renderer returns the cell. Set the
+     * values of the instance with
+     * {@link Template#setValueEncoded(String, Object) setValueEncoded}, so
+     * that they're encoded:
+     * <pre>.column("email", (c, agent, value) -&gt; {
+     *     var t = c.template("admin.email");
+     *     t.setValueEncoded("email", value);
+     *     return CrudCell.html(t);
+     * })</pre>
+     * <p>Markup has no text that names its row, so the next text column
+     * of the row names it in the buttons and the messages, or otherwise its
+     * identifier. Use {@link #html(Template, String)} for markup that should
+     * name its row.
+     *
+     * @param template the template whose content is the cell
+     * @return the cell
+     * @since 1.11.0
+     */
+    public static CrudCell html(Template template) {
+        return html(template, null);
+    }
+
+    /**
+     * Creates a cell that writes the content of a template into the browse
+     * table, or into the edit form for a {@link CrudFileView}, and reads as
+     * text.
+     * <p>The template is processed like with {@link #html(Template)}, and
+     * the text names the row in its buttons and in the messages about it,
+     * like the text of any other cell would.
+     *
+     * @param template the template whose content is the cell
+     * @param text     what the cell reads as; or {@code null} for markup
+     *                 that doesn't name its row
+     * @return the cell
+     * @since 1.11.0
+     */
+    public static CrudCell html(Template template, String text) {
+        if (null == template) throw new IllegalArgumentException("template can't be null.");
+
+        return new CrudCell(Kind.TEMPLATE, null, null, text, template);
+    }
+
     Kind kind() {
         return kind_;
     }
@@ -147,5 +204,9 @@ public final class CrudCell {
 
     String text() {
         return text_;
+    }
+
+    Template template() {
+        return template_;
     }
 }

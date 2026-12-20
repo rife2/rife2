@@ -17,6 +17,7 @@ import rife.engine.elements.CsrfProtected;
 import rife.engine.PathInfoHandling;
 import rife.engine.Route;
 import rife.engine.Router;
+import rife.template.Template;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -667,7 +668,7 @@ public class CrudAdmin extends Router {
                 PathInfoHandling.MAP(m -> m.p("crudId", "\\d+").s().p("crudDirection", "up|down")),
                 new CrudMove<>(this, entity));
         }
-        if (!entity.getStoredFiles().isEmpty()) {
+        if (entity.hasDownloads()) {
             routes.download = get("/" + slug + "/file",
                 PathInfoHandling.MAP(m -> m.p("crudProperty", "\\w+").s().p("crudId", "\\d+")),
                 new CrudDownload<>(this, entity));
@@ -734,6 +735,29 @@ public class CrudAdmin extends Router {
     }
 
     /**
+     * Adds the content of a template to the head of every page of this
+     * administration, written for each request.
+     * <p>The template is processed like printing it would, which fills in
+     * the values that the engine provides, like {@code route:} tags, so a
+     * stylesheet that a route of your own serves needs no code at all. A
+     * {@code route:} tag starts from the administration, so a route of your
+     * site is named with a dot in front of it:
+     * <pre>.headTemplate(c -&gt; c.template("admin.head"))</pre>
+     * <pre>&lt;link rel="stylesheet" href="{{v route:.adminStyles/}}"&gt;</pre>
+     *
+     * @param template the function that provides the template for a
+     *                 request, which can return {@code null} to add nothing
+     * @return this administration instance
+     * @see #head(java.util.function.Function)
+     * @since 1.11.0
+     */
+    public CrudAdmin headTemplate(java.util.function.Function<Context, Template> template) {
+        if (null == template) throw new IllegalArgumentException("template can't be null.");
+
+        return head(processed(template));
+    }
+
+    /**
      * Adds content to the overview, above the number of instances of each
      * entity.
      * <p>The content is written for each request, so it can show what's
@@ -761,6 +785,35 @@ public class CrudAdmin extends Router {
     }
 
     /**
+     * Adds the content of a template to the overview, above the number of
+     * instances of each entity.
+     * <p>The template is provided for each request and processed like
+     * printing it would, which fills in the values that the engine
+     * provides, like {@code route:} tags. Set the values that it shows with
+     * {@link Template#setValueEncoded(String, Object) setValueEncoded}, so
+     * that they're encoded:
+     * <pre>.dashboardTemplate(c -&gt; {
+     *     var t = c.template("admin.reviews");
+     *     t.setValueEncoded("pending", pendingReviews());
+     *     return t;
+     * })</pre>
+     * <p>Everybody who can open the administration sees the overview, so
+     * content that only some users may see checks that itself.
+     *
+     * @param template the function that provides the template for a
+     *                 request, which can return {@code null} to add nothing
+     * @return this administration instance
+     * @see #dashboard(java.util.function.Function)
+     * @see #dashboardAfterTemplate(java.util.function.Function)
+     * @since 1.11.0
+     */
+    public CrudAdmin dashboardTemplate(java.util.function.Function<Context, Template> template) {
+        if (null == template) throw new IllegalArgumentException("template can't be null.");
+
+        return dashboard(processed(template));
+    }
+
+    /**
      * Adds content to the overview, below the number of instances of each
      * entity, so that the numbers are seen first.
      * <p>It's written in the same way as the content of
@@ -780,6 +833,32 @@ public class CrudAdmin extends Router {
 
         dashboardAfter_.add(content);
         return this;
+    }
+
+    /**
+     * Adds the content of a template to the overview, below the number of
+     * instances of each entity, so that the numbers are seen first.
+     * <p>It's provided and processed in the same way as the template of
+     * {@link #dashboardTemplate(java.util.function.Function) dashboardTemplate}.
+     *
+     * @param template the function that provides the template for a
+     *                 request, which can return {@code null} to add nothing
+     * @return this administration instance
+     * @see #dashboardAfter(java.util.function.Function)
+     * @since 1.11.0
+     */
+    public CrudAdmin dashboardAfterTemplate(java.util.function.Function<Context, Template> template) {
+        if (null == template) throw new IllegalArgumentException("template can't be null.");
+
+        return dashboardAfter(processed(template));
+    }
+
+    // the content of a template, as printing it would have filled it in
+    private static java.util.function.Function<Context, String> processed(java.util.function.Function<Context, Template> template) {
+        return c -> {
+            var provided = template.apply(c);
+            return null == provided ? null : c.processTemplate(provided).getContent();
+        };
     }
 
     String dashboard(Context c) {

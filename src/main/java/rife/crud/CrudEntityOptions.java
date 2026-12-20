@@ -52,7 +52,8 @@ public class CrudEntityOptions<T> {
     private java.util.function.Function<Context, String> summary_ = null;
     private String emptyText_ = null;
     private final List<CrudPrepareHook<T>> prepares_ = new ArrayList<>();
-    private final Map<String, CrudUpload<T>> uploads_ = new LinkedHashMap<>();
+    private final Map<String, CrudFileStore<T>> fileStores_ = new LinkedHashMap<>();
+    private final Map<String, CrudFileView<T>> fileViews_ = new LinkedHashMap<>();
     private final List<CrudCommitHook<T>> addCommits_ = new ArrayList<>();
     private final List<CrudCommitHook<T>> updateCommits_ = new ArrayList<>();
     private final List<CrudCommitHook<T>> deleteCommits_ = new ArrayList<>();
@@ -107,7 +108,8 @@ public class CrudEntityOptions<T> {
         summary_ = other.summary_;
         emptyText_ = other.emptyText_;
         prepares_.addAll(other.prepares_);
-        uploads_.putAll(other.uploads_);
+        fileStores_.putAll(other.fileStores_);
+        fileViews_.putAll(other.fileViews_);
         addCommits_.addAll(other.addCommits_);
         updateCommits_.addAll(other.updateCommits_);
         deleteCommits_.addAll(other.deleteCommits_);
@@ -263,9 +265,8 @@ public class CrudEntityOptions<T> {
      * way in the details on the pages that ask before a deletion or an
      * action, and above the edit form. A property that only the
      * {@linkplain #details details} show can have a renderer too. A file
-     * that's saved in a {@code byte[]} always shows as a link that downloads
-     * it, so a renderer for it throws an
-     * {@link rife.crud.exceptions.UndisplayablePropertyException}.
+     * always shows as a link that downloads it, so a renderer for it throws
+     * an {@link rife.crud.exceptions.UndisplayablePropertyException}.
      *
      * @param property the property whose column is rendered
      * @param renderer the renderer that decides what its cells show
@@ -970,35 +971,85 @@ public class CrudEntityOptions<T> {
     }
 
     /**
-     * Stores the files that are uploaded for a property somewhere else than
-     * in a column of the instance, like on disk.
+     * Keeps the files of a property somewhere else than in a column of the
+     * instance, like on disk.
      * <p>A property with a {@code file} constraint is entered through a
-     * file field. Without an upload, it holds the content of the file in a
-     * {@code byte[]}, which is stored in its own column. With one, the
-     * upload is given the file and sets what the instance keeps of it, so the
-     * property can be of any type:
-     * <pre>.upload("packagePath", (c, model, file) -&gt; model.setPackagePath(packages.store(model, file.getFile())))</pre>
-     * <p>The upload runs before the validation and the transaction, so the
-     * submission can still be refused after it stored the file. See
-     * {@link CrudUpload} for when it runs.
+     * file field. Without a file store, it holds the content of the file in
+     * a {@code byte[]}, which is stored in its own column. With one, the
+     * property holds what the row keeps of the file, like its type or where
+     * it was stored, and the file store checks, stores, downloads and
+     * removes the file itself:
+     * <pre>.fileStore("recording", new CrudFileStore&lt;&gt;() {
+     *     public String check(Context c, Preset preset, UploadedFile file) {
+     *         if (file.getFile().length() &gt; 8 * 1024 * 1024) return "A recording can be 8 MB at most.";
+     *         preset.setRecording(file.getContentType());
+     *         return null;
+     *     }
+     *     public void store(Context c, Preset preset, UploadedFile file) throws IOException {
+     *         demos.write(preset.getId(), file.getFile());
+     *     }
+     *     public void download(Context c, Preset preset) {
+     *         c.redirect("/presets/" + preset.getSlug() + "/demo");
+     *     }
+     *     public void remove(Context c, Preset preset) throws IOException {
+     *         demos.delete(preset.getId());
+     *     }
+     * })</pre>
+     * <p>The property has to be saved in the database and of a type that can
+     * be {@code null}, since it says whether a file is stored. See {@link CrudFileStore} for when each
+     * method runs.
      *
      * @param property the property with a {@code file} constraint
-     * @param upload   stores the file and sets what the instance keeps of it
+     * @param store    keeps the files of the property
      * @return this options instance
-     * @see CrudUpload
+     * @see CrudFileStore
      * @since 1.11.0
      */
-    public CrudEntityOptions<T> upload(String property, CrudUpload<T> upload) {
+    public CrudEntityOptions<T> fileStore(String property, CrudFileStore<T> store) {
         verifyChangeable();
         if (null == property) throw new IllegalArgumentException("property can't be null.");
-        if (null == upload) throw new IllegalArgumentException("upload can't be null.");
+        if (null == store) throw new IllegalArgumentException("store can't be null.");
 
-        uploads_.put(property, upload);
+        fileStores_.put(property, store);
         return this;
     }
 
-    Map<String, CrudUpload<T>> uploads() {
-        return Collections.unmodifiableMap(uploads_);
+    Map<String, CrudFileStore<T>> fileStores() {
+        return Collections.unmodifiableMap(fileStores_);
+    }
+
+    /**
+     * Decides what the edit form shows of a file that's stored, like an
+     * image or a player for a recording, instead of the text that says
+     * which file is stored.
+     * <p>This works for a file in a {@code byte[]} and for one that a
+     * {@link #fileStore file store} keeps. The form still adds the Download
+     * link and the Remove checkbox. See {@link CrudFileView} for a view that
+     * shows or plays the file itself. A template keeps the markup out of the
+     * code:
+     * <pre>.showFile("recording", (c, preset, downloadUrl) -&gt; {
+     *     var t = c.template("admin.recording");
+     *     t.setValueEncoded("src", downloadUrl);
+     *     return CrudCell.html(t);
+     * })</pre>
+     *
+     * @param property the property with a {@code file} constraint
+     * @param view     decides what the form shows of the file
+     * @return this options instance
+     * @see CrudFileView
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> showFile(String property, CrudFileView<T> view) {
+        verifyChangeable();
+        if (null == property) throw new IllegalArgumentException("property can't be null.");
+        if (null == view) throw new IllegalArgumentException("view can't be null.");
+
+        fileViews_.put(property, view);
+        return this;
+    }
+
+    Map<String, CrudFileView<T>> fileViews() {
+        return Collections.unmodifiableMap(fileViews_);
     }
 
     /**

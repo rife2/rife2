@@ -176,7 +176,7 @@ public class TestCrudEntity {
         var entity = entity(Pictured.class);
         assertTrue(entity.getEditableProperties().contains("image"));
         assertFalse(entity.getEditableProperties().contains("icon"));
-        assertTrue(entity.getUndisplayableProperties().get("icon").contains("saved in a byte[]"), entity.getUndisplayableProperties().toString());
+        assertEquals("a file without a column of its own can't be entered", entity.getUndisplayableProperties().get("icon"), entity.getUndisplayableProperties().toString());
     }
 
     @Test
@@ -188,12 +188,24 @@ public class TestCrudEntity {
     }
 
     @Test
-    void testAnUploadedFileThatIsntSavedIsStillEntered() {
-        // a file that isn't saved is still entered when an upload stores it
-        var entity = new CrudEntity<>(Transient.class, new CrudEntityOptions<Transient>()
-            .upload("upload", (c, instance, file) -> instance.setPath(file.getName())));
-        assertTrue(entity.getAddableProperties().contains("upload"));
-        assertTrue(entity.getEditableProperties().contains("upload"));
+    void testAFileStoreNeedsAPropertyThatsSaved() {
+        // the property says whether a file is stored
+        var e = assertThrows(UnstoredPropertyException.class, () -> new CrudEntity<>(Transient.class, new CrudEntityOptions<Transient>()
+            .fileStore("upload", new CrudFileStore<>() {
+                public String check(rife.engine.Context c, Transient instance, rife.engine.UploadedFile file) {
+                    return null;
+                }
+
+                public void store(rife.engine.Context c, Transient instance, rife.engine.UploadedFile file) {
+                }
+
+                public void download(rife.engine.Context c, Transient instance) {
+                }
+
+                public void remove(rife.engine.Context c, Transient instance) {
+                }
+            })));
+        assertEquals("The file store of bean '" + Transient.class.getName() + "' is the property 'upload', which isn't stored in the database while a column is needed for it.", e.getMessage());
         assertFalse(entity(Transient.class).getAddableProperties().contains("upload"));
     }
 
@@ -955,7 +967,8 @@ public class TestCrudEntity {
     void testACellRefusesWhatItCantHold() {
         assertThrows(IllegalArgumentException.class, () -> CrudCell.text(null));
         assertThrows(IllegalArgumentException.class, () -> CrudCell.badge(null));
-        assertThrows(IllegalArgumentException.class, () -> CrudCell.html(null));
+        assertThrows(IllegalArgumentException.class, () -> CrudCell.html((String) null));
+        assertThrows(IllegalArgumentException.class, () -> CrudCell.html((rife.template.Template) null));
 
         // the style ends up inside the class attribute of the badge
         var e = assertThrows(IllegalArgumentException.class, () -> CrudCell.badge("Draft", "no good"));
@@ -1786,7 +1799,7 @@ public class TestCrudEntity {
         public int getPosition() { return position_; }
     }
 
-    // a file that's neither held in a byte[] nor stored by an upload has no
+    // a file that's neither held in a byte[] nor kept by a file store has no
     // field
     public static class MandatoryUpload extends MetaData {
         private int id_ = -1;

@@ -22,6 +22,7 @@ import rife.examples.crud.models.Priority;
 import rife.examples.crud.models.Ticket;
 import rife.examples.crud.models.TicketEvent;
 import rife.resources.ResourceFinderClasspath;
+import rife.template.Template;
 import rife.tools.StringUtils;
 
 import java.math.BigDecimal;
@@ -158,7 +159,7 @@ public class CrudHelpdesk extends Site {
         }
     }
 
-    private String history(Context c, Ticket ticket) {
+    private Template history(Context c, Ticket ticket) {
         var events = log.restore(log.getRestoreQuery()
             .where("ticketId", "=", ticket.getId())
             .orderBy("id"));
@@ -168,7 +169,7 @@ public class CrudHelpdesk extends Site {
             t.appendBlock("events", "event");
         }
         t.setBlock("history", events.isEmpty() ? "history:none" : "history:some");
-        return t.getContent();
+        return t;
     }
 
     private static String missing(Ticket ticket) {

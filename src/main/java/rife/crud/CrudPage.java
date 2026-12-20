@@ -6,6 +6,7 @@ package rife.crud;
 
 import rife.config.RifeConfig;
 import rife.engine.Context;
+import rife.template.Template;
 import rife.tools.StringUtils;
 
 /**
@@ -15,7 +16,7 @@ import rife.tools.StringUtils;
  * heading with the title of the page:
  * <pre>.rowPage("history", "History", (c, page) -&gt; page
  *    .title("History of " + page.instance().getTitle())
- *    .content(historyHtml(page.instance())))</pre>
+ *    .content(historyTemplate(c, page.instance())))</pre>
  * <p>A form on the page is submitted to {@link #url()}, with
  * {@link #formInputs()} inside it so that the CSRF protection in front of
  * the administration accepts it, and the handler reads what was submitted
@@ -36,6 +37,7 @@ public final class CrudPage<T> {
     private final T instance_;
     private String title_;
     private String content_ = "";
+    private Template contentTemplate_ = null;
 
     CrudPage(Context context, CrudCustomPage<T> element, T instance, String title) {
         context_ = context;
@@ -85,6 +87,36 @@ public final class CrudPage<T> {
         if (null == html) throw new IllegalArgumentException("html can't be null.");
 
         content_ = html;
+        contentTemplate_ = null;
+        return this;
+    }
+
+    /**
+     * Sets the content of the page, below its heading, to the content of a
+     * template.
+     * <p>The template is processed like printing it would, which fills in
+     * the values that the engine provides, like {@code route:} tags, once
+     * the handler is done. Set the values that the page shows with
+     * {@link Template#setValueEncoded(String, Object) setValueEncoded}, so
+     * that they're encoded:
+     * <pre>.rowPage("history", "History", (c, page) -&gt; {
+     *     var t = c.template("admin.history");
+     *     for (var event : events(page.instance())) {
+     *         t.setValueEncoded("what", event.getWhat());
+     *         t.appendBlock("events", "event");
+     *     }
+     *     page.content(t);
+     * })</pre>
+     *
+     * @param template the template whose content is the content of the page
+     * @return this page
+     * @since 1.11.0
+     */
+    public CrudPage<T> content(Template template) {
+        if (null == template) throw new IllegalArgumentException("template can't be null.");
+
+        content_ = "";
+        contentTemplate_ = template;
         return this;
     }
 
@@ -172,6 +204,9 @@ public final class CrudPage<T> {
     }
 
     String content() {
+        if (contentTemplate_ != null) {
+            return context_.processTemplate(contentTemplate_).getContent();
+        }
         return content_;
     }
 }

@@ -18,6 +18,7 @@ public class Product extends MetaData {
     private Integer categoryId_;
     private boolean active_ = true;
     private String description_;
+    private String photo_;
 
     public void activateMetaData() {
         addConstraint(new ConstrainedProperty("name").notNull(true).notEmpty(true).maxLength(60).listed(true).position(0));
@@ -27,6 +28,7 @@ public class Product extends MetaData {
         addConstraint(new ConstrainedProperty("stock").rangeBegin(0).listed(true).position(4));
         addConstraint(new ConstrainedProperty("active").defaultValue(true).listed(true).position(5));
         addConstraint(new ConstrainedProperty("description").maxLength(1000));
+        addConstraint(new ConstrainedProperty("photo").file(true).maxLength(20));
     }
 
     public void       setId(Integer id)                  { id_ = id; }
@@ -45,4 +47,6 @@ public class Product extends MetaData {
     public boolean    isActive()                         { return active_; }
     public void       setDescription(String description) { description_ = description; }
     public String     getDescription()                   { return description_; }
+    public void       setPhoto(String photo)             { photo_ = photo; }
+    public String     getPhoto()                         { return photo_; }
 }

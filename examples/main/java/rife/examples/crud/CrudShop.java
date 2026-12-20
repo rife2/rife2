@@ -18,9 +18,14 @@ import rife.examples.crud.models.Category;
 import rife.examples.crud.models.Order;
 import rife.examples.crud.models.Product;
 import rife.resources.ResourceFinderClasspath;
+import rife.template.Template;
 import rife.tools.StringUtils;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -37,6 +42,7 @@ public class CrudShop extends Site {
     public final GenericQueryManager<Product> products;
     public final GenericQueryManager<Order> orders;
     public final List<String> audit = new ArrayList<>();
+    public final Path photos;
 
     public CrudAdmin admin;
 
@@ -45,7 +51,12 @@ public class CrudShop extends Site {
     }
 
     public CrudShop(Datasource datasource) {
+        this(datasource, temporaryDirectory());
+    }
+
+    public CrudShop(Datasource datasource, Path photos) {
         this.datasource = datasource;
+        this.photos = photos;
         categories = GenericQueryManagerFactory.instance(datasource, Category.class);
         products = GenericQueryManagerFactory.instance(datasource, Product.class);
         // ORDER is a reserved word in SQL
@@ -76,13 +87,21 @@ public class CrudShop extends Site {
                 .pageSize(5)
                 .help("sku", "Three capitals, a hyphen and four digits, like TEA-0042.")
                 .help("active", "Only active products are shown in the storefront.")
-                .section("Catalog", "name", "sku", "categoryId", "description")
+                .section("Catalog", "name", "sku", "categoryId", "description", "photo")
                 .section("Sales", "price", "stock", "active")
                 // a SKU typed in lowercase is still the right one
                 .prepare((c, product) -> {
                     if (product.getSku() != null) {
                         product.setSku(product.getSku().trim().toUpperCase(java.util.Locale.ROOT));
                     }
+                })
+                // the photo is kept on disk, and the edit page shows it
+                .fileStore("photo", new ProductPhotos(photos))
+                .showFile("photo", (c, product, url) -> {
+                    var t = c.template("CrudShopPhoto");
+                    t.setValueEncoded("src", url);
+                    t.setValueEncoded("name", product.getName());
+                    return CrudCell.html(t);
                 })
                 .rowLink("Storefront", (c, product) -> product.isActive() && product.getSku() != null
                     ? "https://example.com/products/" + StringUtils.encodeUrl(product.getSku()) : null)
@@ -129,7 +148,7 @@ public class CrudShop extends Site {
         });
     }
 
-    private String lowStock(Context c) {
+    private Template lowStock(Context c) {
         var low = products.restore(products.getRestoreQuery()
             .where("active", "=", true)
             .whereAnd("stock", "<", 5)
@@ -141,7 +160,17 @@ public class CrudShop extends Site {
             t.appendBlock("products", "product");
         }
         t.setBlock("lowStock", low.isEmpty() ? "lowStock:none" : "lowStock:some");
-        return t.getContent();
+        return t;
+    }
+
+    // the demo starts from an empty database each time, so its photos can go
+    // where the system keeps temporary files
+    private static Path temporaryDirectory() {
+        try {
+            return Files.createTempDirectory("crud-shop-photos");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private String status(Order order, String status, String outcome) {

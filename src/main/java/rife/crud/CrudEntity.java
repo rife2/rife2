@@ -184,13 +184,30 @@ public class CrudEntity<T> {
                 throw new UnknownPropertyException(beanClass, helped, "help");
             }
         }
-        for (var uploaded : options_.uploads().keySet()) {
-            if (!properties.contains(uploaded)) {
-                throw new UnknownPropertyException(beanClass, uploaded, "upload");
+        for (var stored : options_.fileStores().keySet()) {
+            if (!properties.contains(stored)) {
+                throw new UnknownPropertyException(beanClass, stored, "file store");
             }
-            var constraint = constraints_.get(uploaded);
+            var constraint = constraints_.get(stored);
             if (null == constraint || !constraint.isFile()) {
-                throw new NotAFileException(beanClass, uploaded);
+                throw new NotAFileException(beanClass, stored, "file store");
+            }
+            var stored_type = propertyType(beanClass, stored);
+            if (stored_type != null && stored_type.isPrimitive()) {
+                throw new InvalidPropertyTypeException(beanClass, stored, "file store", stored_type, "a type that can be null");
+            }
+            // the property says whether a file is stored
+            if (!isPersisted(stored) || !isSaved(stored)) {
+                throw new UnstoredPropertyException(beanClass, stored, "file store");
+            }
+        }
+        for (var viewed : options_.fileViews().keySet()) {
+            if (!properties.contains(viewed)) {
+                throw new UnknownPropertyException(beanClass, viewed, "file view");
+            }
+            var constraint = constraints_.get(viewed);
+            if (null == constraint || !constraint.isFile()) {
+                throw new NotAFileException(beanClass, viewed, "file view");
             }
         }
         for (var section : options_.getSections().values()) {
@@ -232,7 +249,7 @@ public class CrudEntity<T> {
 
         var stored_files = new ArrayList<String>();
         for (var property : properties) {
-            if (isFile(property) && isPersisted(property) && propertyType(beanClass, property) == byte[].class) {
+            if (isFile(property) && isPersisted(property) && propertyType(beanClass, property) == byte[].class && !hasFileStore(property)) {
                 stored_files.add(property);
             }
         }
@@ -249,7 +266,7 @@ public class CrudEntity<T> {
         var searchable = new ArrayList<String>();
         for (var property : listed_) {
             var type = propertyType(beanClass, property);
-            if (isPersisted(property) && type != null && CharSequence.class.isAssignableFrom(type)) {
+            if (isPersisted(property) && type != null && CharSequence.class.isAssignableFrom(type) && !isFile(property)) {
                 searchable.add(property);
             }
         }
@@ -263,6 +280,9 @@ public class CrudEntity<T> {
             }
             if (!isPersisted(property)) {
                 throw new UnstoredPropertyException(beanClass, property, "searched property");
+            }
+            if (isFile(property)) {
+                throw new UndisplayablePropertyException(beanClass, property, "searched property", "a file shows as a link that downloads it");
             }
             if (!searchable.contains(property)) {
                 searchable.add(property);
@@ -293,9 +313,15 @@ public class CrudEntity<T> {
                 throw new UnenteredPropertyException(beanClass, helped, "help");
             }
         }
-        for (var uploaded : options_.uploads().keySet()) {
-            if (!addable_.contains(uploaded) && !editable_.contains(uploaded)) {
-                throw new UnenteredPropertyException(beanClass, uploaded, "upload");
+        for (var stored : options_.fileStores().keySet()) {
+            if (!addable_.contains(stored) && !editable_.contains(stored)) {
+                throw new UnenteredPropertyException(beanClass, stored, "file store");
+            }
+        }
+        // only the edit form shows what's stored
+        for (var viewed : options_.fileViews().keySet()) {
+            if (!editable_.contains(viewed)) {
+                throw new UnenteredPropertyException(beanClass, viewed, "file view");
             }
         }
         for (var section : options_.getSections().values()) {
@@ -316,7 +342,7 @@ public class CrudEntity<T> {
             if (!listed_.contains(column) && !options_.details().contains(column)) {
                 throw new UnlistedColumnException(beanClass, column);
             }
-            if (isStoredFile(column)) {
+            if (isFile(column)) {
                 throw new UndisplayablePropertyException(beanClass, column, "column", "a file shows as a link that downloads it");
             }
         }
@@ -328,8 +354,8 @@ public class CrudEntity<T> {
             if (!isPersisted(sort)) {
                 throw new UnstoredPropertyException(beanClass, sort, "sort order");
             }
-            if (isStoredFile(sort)) {
-                throw new UndisplayablePropertyException(beanClass, sort, "sort order", "the database can't sort by a file");
+            if (isFile(sort)) {
+                throw new UndisplayablePropertyException(beanClass, sort, "sort order", isStoredFile(sort) ? "the database can't sort by a file" : "a file shows as a link that downloads it");
             }
             if (isOrdered()) {
                 throw new SortByOrderedEntityException(beanClass, sort);
@@ -360,7 +386,7 @@ public class CrudEntity<T> {
                 throw new UnknownPropertyException(beanClass, detail, "detail");
             }
             var reason = undisplayable(detail);
-            if (null == reason && isStoredFile(detail)) {
+            if (null == reason && isFile(detail)) {
                 reason = "a file is downloaded from its column in the list or from the edit page instead";
             }
             if (reason != null) {
@@ -518,7 +544,7 @@ public class CrudEntity<T> {
                 if (constraint != null && constraint.isListed() && isDisplayable(property)) {
                     result.add(property);
                 }
-            } else if ((isPersisted(property) || isInstanceReference(property)) && !property.equals(ordinal_) && isDisplayable(property) && !isStoredFile(property)) {
+            } else if ((isPersisted(property) || isInstanceReference(property)) && !property.equals(ordinal_) && isDisplayable(property) && !isFile(property)) {
                 // a column that was never asked for only shows up when it
                 // has something to show, since the content of a file or the
                 // instances of a relationship don't fit in a table cell
@@ -532,7 +558,7 @@ public class CrudEntity<T> {
     }
 
     // checks whether a property can be shown in a table and entered through
-    // a form: a file that isn't saved in a byte[] or uploaded, the instances
+    // a form: a file that isn't saved in a byte[] or kept by a file store, the instances
     // that point back and the values of a collection need more than the
     // controls that are generated
     private boolean isDisplayable(String property) {
@@ -550,10 +576,13 @@ public class CrudEntity<T> {
         // manager can store
         if (constraint != null) {
             if (constraint.isFile()) {
-                if (options_.uploads().containsKey(property) || (propertyType(beanClass_, property) == byte[].class && isPersisted(property))) {
+                if (options_.fileStores().containsKey(property) || (propertyType(beanClass_, property) == byte[].class && isPersisted(property))) {
                     return null;
                 }
-                return "the content of a file is saved in a byte[], unless an upload stores it somewhere else";
+                if (!isPersisted(property)) {
+                    return "a file without a column of its own can't be entered";
+                }
+                return "the content of a file is saved in a byte[], unless a file store keeps it somewhere else";
             }
             if (constraint.hasManyToOneAssociation()) {
                 return "the instances that point back at this one are listed below the edit form, not in a field";
@@ -706,7 +735,7 @@ public class CrudEntity<T> {
             // the user types, like the confirmation of another one, so what
             // decides is whether it's kept out on purpose rather than
             // whether it ends up in a column
-            if (!isSaved(property) && !isInstanceReference(property) && !isPicking(property) && !hasUpload(property) && (constraint == null || !constraint.isSameAs())) {
+            if (!isSaved(property) && !isInstanceReference(property) && !isPicking(property) && (constraint == null || !constraint.isSameAs())) {
                 continue;
             }
             if (constraint != null && !constraint.isEditable()) {
@@ -789,8 +818,8 @@ public class CrudEntity<T> {
      * table, in the order in which they are displayed.
      * <p>When no property has been constrained as {@code listed}, every
      * persistent property is shown apart from the files, as well as every
-     * relationship that holds the other instance itself. A file that's saved
-     * in a {@code byte[]} and that is listed shows a link that downloads it.
+     * relationship that holds the other instance itself. A file that is
+     * listed shows a link that downloads it.
      *
      * @return the listed properties
      * @since 1.11.0
@@ -830,7 +859,7 @@ public class CrudEntity<T> {
      * @since 1.11.0
      */
     public boolean isSortable(String property) {
-        return listed_.contains(property) && isPersisted(property) && !isStoredFile(property);
+        return listed_.contains(property) && isPersisted(property) && !isFile(property);
     }
 
     /**
@@ -842,9 +871,9 @@ public class CrudEntity<T> {
      * to, since moving an instance to another list would leave its ordinal
      * behind in the list that it came from.
      * <p>A property with a {@code file} constraint is entered through a file
-     * field when it's saved in a {@code byte[]} or when an
-     * {@link CrudEntityOptions#upload upload} stores it, and isn't part of a
-     * form otherwise.
+     * field when it's saved in a {@code byte[]} or when a
+     * {@link CrudEntityOptions#fileStore file store} keeps it, and isn't part
+     * of a form otherwise.
      *
      * @return the editable properties
      * @see #getAddableProperties()
@@ -1194,8 +1223,8 @@ public class CrudEntity<T> {
             if (value == null) {
                 return "";
             }
-            if (isStoredFile(property)) {
-                return fileSize(((byte[]) value).length);
+            if (isFile(property) && value instanceof byte[] content) {
+                return fileSize(content.length);
             }
             if (isInstanceReference(property)) {
                 return String.valueOf(identifierOf(value));
@@ -1408,7 +1437,7 @@ public class CrudEntity<T> {
         if (null == type) {
             return "text";
         }
-        if (isStoredFile(property)) {
+        if (isFile(property)) {
             return "file";
         }
         if (isInstanceReference(property)) {
@@ -1587,12 +1616,13 @@ public class CrudEntity<T> {
         return storedFiles_.contains(property);
     }
 
-    List<String> getStoredFiles() {
-        return storedFiles_;
+    // a file in a column or in a file store can be downloaded
+    boolean hasDownloads() {
+        return !storedFiles_.isEmpty() || !options_.fileStores().isEmpty();
     }
 
-    boolean hasUpload(String property) {
-        return options_.uploads().containsKey(property);
+    boolean hasFileStore(String property) {
+        return options_.fileStores().containsKey(property);
     }
 
     // restores several instances without the content of their files, which

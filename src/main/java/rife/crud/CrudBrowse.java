@@ -554,9 +554,21 @@ public class CrudBrowse<T> extends CrudElement<T> {
     static int presenceChunk_ = 1000;
 
     // the rows that hold a file in each listed column of files, which is
-    // asked without reading the files
+    // asked without reading the files; a file store's property is read with
+    // the row and says it by itself
     private Map<String, Set<Integer>> storedFiles(GenericQueryManager<T> manager, List<T> instances) {
         var result = new HashMap<String, Set<Integer>>();
+        for (var property : entity_.getListedProperties()) {
+            if (entity_.hasFileStore(property)) {
+                var stored = new HashSet<Integer>();
+                for (var instance : instances) {
+                    if (entity_.rawValue(instance, property) != null) {
+                        stored.add(entity_.identifierValue(instance));
+                    }
+                }
+                result.put(property, stored);
+            }
+        }
         var files = entity_.getListedProperties().stream().filter(entity_::isStoredFile).toList();
         if (instances.isEmpty() || files.isEmpty()) {
             return result;

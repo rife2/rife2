@@ -9,6 +9,7 @@ import rife.cmf.dam.OrdinalSequence;
 import rife.crud.exceptions.*;
 import rife.database.DbQueryManager;
 import rife.database.exceptions.DatabaseException;
+import rife.database.exceptions.RollbackException;
 import rife.database.TransactionUserWithoutResult;
 import rife.database.queries.Update;
 import rife.database.querymanagers.generic.GenericQueryManager;
@@ -22,6 +23,7 @@ import rife.tools.Convert;
 import rife.tools.exceptions.BeanUtilsException;
 import rife.tools.exceptions.ControlFlowRuntimeException;
 import rife.validation.Validated;
+import rife.validation.ValidationError;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -295,7 +297,7 @@ public abstract class CrudElement<T> implements Element {
     // a value reads the same in the table, in the details of a confirmation
     // and above the edit form
     Shown shown(Context c, Template t, T instance, String property) {
-        if (entity_.isStoredFile(property)) {
+        if (entity_.isFile(property)) {
             return shownFile(c, t, instance, property, entity_.rawValue(instance, property) != null, null);
         }
         var value = entity_.formattedValue(instance, property);
@@ -341,6 +343,10 @@ public abstract class CrudElement<T> implements Element {
             }
             return new Shown(t.getBlock("crud:shown:text"), displayed);
         }
+        return shownCell(c, t, cell);
+    }
+
+    Shown shownCell(Context c, Template t, CrudCell cell) {
         return switch (cell.kind()) {
             case TEXT -> {
                 t.setValueEncoded("crud:shownText", cell.content());
@@ -360,6 +366,10 @@ public abstract class CrudElement<T> implements Element {
             // responsibility
             case HTML -> {
                 t.setValue("crud:shownHtml", cell.content());
+                yield new Shown(t.getBlock("crud:shown:html"), cell.text());
+            }
+            case TEMPLATE -> {
+                t.setValue("crud:shownHtml", c.processTemplate(cell.template()).getContent());
                 yield new Shown(t.getBlock("crud:shown:html"), cell.text());
             }
         };
@@ -395,7 +405,7 @@ public abstract class CrudElement<T> implements Element {
         if (null == cell) {
             return displayed;
         }
-        return cell.kind() == CrudCell.Kind.HTML ? cell.text() : cell.content();
+        return cell.kind() == CrudCell.Kind.HTML || cell.kind() == CrudCell.Kind.TEMPLATE ? cell.text() : cell.content();
     }
 
     // the row is named by the first text that it shows, as it shows it,
@@ -948,7 +958,7 @@ public abstract class CrudElement<T> implements Element {
     void fillFromForm(Context c, T instance, List<String> properties) {
         var plain = new ArrayList<String>();
         for (var property : properties) {
-            if (!entity_.isInstanceReference(property) && !entity_.isPicking(property) && !entity_.hasUpload(property)) {
+            if (!entity_.isInstanceReference(property) && !entity_.isPicking(property) && !entity_.hasFileStore(property)) {
                 plain.add(property);
             }
         }
@@ -982,26 +992,30 @@ public abstract class CrudElement<T> implements Element {
                 keepCleared(instance, property);
             }
         }
-        // last, so that an upload sees the instance as it was submitted
+        // last, so that a file store sees the instance as it was submitted
         fillFiles(c, instance, properties);
     }
 
     // a file that's chosen replaces the one that's stored, while choosing
-    // none keeps it, unless removing it was asked for
+    // none keeps it, unless removing it was asked for; a file that a file
+    // store accepts is only stored once the row is written
     private void fillFiles(Context c, T instance, List<String> properties) {
         for (var property : properties) {
             if (!entity_.isFile(property)) {
                 continue;
             }
             var chosen = chosenFile(c, property);
-            if (entity_.hasUpload(property) && chosen != null) {
+            if (entity_.hasFileStore(property) && chosen != null) {
                 if (chosen.wasSizeExceeded()) {
-                    if (instance instanceof rife.validation.Validated validated) {
-                        validated.addValidationError(new rife.validation.ValidationError.WRONG_LENGTH(entity_.subjectOfProperty(property)));
-                    }
+                    refuseFile(instance, new FileTooLarge(entity_.subjectOfProperty(property)));
                     continue;
                 }
-                entity_.getOptions().uploads().get(property).store(c, instance, chosen);
+                var refusal = entity_.getOptions().fileStores().get(property).check(c, instance, chosen);
+                if (refusal != null) {
+                    refuseFile(instance, new FileRefused(entity_.subjectOfProperty(property), refusal));
+                    continue;
+                }
+                acceptedFiles(c).put(property, chosen);
             } else if (null == chosen && isRemoved(c, property)) {
                 try {
                     BeanUtils.setPropertyValue(instance, property, null);
@@ -1012,11 +1026,189 @@ public abstract class CrudElement<T> implements Element {
         }
     }
 
+    // an administered bean is always validated
+    private void refuseFile(T instance, ValidationError error) {
+        if (instance instanceof Validated validated) {
+            validated.addValidationError(error);
+        }
+    }
+
+    // a file that the engine cut off since it's larger than what can be
+    // uploaded, told apart from text that's longer than its property allows
+    static final class FileTooLarge extends ValidationError.WRONG_LENGTH {
+        FileTooLarge(String subject) {
+            super(subject);
+        }
+    }
+
+    // a file that a file store refused, with what it said about it
+    static final class FileRefused extends ValidationError {
+        private final String message_;
+
+        FileRefused(String subject, String message) {
+            super("crudFileRefused", subject);
+            message_ = message;
+        }
+
+        String message() {
+            return message_;
+        }
+    }
+
+    private static final String ACCEPTED_FILES_ATTRIBUTE = "rife.crud.acceptedFiles";
+
+    @SuppressWarnings("unchecked")
+    private static java.util.Map<String, UploadedFile> acceptedFiles(Context c) {
+        var files = (java.util.Map<String, UploadedFile>) c.attribute(ACCEPTED_FILES_ATTRIBUTE);
+        if (null == files) {
+            files = new LinkedHashMap<>();
+            c.setAttribute(ACCEPTED_FILES_ATTRIBUTE, files);
+        }
+        return files;
+    }
+
+    // stores the files that the file stores accepted, last inside the
+    // transaction that wrote the row, so that one that can't be stored
+    // takes the row back too; a file that the row doesn't keep would be
+    // out of reach, so it isn't stored
+    void storeFiles(Context c, T instance) {
+        if (null == c) {
+            return;
+        }
+        for (var accepted : acceptedFiles(c).entrySet()) {
+            if (null == entity_.rawValue(instance, accepted.getKey())) {
+                continue;
+            }
+            try {
+                entity_.getOptions().fileStores().get(accepted.getKey()).store(c, instance, accepted.getValue());
+            } catch (Throwable e) {
+                if (e instanceof ControlFlowRuntimeException || e instanceof Error) {
+                    throw afterHookFailure("fileStore", e);
+                }
+                if (isTransactionConflict(e)) {
+                    throw e instanceof DatabaseException database ? database : new DatabaseException(e);
+                }
+                Logger.getLogger("rife.crud").log(Level.SEVERE, "The file store of " + entity_.getBeanClass().getName() + " couldn't store the file of '" + accepted.getKey() + "'.", e);
+                c.setAttribute(FILE_NOT_STORED, accepted.getKey());
+                throw new RollbackException();
+            }
+        }
+    }
+
+    private static final String FILE_NOT_STORED = "rife.crud.fileNotStored";
+
+    // a file that couldn't be stored rolls the transaction back, since an
+    // exception would leave a transaction that the application opened
+    // around the request to be committed with the row
+    <R> R storingFiles(Context c, java.util.function.Supplier<R> write) {
+        R result = null;
+        try {
+            result = write.get();
+        } catch (RollbackException e) {
+            if (null == c || null == c.attribute(FILE_NOT_STORED)) {
+                throw e;
+            }
+        }
+        if (c != null && c.attribute(FILE_NOT_STORED) instanceof String property) {
+            throw new FileNotStoredException(property);
+        }
+        return result;
+    }
+
+    // says which file couldn't be stored, once the transaction was rolled back
+    static final class FileNotStoredException extends RuntimeException {
+        private final String property_;
+
+        FileNotStoredException(String property) {
+            property_ = property;
+        }
+
+        String property() {
+            return property_;
+        }
+    }
+
+    String fileNotStoredMessage(FileNotStoredException e, String outcome) {
+        return entity_.getPropertyLabel(e.property()) + " couldn't be stored, so this " + entity_.getLabel().toLowerCase(java.util.Locale.ROOT) + " " + outcome + ".";
+    }
+
+    // the files of a file store that the form removed and that the row
+    // doesn't keep anymore, which are removed from the store once that's
+    // certain
+    List<String> removedFiles(Context c, T written, List<String> properties) {
+        var removed = new ArrayList<String>();
+        for (var property : properties) {
+            if (entity_.hasFileStore(property) && null == chosenFile(c, property) && isRemoved(c, property) && null == entity_.rawValue(written, property)) {
+                removed.add(property);
+            }
+        }
+        return removed;
+    }
+
+    // every file that a file store keeps for an instance that was deleted
+    List<String> storedFiles(T instance) {
+        var stored = new ArrayList<String>();
+        for (var property : entity_.getOptions().fileStores().keySet()) {
+            if (entity_.rawValue(instance, property) != null) {
+                stored.add(property);
+            }
+        }
+        return stored;
+    }
+
+    // the operation can't be taken back anymore, so a removal that fails is
+    // logged and the other removals still happen
+    boolean removeFiles(Context c, T previous, List<String> properties) {
+        var failed = false;
+        for (var property : properties) {
+            if (null == previous || null == entity_.rawValue(previous, property)) {
+                continue;
+            }
+            try {
+                entity_.getOptions().fileStores().get(property).remove(c, previous);
+            } catch (Exception e) {
+                if (e instanceof ControlFlowRuntimeException && e instanceof RuntimeException control) {
+                    throw control;
+                }
+                Logger.getLogger("rife.crud").log(Level.SEVERE, "The file store of " + entity_.getBeanClass().getName() + " couldn't remove the file of '" + property + "'.", e);
+                failed = true;
+            }
+        }
+        return failed;
+    }
+
+    // the files of a file store that an edit stored in the place of
+    // another one; one that the row keeps under the same value was written
+    // over the previous file, so that's left alone
+    boolean replaceFiles(Context c, T previous, T written) {
+        var failed = false;
+        if (null == c || null == previous) {
+            return false;
+        }
+        for (var property : acceptedFiles(c).keySet()) {
+            var before = entity_.rawValue(previous, property);
+            var after = entity_.rawValue(written, property);
+            if (null == before || null == after || java.util.Objects.deepEquals(before, after)) {
+                continue;
+            }
+            try {
+                entity_.getOptions().fileStores().get(property).replaced(c, previous, written);
+            } catch (Exception e) {
+                if (e instanceof ControlFlowRuntimeException && e instanceof RuntimeException control) {
+                    throw control;
+                }
+                Logger.getLogger("rife.crud").log(Level.SEVERE, "The file store of " + entity_.getBeanClass().getName() + " couldn't let go of the replaced file of '" + property + "'.", e);
+                failed = true;
+            }
+        }
+        return failed;
+    }
+
     static final String REMOVE_PARAMETER = "crudRemove";
 
     private boolean isRemoved(Context c, String property) {
         var removed = c.parameterValues(REMOVE_PARAMETER);
-        return entity_.isStoredFile(property) && removed != null && java.util.Arrays.asList(removed).contains(property);
+        return entity_.isFile(property) && removed != null && java.util.Arrays.asList(removed).contains(property);
     }
 
     // a file that the form neither replaced nor removed
@@ -1040,23 +1232,24 @@ public abstract class CrudElement<T> implements Element {
         }
     }
 
-    // what is stored for a file property of an instance: a file in its own
-    // column can be downloaded and removed, what an upload keeps is only
-    // shown
-    CrudFormBuilder.StoredFile storedFile(Context c, T instance, String property) {
-        if (entity_.isStoredFile(property)) {
-            if (null == entity_.rawValue(instance, property)) {
-                return null;
-            }
-            var constraint = entity_.getConstraint(property);
-            var download = c.urlFor(admin_.routes(entity_).download).pathInfo(property + "/" + entity_.identifierValue(instance)).toString();
-            return new CrudFormBuilder.StoredFile("A file of " + entity_.formattedValue(instance, property) + " is stored.", download, !(constraint != null && constraint.isNotNull()));
-        }
-        var shown = entity_.formattedValue(instance, property);
-        if (shown.isEmpty()) {
+    // what the edit form says about the file that a property holds, which
+    // a view of the file can show instead of the text
+    CrudFormBuilder.StoredFile storedFile(Context c, Template t, T instance, String property) {
+        if (null == entity_.rawValue(instance, property)) {
             return null;
         }
-        return new CrudFormBuilder.StoredFile("Stored: " + shown, null, false);
+        var download = c.urlFor(admin_.routes(entity_).download).pathInfo(property + "/" + entity_.identifierValue(instance)).toString();
+        var constraint = entity_.getConstraint(property);
+        var removable = !(constraint != null && constraint.isNotNull());
+        var view = entity_.getOptions().fileViews().get(property);
+        var cell = null == view ? null : view.show(c, instance, download);
+        if (cell != null) {
+            return new CrudFormBuilder.StoredFile(shownCell(c, t, cell).markup(), true, download, removable);
+        }
+        var text = entity_.isStoredFile(property) ?
+            "A file of " + entity_.formattedValue(instance, property) + " is stored." :
+            "Stored: " + entity_.formattedValue(instance, property);
+        return new CrudFormBuilder.StoredFile(text, false, download, removable);
     }
 
     // an empty file field still sends a part, which only names a file when
@@ -1498,7 +1691,12 @@ public abstract class CrudElement<T> implements Element {
     // logged, the hooks after it still do their own work, and the operation
     // still reports its own outcome, with the failure appended
     void committed(Context c, String name, List<CrudCommitHook<T>> hooks, T instance, String message) {
-        var failed = false;
+        committed(c, name, hooks, instance, message, false);
+    }
+
+    // a removal of a file that already failed is reported the same way
+    void committed(Context c, String name, List<CrudCommitHook<T>> hooks, T instance, String message, boolean failedBefore) {
+        var failed = failedBefore;
         for (var hook : hooks) {
             try {
                 hook.committed(c, instance);

@@ -140,7 +140,8 @@ public class CrudEdit<T> extends CrudElement<T> {
                 // the validation and the hooks run inside the update,
                 // on the row as it's stored once that has started
                 var unprepared = beforePrepare(instance);
-                var outcome = update(c, manager, instance, id, restriction, ordinal, submitted_baseline);
+                var previous = new java.util.concurrent.atomic.AtomicReference<T>();
+                var outcome = update(c, manager, instance, id, restriction, ordinal, submitted_baseline, previous);
                 if (outcome == Outcome.CONFLICT || outcome == Outcome.INVALID) {
                     undoPrepare(instance, unprepared);
                 }
@@ -160,7 +161,9 @@ public class CrudEdit<T> extends CrudElement<T> {
                     switch (outcome) {
                         case MISSING -> missingInstance(c);
                         case UPDATED -> {
-                            committed(c, "afterUpdateCommit", entity_.getOptions().getAfterUpdateCommitHooks(), instance, named(c, instance) + " has been updated");
+                            var removal_failed = removeFiles(c, previous.get(), removedFiles(c, instance, entity_.getEditableProperties()))
+                                                 | replaceFiles(c, previous.get(), instance);
+                            committed(c, "afterUpdateCommit", entity_.getOptions().getAfterUpdateCommitHooks(), instance, named(c, instance) + " has been updated", removal_failed);
                             redirectToBrowse(c);
                         }
                         case REFUSED -> {
@@ -201,7 +204,7 @@ public class CrudEdit<T> extends CrudElement<T> {
         t.setBlock("crud:baseline", "crud:baseline:present");
         var form = new CrudFormBuilder(entity_, c.template("crud.fields"), false, c.method() == RequestMethod.POST ? c : null);
         form.choices(property -> choices(c, property));
-        form.files(property -> storedFile(c, stored, property));
+        form.files(property -> storedFile(c, t, stored, property));
         multipart(t, entity_.getEditableProperties());
         if (conflicts != null) {
             form.conflicts(conflicts);
@@ -244,9 +247,12 @@ public class CrudEdit<T> extends CrudElement<T> {
     // and holding the list makes it possible to notice a callback that
     // changes them anyway, which would move the instance somewhere that
     // nothing was keeping the ordinals apart
-    private Outcome update(Context c, GenericQueryManager<T> manager, T instance, int id, long restriction, int ordinal, String baseline) {
+    private Outcome update(Context c, GenericQueryManager<T> manager, T instance, int id, long restriction, int ordinal, String baseline, java.util.concurrent.atomic.AtomicReference<T> previous) {
         try {
-            return updateWithin(c, manager, instance, id, restriction, ordinal, baseline);
+            return storingFiles(c, () -> updateWithin(c, manager, instance, id, restriction, ordinal, baseline, previous));
+        } catch (FileNotStoredException e) {
+            refused(c, fileNotStoredMessage(e, "hasn't been updated"));
+            return Outcome.INVALID;
         } catch (DatabaseException e) {
             if (isTransactionConflict(e)) {
                 refused(c, "This " + entity_.getLabel() + " was changed at the same time and hasn't been updated, submit it again.");
@@ -263,20 +269,21 @@ public class CrudEdit<T> extends CrudElement<T> {
         }
     }
 
-    private Outcome updateWithin(Context c, GenericQueryManager<T> manager, T instance, int id, long restriction, int ordinal, String baseline) {
+    private Outcome updateWithin(Context c, GenericQueryManager<T> manager, T instance, int id, long restriction, int ordinal, String baseline, java.util.concurrent.atomic.AtomicReference<T> previous) {
         if (!entity_.isOrdered()) {
             // the identifier is checked after the update, so the update has
             // to be something that can still be taken back
             var outcome = new Outcome[]{Outcome.INVALID};
             inTransaction(() -> {
                 lockRow(manager, id);
-                outcome[0] = updateOnce(c, manager, instance, id, baseline);
+                outcome[0] = updateOnce(c, manager, instance, id, baseline, previous);
                 if (outcome[0] == Outcome.UPDATED) {
                     // a callback of the update can have put another identifier
                     // on the instance, which would hand the hooks an instance
                     // that names a different row than the one that was written
                     forceIdentifier(instance, id);
                     performHooks(c, "afterUpdate", entity_.getOptions().getAfterUpdateHooks(), instance);
+                    storeFiles(c, instance);
                 }
             });
             return outcome[0];
@@ -297,7 +304,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                 outcome[0] = Outcome.MOVED_AWAY;
                 return;
             }
-            outcome[0] = updateOnce(c, manager, instance, id, baseline);
+            outcome[0] = updateOnce(c, manager, instance, id, baseline, previous);
             if (outcome[0] != Outcome.UPDATED) {
                 return;
             }
@@ -319,6 +326,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                 // the list it went to aren't protected against
                 verifyPlacement(sequence, id, restriction, ordinal);
             }
+            storeFiles(c, instance);
         });
         return outcome[0];
     }
@@ -329,7 +337,7 @@ public class CrudEdit<T> extends CrudElement<T> {
         }
     }
 
-    private Outcome updateOnce(Context c, GenericQueryManager<T> manager, T instance, int id, String baseline) {
+    private Outcome updateOnce(Context c, GenericQueryManager<T> manager, T instance, int id, String baseline, java.util.concurrent.atomic.AtomicReference<T> previous) {
         // the row is read again inside this transaction: the digest is
         // judged against it, and the columns that the form doesn't enter
         // are carried over from it
@@ -338,6 +346,8 @@ public class CrudEdit<T> extends CrudElement<T> {
             return Outcome.MISSING;
         }
         forceRequestedIdentifier(current, id);
+        // what a file store removes is what the row kept before the update
+        previous.set(current);
         if (!entity_.getOptions().isEditable(c, current)) {
             return Outcome.NOT_EDITABLE;
         }

@@ -10,10 +10,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import rife.config.RifeConfig;
+import rife.crud.exceptions.InvalidPropertyTypeException;
 import rife.crud.exceptions.NotAFileException;
 import rife.crud.exceptions.UndisplayablePropertyException;
 import rife.crud.exceptions.UnknownPropertyException;
 import rife.database.Datasource;
+import rife.database.DbQueryManager;
 import rife.database.TestDatasources;
 import rife.database.querymanagers.generic.GenericQueryManager;
 import rife.database.querymanagers.generic.GenericQueryManagerFactory;
@@ -141,6 +143,71 @@ public class TestCrudFiles {
         return receipts_.save(receipt);
     }
 
+    // keeps the files in memory, by the identifier of their instance, and
+    // records what it was asked to do
+    static class Store<T> implements CrudFileStore<T> {
+        final java.util.Map<Integer, byte[]> files = new java.util.HashMap<>();
+        final List<String> calls = new ArrayList<>();
+        private final java.util.function.ToIntFunction<T> id_;
+        private final java.util.function.BiConsumer<T, String> keep_;
+        private final java.util.function.Function<T, Object> kept_;
+        String refusal = null;
+        boolean failsToStore = false;
+        boolean failsToRemove = false;
+
+        Store(java.util.function.ToIntFunction<T> id, java.util.function.BiConsumer<T, String> keep, java.util.function.Function<T, Object> kept) {
+            id_ = id;
+            keep_ = keep;
+            kept_ = kept;
+        }
+
+        public String check(rife.engine.Context c, T instance, rife.engine.UploadedFile file) {
+            calls.add("check " + file.getName());
+            if (refusal != null) {
+                return refusal;
+            }
+            keep_.accept(instance, file.getName());
+            return null;
+        }
+
+        public void store(rife.engine.Context c, T instance, rife.engine.UploadedFile file)
+        throws java.io.IOException {
+            calls.add("store " + id_.applyAsInt(instance));
+            if (failsToStore) {
+                throw new java.io.IOException("The disk is full.");
+            }
+            files.put(id_.applyAsInt(instance), java.nio.file.Files.readAllBytes(file.getFile().toPath()));
+        }
+
+        public void download(rife.engine.Context c, T instance)
+        throws java.io.IOException {
+            calls.add("download " + id_.applyAsInt(instance));
+            c.setContentType("application/octet-stream");
+            c.outputStream().write(files.get(id_.applyAsInt(instance)));
+        }
+
+        public void remove(rife.engine.Context c, T instance)
+        throws java.io.IOException {
+            calls.add("remove " + id_.applyAsInt(instance) + " " + kept_.apply(instance));
+            if (failsToRemove) {
+                throw new java.io.IOException("The disk is gone.");
+            }
+            files.remove(id_.applyAsInt(instance));
+        }
+
+        public void replaced(rife.engine.Context c, T previous, T instance) {
+            calls.add("replaced " + id_.applyAsInt(instance) + " " + kept_.apply(previous) + " by " + kept_.apply(instance));
+        }
+    }
+
+    private static Store<CrudDocument> attachments() {
+        return new Store<>(CrudDocument::getId, CrudDocument::setAttachment, CrudDocument::getAttachment);
+    }
+
+    private MockConversation attached(Store<CrudDocument> store) {
+        return admin(admin -> admin.entity(CrudDocument.class, e -> e.fileStore("attachment", store)));
+    }
+
     private static String baselineOf(String page) {
         var baseline = Pattern.compile("name=\"crudBaseline\" value=\"([0-9a-f]+)\"").matcher(page);
         assertTrue(baseline.find(), page);
@@ -164,7 +231,7 @@ public class TestCrudFiles {
         assertArrayEquals(everyByte(), stored.getContent());
 
         var edit = conversation.doRequest("/admin/crudDocument/edit/" + stored.getId()).getText();
-        assertTrue(edit.contains("<p class=\"crud-filecurrent\" id=\"crud-content-current\">A file of 256 bytes is stored. <a href=\"http://localhost/admin/crudDocument/file/content/" + stored.getId() + "\">Download<span class=\"crud-hidden\"> Content</span></a></p>"), edit);
+        assertTrue(edit.contains("<div class=\"crud-filecurrent\" id=\"crud-content-current\">A file of 256 bytes is stored. <a href=\"http://localhost/admin/crudDocument/file/content/" + stored.getId() + "\">Download<span class=\"crud-hidden\"> Content</span></a></div>"), edit);
         assertTrue(edit.contains("aria-describedby=\"crud-content-current\""), edit);
 
         var download = conversation.doRequest("/admin/crudDocument/file/content/" + stored.getId());
@@ -263,8 +330,8 @@ public class TestCrudFiles {
         var limit = RifeConfig.engine().getFileUploadSizeLimit();
         RifeConfig.engine().setFileUploadSizeLimit(10);
         try {
-            var conversation = admin(admin -> admin.entity(CrudDocument.class, e -> e
-                .upload("attachment", (c, document, file) -> fail("a file that's too large isn't stored"))));
+            var store = attachments();
+            var conversation = attached(store);
             var refused = conversation.doRequest("/admin/crudDocument/add", post()
                 .parameter("title", "Large")
                 .file("content", upload("large.bin", everyByte()))
@@ -272,50 +339,300 @@ public class TestCrudFiles {
             assertTrue(refused.contains("Content is larger than the 10 bytes that can be uploaded."), refused);
             assertTrue(refused.contains("Attachment is larger than the 10 bytes that can be uploaded."), refused);
             assertEquals(0, documents_.count());
+            assertEquals(List.of(), store.calls);
         } finally {
             RifeConfig.engine().setFileUploadSizeLimit(limit);
         }
     }
 
-    @Test
-    void testAnUploadStoresTheFileElsewhere() {
-        var stored = new ArrayList<String>();
-        var conversation = admin(admin -> admin.entity(CrudDocument.class, e -> e
-            .upload("attachment", (c, document, file) -> {
-                stored.add(file.getName());
-                document.setAttachment("files/" + file.getName());
-            })));
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAFileStoreKeepsTheFileElsewhere(Datasource datasource) {
+        install(datasource);
+        var store = attachments();
+        var conversation = attached(store);
         var add = conversation.doRequest("/admin/crudDocument/add").getText();
         assertTrue(add.contains("<input type=\"file\" class=\"crud-file\" id=\"crud-attachment\" name=\"attachment\">"), add);
 
-        conversation.doRequest("/admin/crudDocument/add", post()
+        var added = conversation.doRequest("/admin/crudDocument/add", post()
             .parameter("title", "Uploaded")
             .file("attachment", upload("notes.txt", new byte[]{65, 66})));
-        assertEquals(List.of("notes.txt"), stored);
+        assertEquals(302, added.getStatus(), added.getText());
         var document = documents_.restore().get(0);
-        assertEquals("files/notes.txt", document.getAttachment());
+        // the file is stored once the row is written, which gives it its
+        // identifier
+        assertEquals(List.of("check notes.txt", "store " + document.getId()), store.calls);
+        assertEquals("notes.txt", document.getAttachment());
+        assertArrayEquals(new byte[]{65, 66}, store.files.get(document.getId()));
 
         var edit = conversation.doRequest("/admin/crudDocument/edit/" + document.getId()).getText();
-        assertTrue(edit.contains("<p class=\"crud-filecurrent\" id=\"crud-attachment-current\">Stored: files/notes.txt</p>"), edit);
+        assertTrue(edit.contains("<div class=\"crud-filecurrent\" id=\"crud-attachment-current\">Stored: notes.txt <a href=\"http://localhost/admin/crudDocument/file/attachment/" + document.getId() + "\">Download<span class=\"crud-hidden\"> Attachment</span></a></div>"), edit);
+        assertTrue(edit.contains("name=\"crudRemove\" value=\"attachment\""), edit);
+
+        var download = conversation.doRequest("/admin/crudDocument/file/attachment/" + document.getId());
+        assertEquals(200, download.getStatus());
+        assertArrayEquals(new byte[]{65, 66}, download.getBytes());
+        assertEquals("nosniff", download.getHeader("X-Content-Type-Options"));
 
         // choosing no file doesn't run it, and keeps what it set
         conversation.doRequest("/admin/crudDocument/edit/" + document.getId(), post().parameter("title", "Kept"));
-        assertEquals(1, stored.size());
-        assertEquals("files/notes.txt", documents_.restore(document.getId()).getAttachment());
+        assertEquals(3, store.calls.size());
+        assertEquals("notes.txt", documents_.restore(document.getId()).getAttachment());
 
-        // the property only holds what the upload sets, never the content
-        // of the file itself
-        var elsewhere = admin(admin -> admin.entity(CrudDocument.class, e -> e
-            .upload("attachment", (c, d, file) -> stored.add(file.getName()))));
-        elsewhere.doRequest("/admin/crudDocument/add", post()
-            .parameter("title", "Elsewhere")
-            .file("attachment", upload("other.txt", new byte[]{65, 66})));
-        assertEquals("other.txt", stored.get(1));
-        assertNull(documents_.restoreFirst(documents_.getRestoreQuery().where("title", "=", "Elsewhere")).getAttachment());
+        // a chosen file replaces the stored one in place
+        conversation.doRequest("/admin/crudDocument/edit/" + document.getId(), post().parameter("title", "Kept")
+            .file("attachment", upload("other.txt", new byte[]{67})));
+        assertEquals(List.of("check other.txt", "store " + document.getId()), store.calls.subList(3, 5));
+        assertEquals("other.txt", documents_.restore(document.getId()).getAttachment());
+        assertArrayEquals(new byte[]{67}, store.files.get(document.getId()));
     }
 
     @Test
-    void testAFileThatsNeitherBytesNorUploadedIsLeftOut() {
+    void testARefusedSubmissionStoresNoFile() {
+        var store = attachments();
+        var conversation = attached(store);
+        var refused = conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "")
+            .file("attachment", upload("notes.txt", new byte[]{65}))).getText();
+        assertTrue(refused.contains("Title is required."), refused);
+        assertEquals(List.of("check notes.txt"), store.calls);
+        assertEquals(0, documents_.count());
+
+        var id = addDocument("Stored", null);
+        refused = conversation.doRequest("/admin/crudDocument/edit/" + id, post()
+            .parameter("title", "x".repeat(61))
+            .file("attachment", upload("notes.txt", new byte[]{65}))).getText();
+        assertTrue(refused.contains("Title can be at most 60 characters long."), refused);
+        assertEquals(List.of("check notes.txt", "check notes.txt"), store.calls);
+        assertNull(documents_.restore(id).getAttachment());
+        assertTrue(store.files.isEmpty());
+    }
+
+    @Test
+    void testAFileStoreRefusesAFileWithItsOwnMessage() {
+        var store = attachments();
+        store.refusal = "An attachment can be 8 MB at most.";
+        var conversation = attached(store);
+        var refused = conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Refused")
+            .file("attachment", upload("notes.txt", new byte[]{65}))).getText();
+        assertTrue(refused.contains("An attachment can be 8 MB at most."), refused);
+        assertFalse(refused.contains("Attachment isn't accepted."), refused);
+        assertEquals(List.of("check notes.txt"), store.calls);
+        assertEquals(0, documents_.count());
+    }
+
+    @Test
+    void testALongValueOfAFileStoreIsntReportedAsTooLarge() {
+        var store = new Store<CrudDocument>(CrudDocument::getId, (document, name) -> document.setAttachment("x".repeat(101)), CrudDocument::getAttachment);
+        var refused = attached(store).doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Long")
+            .file("attachment", upload("notes.txt", new byte[]{65}))).getText();
+        assertTrue(refused.contains("Attachment can be at most 100 characters long."), refused);
+        assertFalse(refused.contains("can be uploaded"), refused);
+        assertEquals(0, documents_.count());
+    }
+
+    @Test
+    void testAFileThatCantBeStoredTakesTheSubmissionBack() {
+        var store = attachments();
+        store.failsToStore = true;
+        var conversation = attached(store);
+        var refused = conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Lost")
+            .file("attachment", upload("notes.txt", new byte[]{65}))).getText();
+        assertTrue(refused.contains("Attachment couldn't be stored, so this cruddocument hasn't been added."), refused);
+        assertEquals(0, documents_.count());
+
+        var id = addDocument("Kept", null);
+        refused = conversation.doRequest("/admin/crudDocument/edit/" + id, post()
+            .parameter("title", "Changed")
+            .file("attachment", upload("notes.txt", new byte[]{65}))).getText();
+        assertTrue(refused.contains("Attachment couldn't be stored, so this cruddocument hasn't been updated."), refused);
+        assertEquals("Kept", documents_.restore(id).getTitle());
+        assertNull(documents_.restore(id).getAttachment());
+    }
+
+    @Test
+    void testAFileThatCantBeStoredTakesBackATransactionAroundTheRequest() {
+        var store = attachments();
+        store.failsToStore = true;
+        var conversation = attached(store);
+        var id = addDocument("Kept", null);
+        new DbQueryManager(datasource_).inTransaction(() -> {
+            var refused = conversation.doRequest("/admin/crudDocument/add", post()
+                .parameter("title", "Lost")
+                .file("attachment", upload("notes.txt", new byte[]{65}))).getText();
+            assertTrue(refused.contains("Attachment couldn't be stored, so this cruddocument hasn't been added."), refused);
+        });
+        assertEquals(1, documents_.count());
+
+        new DbQueryManager(datasource_).inTransaction(() -> {
+            var refused = conversation.doRequest("/admin/crudDocument/edit/" + id, post()
+                .parameter("title", "Changed")
+                .file("attachment", upload("notes.txt", new byte[]{65}))).getText();
+            assertTrue(refused.contains("Attachment couldn't be stored, so this cruddocument hasn't been updated."), refused);
+        });
+        assertEquals("Kept", documents_.restore(id).getTitle());
+
+        var slides = new Store<CrudSlide>(CrudSlide::getId, (slide, name) -> slide.setImage(new byte[]{9}), CrudSlide::getImage);
+        slides.failsToStore = true;
+        var ordered = admin(admin -> admin.entity(CrudSlide.class, e -> e.fileStore("image", slides)));
+        new DbQueryManager(datasource_).inTransaction(() -> {
+            var refused = ordered.doRequest("/admin/crudSlide/add", post()
+                .parameter("title", "Lost")
+                .file("image", upload("first.png", new byte[]{1}))).getText();
+            assertTrue(refused.contains("Image couldn't be stored, so this crudslide hasn't been added."), refused);
+        });
+        assertEquals(0, slides_.count());
+    }
+
+    public static class Counted extends rife.validation.MetaData {
+        private int id_ = -1;
+        private long size_ = 0;
+
+        public void activateMetaData() {
+            addConstraint(new rife.validation.ConstrainedProperty("id").identifier(true).editable(false));
+            addConstraint(new rife.validation.ConstrainedProperty("size").file(true));
+        }
+
+        public void setId(int id) { id_ = id; }
+        public int getId() { return id_; }
+        public void setSize(long size) { size_ = size; }
+        public long getSize() { return size_; }
+    }
+
+    @Test
+    void testAFileStoreNeedsAPropertyThatCanBeNull() {
+        var store = new Store<Counted>(Counted::getId, (counted, name) -> counted.setSize(1), Counted::getSize);
+        var e = assertThrows(InvalidPropertyTypeException.class, () -> new CrudAdmin(datasource_).entity(Counted.class, o -> o
+            .fileStore("size", store)));
+        assertEquals("file store", e.getRole());
+    }
+
+    @Test
+    void testAnOrderedEntityStoresItsFilesInsideTheTransaction() {
+        var store = new Store<CrudSlide>(CrudSlide::getId, (slide, name) -> slide.setImage(new byte[]{9}), slide -> slide.getImage() == null ? null : slide.getImage().length);
+        var conversation = admin(admin -> admin.entity(CrudSlide.class, e -> e.fileStore("image", store)));
+        var added = conversation.doRequest("/admin/crudSlide/add", post()
+            .parameter("title", "First")
+            .file("image", upload("first.png", new byte[]{1, 2})));
+        assertEquals(302, added.getStatus(), added.getText());
+        var slide = slides_.restore().get(0);
+        assertEquals(List.of("check first.png", "store " + slide.getId()), store.calls);
+        assertArrayEquals(new byte[]{1, 2}, store.files.get(slide.getId()));
+
+        store.failsToStore = true;
+        var refused = conversation.doRequest("/admin/crudSlide/add", post()
+            .parameter("title", "Second")
+            .file("image", upload("second.png", new byte[]{3}))).getText();
+        assertTrue(refused.contains("Image couldn't be stored, so this crudslide hasn't been added."), refused);
+        assertEquals(1, slides_.count());
+
+        refused = conversation.doRequest("/admin/crudSlide/edit/" + slide.getId(), post()
+            .parameter("title", "Changed")
+            .file("image", upload("third.png", new byte[]{4}))).getText();
+        assertTrue(refused.contains("Image couldn't be stored, so this crudslide hasn't been updated."), refused);
+        assertEquals("First", slides_.restore(slide.getId()).getTitle());
+
+        store.failsToStore = false;
+        var edited = conversation.doRequest("/admin/crudSlide/edit/" + slide.getId(), post()
+            .parameter("title", "Changed")
+            .file("image", upload("third.png", new byte[]{4})));
+        assertEquals(302, edited.getStatus(), edited.getText());
+        assertArrayEquals(new byte[]{4}, store.files.get(slide.getId()));
+    }
+
+    @Test
+    void testRemovingAFileRemovesItFromTheStoreOnceItsCommitted() {
+        var store = attachments();
+        var conversation = attached(store);
+        conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Removed")
+            .file("attachment", upload("notes.txt", new byte[]{65})));
+        var id = documents_.restore().get(0).getId();
+
+        // a refused edit removes nothing
+        conversation.doRequest("/admin/crudDocument/edit/" + id, post()
+            .parameter("title", "")
+            .parameter("crudRemove", "attachment"));
+        assertEquals(2, store.calls.size());
+        assertEquals("notes.txt", documents_.restore(id).getAttachment());
+
+        var removed = conversation.doRequest("/admin/crudDocument/edit/" + id, post()
+            .parameter("title", "Removed")
+            .parameter("crudRemove", "attachment"));
+        assertEquals(302, removed.getStatus(), removed.getText());
+        // it's told what the row kept before
+        assertEquals(List.of("check notes.txt", "store " + id, "remove " + id + " notes.txt"), store.calls);
+        assertNull(documents_.restore(id).getAttachment());
+        assertTrue(store.files.isEmpty());
+
+        // with nothing stored, there's nothing to remove
+        conversation.doRequest("/admin/crudDocument/edit/" + id, post()
+            .parameter("title", "Removed")
+            .parameter("crudRemove", "attachment"));
+        assertEquals(3, store.calls.size());
+    }
+
+    @Test
+    void testAFailedRemovalIsReported() {
+        var store = attachments();
+        store.failsToRemove = true;
+        var conversation = attached(store);
+        conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Failing")
+            .file("attachment", upload("notes.txt", new byte[]{65})));
+        var id = documents_.restore().get(0).getId();
+        var removed = conversation.doRequest("/admin/crudDocument/edit/" + id, post()
+            .parameter("title", "Failing")
+            .parameter("crudRemove", "attachment"));
+        assertEquals(302, removed.getStatus(), removed.getText());
+        assertTrue(conversation.doRequest(removed.getHeader("Location")).getText().contains("CrudDocument &quot;Failing&quot; has been updated, but the work that follows it failed."));
+        assertNull(documents_.restore(id).getAttachment());
+    }
+
+    @Test
+    void testDeletingAnInstanceRemovesItsFile() {
+        var store = attachments();
+        var conversation = attached(store);
+        conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Deleted")
+            .file("attachment", upload("notes.txt", new byte[]{65})));
+        var id = documents_.restore().get(0).getId();
+        var empty = addDocument("Empty", null);
+
+        assertEquals(302, conversation.doRequest("/admin/crudDocument/delete/" + id, post()).getStatus());
+        assertEquals(List.of("check notes.txt", "store " + id, "remove " + id + " notes.txt"), store.calls);
+        assertEquals(302, conversation.doRequest("/admin/crudDocument/delete/" + empty, post()).getStatus());
+        assertEquals(3, store.calls.size());
+        assertEquals(0, documents_.count());
+    }
+
+    @Test
+    void testADownloadOfAFileStoreChecksItsPermissions() {
+        var store = attachments();
+        conversationWithFile(store);
+        var id = documents_.restore().get(0).getId();
+        var locked = admin(admin -> admin.entity(CrudDocument.class, e -> e.fileStore("attachment", store).editable((c, d) -> false)));
+        var refused = locked.doRequest("/admin/crudDocument/file/attachment/" + id);
+        assertEquals(302, refused.getStatus());
+        assertFalse(store.calls.contains("download " + id));
+
+        var empty = addDocument("Empty", null);
+        var missing = attached(store).doRequest("/admin/crudDocument/file/attachment/" + empty);
+        assertEquals(302, missing.getStatus());
+        assertFalse(store.calls.contains("download " + empty));
+    }
+
+    private void conversationWithFile(Store<CrudDocument> store) {
+        attached(store).doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Downloaded")
+            .file("attachment", upload("notes.txt", new byte[]{65})));
+    }
+
+    @Test
+    void testAFileThatsNeitherBytesNorInAFileStoreIsLeftOut() {
         var conversation = documents();
         var add = conversation.doRequest("/admin/crudDocument/add").getText();
         assertFalse(add.contains("name=\"attachment\""), add);
@@ -324,13 +641,12 @@ public class TestCrudFiles {
     }
 
     @Test
-    void testAnUploadIsOnlyForAFile() {
+    void testAFileStoreIsOnlyForAFile() {
         assertThrows(UnknownPropertyException.class, () -> new CrudAdmin(datasource_).entity(CrudDocument.class, e -> e
-            .upload("nosuch", (c, document, file) -> {
-            })));
-        assertThrows(NotAFileException.class, () -> new CrudAdmin(datasource_).entity(CrudDocument.class, e -> e
-            .upload("title", (c, document, file) -> {
-            })));
+            .fileStore("nosuch", attachments())));
+        var e = assertThrows(NotAFileException.class, () -> new CrudAdmin(datasource_).entity(CrudDocument.class, o -> o
+            .fileStore("title", attachments())));
+        assertEquals("The property 'title' of bean 'rifetestmodels.CrudDocument' has a file store, while it has no file constraint that makes the form upload a file for it.", e.getMessage());
     }
 
     @ParameterizedTest
@@ -573,29 +889,37 @@ public class TestCrudFiles {
     }
 
     @Test
-    void testAnUploadOfBytesCanStillBeRemoved() {
+    void testAFileStoreOfBytesTakesOverTheirColumn() {
         var id = addDocument("Scanned", everyByte());
-        var conversation = admin(admin -> admin.entity(CrudDocument.class, e -> e
-            .upload("content", (c, document, file) -> document.setContent(new byte[]{7}))));
+        var store = new Store<CrudDocument>(CrudDocument::getId, (document, name) -> document.setContent(new byte[]{7}), document -> document.getContent() == null ? null : document.getContent().length);
+        var conversation = admin(admin -> admin.entity(CrudDocument.class, e -> e.fileStore("content", store)));
         conversation.doRequest("/admin/crudDocument/edit/" + id, post().parameter("title", "Scanned")
             .file("content", upload("scan.bin", new byte[]{1, 2})));
         assertArrayEquals(new byte[]{7}, documents_.restore(id).getContent());
+        assertArrayEquals(new byte[]{1, 2}, store.files.get(id));
         var edit = conversation.doRequest("/admin/crudDocument/edit/" + id).getText();
+        assertTrue(edit.contains(">Stored: 1 byte <a href="), edit);
         assertTrue(edit.contains("name=\"crudRemove\" value=\"content\""), edit);
+        // the store downloads it, not the column
+        assertArrayEquals(new byte[]{1, 2}, conversation.doRequest("/admin/crudDocument/file/content/" + id).getBytes());
         conversation.doRequest("/admin/crudDocument/edit/" + id, post().parameter("title", "Scanned")
             .parameter("crudRemove", "content"));
         assertNull(documents_.restore(id).getContent());
+        assertEquals("remove " + id + " 1", store.calls.get(store.calls.size() - 1));
     }
 
     @Test
     void testAnUploadedFileIsRemovedAfterTheRequest() {
         var kept = new ArrayList<java.io.File>();
-        var conversation = admin(admin -> admin.entity(CrudDocument.class, e -> e
-            .upload("attachment", (c, document, file) -> {
+        var store = new Store<CrudDocument>(CrudDocument::getId, CrudDocument::setAttachment, CrudDocument::getAttachment) {
+            public void store(rife.engine.Context c, CrudDocument document, rife.engine.UploadedFile file)
+            throws java.io.IOException {
                 assertTrue(file.getFile().exists());
                 kept.add(file.getFile());
-                document.setAttachment("stored");
-            })));
+                super.store(c, document, file);
+            }
+        };
+        var conversation = attached(store);
         var added = conversation.doRequest("/admin/crudDocument/add", post().parameter("title", "Temporary")
             .file("attachment", upload("notes.txt", new byte[]{65})));
         assertEquals(302, added.getStatus(), added.getText());
@@ -643,14 +967,15 @@ public class TestCrudFiles {
     }
 
     @Test
-    void testAnUploadSeesTheSubmittedReferences() {
+    void testAFileStoreSeesTheSubmittedReferences() {
         var document = addDocument("Referenced", null);
         var seen = new ArrayList<CrudDocument>();
+        var store = new Store<CrudReceipt>(CrudReceipt::getId, (receipt, name) -> {
+            seen.add(receipt.getDocument());
+            receipt.setScan(new byte[]{3});
+        }, CrudReceipt::getScan);
         var conversation = admin(admin -> admin.entity(CrudDocument.class).entity(CrudReceipt.class, e -> e
-            .upload("scan", (c, receipt, file) -> {
-                seen.add(receipt.getDocument());
-                receipt.setScan(new byte[]{3});
-            })));
+            .fileStore("scan", store)));
         var added = conversation.doRequest("/admin/crudReceipt/add", post()
             .parameter("label", "Scanned")
             .parameter("document", String.valueOf(document))
@@ -709,7 +1034,7 @@ public class TestCrudFiles {
             assertEquals(404, conversation.doRequest("/admin/sealed/file/secret/" + id).getStatus());
             // nor can it be uploaded for
             assertThrows(rife.crud.exceptions.UnenteredPropertyException.class, () -> admin(admin -> admin.entity(Sealed.class, e -> e
-                .upload("secret", (c, s, file) -> s.setSecret(new byte[]{2})))));
+                .fileStore("secret", new Store<Sealed>(Sealed::getId, (held, name) -> held.setSecret(new byte[]{2}), Sealed::getSecret)))));
         } finally {
             manager.remove();
         }
@@ -778,6 +1103,291 @@ public class TestCrudFiles {
         });
         assertNull(admin.routes(admin.getEntities().get(0)).download);
         assertNotNull(admin.routes(admin.getEntities().get(1)).download);
+    }
+
+    @Test
+    void testAStoredFileIsShownFromATemplate() {
+        var id = addDocument("Shown", everyByte());
+        var conversation = admin(admin -> admin.entity(CrudDocument.class, e -> e
+            .showFile("content", (c, document, url) -> {
+                var t = c.template("crud_templated_file");
+                t.setValueEncoded("src", url);
+                if (document.getContent().length > 100) {
+                    t.setBlock("drawn", "drawn:yes");
+                }
+                return CrudCell.html(t);
+            })));
+        var edit = conversation.doRequest("/admin/crudDocument/edit/" + id).getText();
+        // the Download link and the Remove checkbox are still added
+        assertTrue(edit.contains("<div class=\"crud-filecurrent\" id=\"crud-content-current\"><div class=\"crud-cell-html\"><audio controls src=\"http://localhost/admin/crudDocument/file/content/" + id + "\"></audio><p>The waveform is drawn.</p></div> <a href=\"http://localhost/admin/crudDocument/file/content/" + id + "\">Download<span class=\"crud-hidden\"> Content</span></a></div>"), edit);
+        assertTrue(edit.contains("name=\"crudRemove\" value=\"content\""), edit);
+        // nothing is shown when nothing is stored
+        var empty = addDocument("Empty", null);
+        assertFalse(conversation.doRequest("/admin/crudDocument/edit/" + empty).getText().contains("<audio"));
+    }
+
+    @Test
+    void testAStoredFileIsShownAsAnyCell() {
+        var store = attachments();
+        conversationWithFile(store);
+        var id = documents_.restore().get(0).getId();
+        var conversation = admin(admin -> admin.entity(CrudDocument.class, e -> e
+            .fileStore("attachment", store)
+            .showFile("attachment", (c, document, url) -> CrudCell.text("<" + document.getAttachment() + ">"))
+            .showFile("content", (c, document, url) -> null)));
+        var edit = conversation.doRequest("/admin/crudDocument/edit/" + id).getText();
+        assertTrue(edit.contains("<div class=\"crud-filecurrent\" id=\"crud-attachment-current\">&lt;notes.txt&gt; <a href="), edit);
+
+        var bytes = addDocument("Bytes", everyByte());
+        var fallback = conversation.doRequest("/admin/crudDocument/edit/" + bytes).getText();
+        assertTrue(fallback.contains(">A file of 256 bytes is stored. <a href="), fallback);
+    }
+
+    @Test
+    void testAFileViewIsOnlyForAFileThatsEdited() {
+        assertThrows(UnknownPropertyException.class, () -> new CrudAdmin(datasource_).entity(CrudDocument.class, e -> e
+            .showFile("nosuch", (c, document, url) -> null)));
+        var e = assertThrows(NotAFileException.class, () -> new CrudAdmin(datasource_).entity(CrudDocument.class, o -> o
+            .showFile("title", (c, document, url) -> null)));
+        assertEquals("The property 'title' of bean 'rifetestmodels.CrudDocument' has a file view, while it has no file constraint that makes the form upload a file for it.", e.getMessage());
+        assertThrows(rife.crud.exceptions.UnenteredPropertyException.class, () -> new CrudAdmin(datasource_).entity(Sealed.class, o -> o
+            .showFile("secret", (c, sealed, url) -> null)));
+    }
+
+    public static class Recorded extends rife.validation.MetaData {
+        private int id_ = -1;
+        private String title_ = null;
+        private String recording_ = null;
+
+        public void activateMetaData() {
+            addConstraint(new rife.validation.ConstrainedProperty("id").identifier(true).editable(false));
+            addConstraint(new rife.validation.ConstrainedProperty("title").listed(true));
+            addConstraint(new rife.validation.ConstrainedProperty("recording").file(true).maxLength(100).listed(true));
+        }
+
+        public void setId(int id) { id_ = id; }
+        public int getId() { return id_; }
+        public void setTitle(String title) { title_ = title; }
+        public String getTitle() { return title_; }
+        public void setRecording(String recording) { recording_ = recording; }
+        public String getRecording() { return recording_; }
+    }
+
+    @Test
+    void testAListedFileOfAFileStoreIsDownloadedFromTheList() {
+        var manager = GenericQueryManagerFactory.instance(datasource_, Recorded.class);
+        manager.install();
+        try {
+            var store = new Store<Recorded>(Recorded::getId, Recorded::setRecording, Recorded::getRecording);
+            var conversation = admin(admin -> admin.entity(Recorded.class, e -> e.fileStore("recording", store).editable((c, r) -> false)));
+            var recorded = new Recorded();
+            recorded.setTitle("Recorded");
+            recorded.setRecording("demo.audio");
+            var id = manager.save(recorded);
+            store.files.put(id, new byte[]{5});
+            var silent = new Recorded();
+            silent.setTitle("Silent");
+            manager.save(silent);
+
+            var browse = conversation.doRequest("/admin/recorded").getText();
+            assertTrue(browse.contains("<a class=\"crud-download\" href=\"http://localhost/admin/recorded/file/recording/" + id + "\">Download<span class=\"crud-hidden\"> Recording of Recorded</span></a>"), browse);
+            assertEquals(1, browse.split("crud-download").length - 1, browse);
+            // seeing the list is enough
+            var download = conversation.doRequest("/admin/recorded/file/recording/" + id);
+            assertEquals(200, download.getStatus());
+            assertArrayEquals(new byte[]{5}, download.getBytes());
+            // it isn't listed unless it's asked for, nor sorted by
+            var entity = new CrudAdmin(datasource_).entity(Recorded.class, e -> e.fileStore("recording", store)).getEntities().get(0);
+            assertFalse(entity.isSortable("recording"));
+            assertEquals("file", entity.valueKind("recording"));
+            // nor searched, since its column shows nothing to match
+            assertEquals(List.of("title"), entity.getSearchableProperties());
+            var searched = assertThrows(UndisplayablePropertyException.class, () -> new CrudAdmin(datasource_).entity(Recorded.class, e -> e
+                .fileStore("recording", store).searchAlso("recording")));
+            assertEquals("searched property", searched.getRole());
+        } finally {
+            manager.remove();
+        }
+    }
+
+    public static class Unlisted extends rife.validation.MetaData {
+        private int id_ = -1;
+        private String title_ = null;
+        private String recording_ = null;
+
+        public void activateMetaData() {
+            addConstraint(new rife.validation.ConstrainedProperty("id").identifier(true).editable(false));
+            addConstraint(new rife.validation.ConstrainedProperty("recording").file(true).maxLength(100));
+        }
+
+        public void setId(int id) { id_ = id; }
+        public int getId() { return id_; }
+        public void setTitle(String title) { title_ = title; }
+        public String getTitle() { return title_; }
+        public void setRecording(String recording) { recording_ = recording; }
+        public String getRecording() { return recording_; }
+    }
+
+    @Test
+    void testAFileOfAFileStoreIsntRenderedAsAValue() {
+        var store = new Store<Recorded>(Recorded::getId, Recorded::setRecording, Recorded::getRecording);
+        var column = assertThrows(UndisplayablePropertyException.class, () -> new CrudAdmin(datasource_).entity(Recorded.class, e -> e
+            .fileStore("recording", store).column("recording", (c, r, value) -> CrudCell.text(value))));
+        assertEquals("column", column.getRole());
+        var sort = assertThrows(UndisplayablePropertyException.class, () -> new CrudAdmin(datasource_).entity(Recorded.class, e -> e
+            .fileStore("recording", store).sortBy("recording")));
+        assertEquals("sort order", sort.getRole());
+        var detail = assertThrows(UndisplayablePropertyException.class, () -> new CrudAdmin(datasource_).entity(Recorded.class, e -> e
+            .fileStore("recording", store).details("recording")));
+        assertEquals("detail", detail.getRole());
+
+        // nor is it a column that was never asked for
+        var unlisted = new CrudAdmin(datasource_).entity(Unlisted.class, e -> e
+            .fileStore("recording", new Store<Unlisted>(Unlisted::getId, Unlisted::setRecording, Unlisted::getRecording))).getEntities().get(0);
+        assertEquals(List.of("id", "title"), unlisted.getListedProperties());
+    }
+
+    @Test
+    void testAFileStoreOnlyKeepsWhatItSets() {
+        var store = new Store<CrudDocument>(CrudDocument::getId, (document, name) -> {}, CrudDocument::getAttachment);
+        attached(store).doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Elsewhere")
+            .file("attachment", upload("other.txt", new byte[]{65, 66})));
+        var document = documents_.restore().get(0);
+        assertNull(document.getAttachment());
+        // nothing would point at the file, so it isn't stored
+        assertEquals(List.of("check other.txt"), store.calls);
+
+        // what the row keeps stays the same, so the new file was written over
+        // the previous one, which isn't let go of
+        document.setAttachment("kept.txt");
+        documents_.save(document);
+        var edited = attached(store).doRequest("/admin/crudDocument/edit/" + document.getId(), post()
+            .parameter("title", "Elsewhere")
+            .file("attachment", upload("over.txt", new byte[]{67})));
+        assertEquals(302, edited.getStatus(), edited.getText());
+        assertEquals(List.of("check other.txt", "check over.txt", "store " + document.getId()), store.calls);
+
+        // a check that clears it stores nothing, so nothing was replaced
+        var clearing = new Store<CrudDocument>(CrudDocument::getId, (cleared, name) -> cleared.setAttachment(null), CrudDocument::getAttachment);
+        edited = attached(clearing).doRequest("/admin/crudDocument/edit/" + document.getId(), post()
+            .parameter("title", "Elsewhere")
+            .file("attachment", upload("gone.txt", new byte[]{68})));
+        assertEquals(302, edited.getStatus(), edited.getText());
+        assertEquals(List.of("check gone.txt"), clearing.calls);
+    }
+
+    @Test
+    void testAChosenFileWinsOverRemovingIt() {
+        var store = attachments();
+        var conversation = attached(store);
+        conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Replaced")
+            .file("attachment", upload("notes.txt", new byte[]{65})));
+        var id = documents_.restore().get(0).getId();
+        var replaced = conversation.doRequest("/admin/crudDocument/edit/" + id, post()
+            .parameter("title", "Replaced")
+            .parameter("crudRemove", "attachment")
+            .file("attachment", upload("other.txt", new byte[]{66})));
+        assertEquals(302, replaced.getStatus(), replaced.getText());
+        assertEquals(List.of("check notes.txt", "store " + id, "check other.txt", "store " + id, "replaced " + id + " notes.txt by other.txt"), store.calls);
+        assertEquals("other.txt", documents_.restore(id).getAttachment());
+        assertArrayEquals(new byte[]{66}, store.files.get(id));
+    }
+
+    @Test
+    void testAFileIsStoredAfterTheHooksOfTheTransaction() {
+        var store = attachments();
+        var conversation = admin(admin -> admin.entity(CrudDocument.class, e -> e
+            .fileStore("attachment", store)
+            .afterAdd((c, document) -> {
+                throw new IllegalStateException("The hook failed.");
+            })));
+        assertNotEquals(302, conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Hooked")
+            .file("attachment", upload("notes.txt", new byte[]{65}))).getStatus());
+        assertEquals(List.of("check notes.txt"), store.calls);
+        assertEquals(0, documents_.count());
+
+        var id = addDocument("Hooked", null);
+        var updating = admin(admin -> admin.entity(CrudDocument.class, e -> e
+            .fileStore("attachment", store)
+            .afterUpdate((c, document) -> {
+                throw new IllegalStateException("The hook failed.");
+            })));
+        assertNotEquals(302, updating.doRequest("/admin/crudDocument/edit/" + id, post()
+            .parameter("title", "Hooked")
+            .file("attachment", upload("notes.txt", new byte[]{65}))).getStatus());
+        assertEquals(List.of("check notes.txt", "check notes.txt"), store.calls);
+
+        var slides = new Store<CrudSlide>(CrudSlide::getId, (slide, name) -> slide.setImage(new byte[]{9}), CrudSlide::getImage);
+        var ordered = admin(admin -> admin.entity(CrudSlide.class, e -> e
+            .fileStore("image", slides)
+            .afterAdd((c, slide) -> {
+                throw new IllegalStateException("The hook failed.");
+            })
+            .afterUpdate((c, slide) -> {
+                throw new IllegalStateException("The hook failed.");
+            })));
+        assertNotEquals(302, ordered.doRequest("/admin/crudSlide/add", post()
+            .parameter("title", "Hooked")
+            .file("image", upload("first.png", new byte[]{1}))).getStatus());
+        var slide = new CrudSlide();
+        slide.setTitle("Stored");
+        var slide_id = slides_.save(slide);
+        assertNotEquals(302, ordered.doRequest("/admin/crudSlide/edit/" + slide_id, post()
+            .parameter("title", "Hooked")
+            .file("image", upload("second.png", new byte[]{2}))).getStatus());
+        assertEquals(List.of("check first.png", "check second.png"), slides.calls);
+    }
+
+    @Test
+    void testAFileThatTheRowStillKeepsIsntRemoved() {
+        var store = attachments();
+        var conversation = admin(admin -> admin.entity(CrudDocument.class, e -> e
+            .fileStore("attachment", store)
+            .prepare((c, document) -> {
+                if (null == document.getAttachment()) {
+                    document.setAttachment("kept.txt");
+                }
+            })));
+        conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Kept")
+            .file("attachment", upload("notes.txt", new byte[]{65})));
+        var id = documents_.restore().get(0).getId();
+        var edited = conversation.doRequest("/admin/crudDocument/edit/" + id, post()
+            .parameter("title", "Kept")
+            .parameter("crudRemove", "attachment"));
+        assertEquals(302, edited.getStatus(), edited.getText());
+        assertEquals("kept.txt", documents_.restore(id).getAttachment());
+        assertEquals(List.of("check notes.txt", "store " + id), store.calls);
+    }
+
+    @Test
+    void testARefusedOperationRemovesNoFile() {
+        var store = attachments();
+        var conversation = admin(admin -> admin.entity(CrudDocument.class, e -> e
+            .fileStore("attachment", store)
+            .beforeDelete((c, document) -> "Keep it.")));
+        conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Refused")
+            .file("attachment", upload("notes.txt", new byte[]{65})));
+        var id = documents_.restore().get(0).getId();
+        conversation.doRequest("/admin/crudDocument/delete/" + id, post());
+        assertEquals(1, documents_.count());
+
+        // an edit that conflicts with one saved meanwhile removes nothing
+        var baseline = baselineOf(conversation.doRequest("/admin/crudDocument/edit/" + id).getText());
+        var other = documents_.restore(id);
+        other.setTitle("Theirs");
+        documents_.save(other);
+        var conflicted = conversation.doRequest("/admin/crudDocument/edit/" + id, post()
+            .parameter("crudBaseline", baseline)
+            .parameter("title", "Mine")
+            .parameter("crudRemove", "attachment")).getText();
+        assertTrue(conflicted.contains("Now stored: Theirs"), conflicted);
+        assertEquals("notes.txt", documents_.restore(id).getAttachment());
+        assertEquals(List.of("check notes.txt", "store " + id), store.calls);
     }
 
     @Test

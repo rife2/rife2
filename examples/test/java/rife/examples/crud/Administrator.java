@@ -10,6 +10,7 @@ import org.jsoup.nodes.FormElement;
 import rife.engine.RequestMethod;
 import rife.engine.Site;
 import rife.test.MockConversation;
+import rife.test.MockFileUpload;
 import rife.test.MockRequest;
 import rife.test.MockResponse;
 
@@ -65,7 +66,18 @@ class Administrator {
         return submit(form, typed);
     }
 
+    Document submitWithFile(Document page, String formSelector, String field, MockFileUpload file, String... typed) {
+        var form = (FormElement) page.selectFirst(formSelector);
+        assertNotNull(form, "no form '" + formSelector + "' on " + page.title());
+        assertNotNull(form.selectFirst("input[type=file][name=" + field + "]"), "no file field '" + field + "' on " + page.title());
+        return submit(form, java.util.Map.of(field, file), typed);
+    }
+
     Document submit(FormElement form, String... typed) {
+        return submit(form, java.util.Map.of(), typed);
+    }
+
+    private Document submit(FormElement form, java.util.Map<String, MockFileUpload> files, String... typed) {
         // ticked checkboxes that share a name each send their value, like
         // a browser does, and a typed value replaces all of them
         var values = new LinkedHashMap<String, java.util.List<String>>();
@@ -90,6 +102,9 @@ class Administrator {
         }
         for (var value : values.entrySet()) {
             request.parameter(value.getKey(), value.getValue().toArray(new String[0]));
+        }
+        for (var file : files.entrySet()) {
+            request.file(file.getKey(), file.getValue());
         }
         return follow(conversation.doRequest(action, request), action);
     }
