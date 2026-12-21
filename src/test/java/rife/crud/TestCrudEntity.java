@@ -2096,6 +2096,16 @@ public class TestCrudEntity {
     }
 
     @Test
+    void testATextareaKeepsALeadingLineBreak() {
+        var builder = new CrudFormBuilder(entity(CrudArticle.class), TemplateFactory.HTML.get("crud.fields"), false);
+        var article = new CrudArticle();
+        article.setBody("\nafter a line break");
+        var html = builder.generateFields(article);
+        // a browser drops the line break that follows the start tag
+        assertTrue(html.contains(">\n\nafter a line break</textarea>"), html);
+    }
+
+    @Test
     void testSelectOptionsDontOverwriteTheFieldLabel() {
         var builder = new CrudFormBuilder(entity(CrudArticle.class), TemplateFactory.HTML.get("crud.fields"), false);
         var article = new CrudArticle();

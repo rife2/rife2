@@ -16,6 +16,7 @@ import rife.tools.exceptions.BeanUtilsException;
 import rife.validation.Validated;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -161,8 +162,9 @@ public class CrudEdit<T> extends CrudElement<T> {
                     switch (outcome) {
                         case MISSING -> missingInstance(c);
                         case UPDATED -> {
-                            var removal_failed = removeFiles(c, previous.get(), removedFiles(c, instance, entity_.getEditableProperties()))
-                                                 | replaceFiles(c, previous.get(), instance);
+                            var written = writtenRow(c, instance);
+                            var removal_failed = removeFiles(c, previous.get(), removedFiles(previous.get(), written))
+                                                 | replaceFiles(c, previous.get(), written);
                             committed(c, "afterUpdateCommit", entity_.getOptions().getAfterUpdateCommitHooks(), instance, named(c, instance) + " has been updated", removal_failed);
                             redirectToBrowse(c);
                         }
@@ -201,6 +203,11 @@ public class CrudEdit<T> extends CrudElement<T> {
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
         t.setValue(SUBMIT_LABEL_VALUE, "Save");
         t.setValueEncoded("crud:baselineDigest", baseline);
+        t.blankValue("crud:fileBaselines");
+        for (var file : fileDigests(stored).entrySet()) {
+            t.setValueEncoded("crud:fileBaseline", file.getKey() + ":" + file.getValue());
+            t.appendBlock("crud:fileBaselines", "crud:fileBaseline");
+        }
         t.setBlock("crud:baseline", "crud:baseline:present");
         var form = new CrudFormBuilder(entity_, c.template("crud.fields"), false, c.method() == RequestMethod.POST ? c : null);
         form.choices(property -> choices(c, property));
@@ -283,7 +290,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                     // that names a different row than the one that was written
                     forceIdentifier(instance, id);
                     performHooks(c, "afterUpdate", entity_.getOptions().getAfterUpdateHooks(), instance);
-                    storeFiles(c, instance);
+                    storeFiles(c, instance, id);
                 }
             });
             return outcome[0];
@@ -326,7 +333,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                 // the list it went to aren't protected against
                 verifyPlacement(sequence, id, restriction, ordinal);
             }
-            storeFiles(c, instance);
+            storeFiles(c, instance, id);
         });
         return outcome[0];
     }
@@ -356,6 +363,11 @@ public class CrudEdit<T> extends CrudElement<T> {
         if (baseline != null && !entity_.stateDigest(current).equals(baseline)) {
             return Outcome.CONFLICT;
         }
+        // a file is judged against the row in the same way, but only when
+        // the form replaces or removes it
+        if (!overwrittenFiles(c, current).isEmpty()) {
+            return Outcome.CONFLICT;
+        }
 
         // an update writes every saved column while the form only entered
         // the editable ones, so what it never asked about is written as the
@@ -364,6 +376,9 @@ public class CrudEdit<T> extends CrudElement<T> {
         // before the validation and the hooks, so that they decide on what
         // is stored now and a value that a hook puts on the instance is kept
         for (var property : entity_.uneditedSavedProperties()) {
+            if (checkedProperties(c).contains(property)) {
+                continue;
+            }
             try {
                 BeanUtils.setPropertyValue(instance, property, BeanUtils.getPropertyValue(current, property));
             } catch (BeanUtilsException e) {
@@ -434,8 +449,13 @@ public class CrudEdit<T> extends CrudElement<T> {
     // overwrite, their own edits included
     private Map<String, String> conflictHints(Context c, T stored, T filled) {
         var hints = new java.util.LinkedHashMap<String, String>();
+        var overwritten = overwrittenFiles(c, stored);
         for (var property : entity_.getEditableProperties()) {
             if (entity_.isFile(property)) {
+                if (overwritten.contains(property)) {
+                    var now = entity_.rawValue(stored, property);
+                    hints.put(property, null == now ? "" : entity_.isStoredFile(property) ? "a file of " + entity_.formattedValue(stored, property) : entity_.formattedValue(stored, property));
+                }
                 continue;
             }
             var now = entity_.inputValue(stored, property);
@@ -452,6 +472,39 @@ public class CrudEdit<T> extends CrudElement<T> {
             }
         }
         return hints;
+    }
+
+    private Map<String, String> fileDigests(T instance) {
+        var digests = new java.util.LinkedHashMap<String, String>();
+        for (var property : entity_.getEditableProperties()) {
+            if (entity_.isFile(property)) {
+                digests.put(property, entity_.fileDigest(instance, property));
+            }
+        }
+        return digests;
+    }
+
+    // the files that the form replaces or removes while the row holds
+    // another one than the form was written on top of; a form that leaves
+    // a file alone keeps whichever one is stored
+    private List<String> overwrittenFiles(Context c, T stored) {
+        var overwritten = new ArrayList<String>();
+        var submitted = c.parameterValues("crudFileBaseline");
+        if (null == submitted) {
+            return overwritten;
+        }
+        for (var value : submitted) {
+            var separator = value.lastIndexOf(':');
+            if (separator < 0) {
+                continue;
+            }
+            var property = value.substring(0, separator);
+            if (entity_.isFile(property) && entity_.getEditableProperties().contains(property) && !isFileKept(c, property) &&
+                !overwritten.contains(property) && !value.substring(separator + 1).equals(entity_.fileDigest(stored, property))) {
+                overwritten.add(property);
+            }
+        }
+        return overwritten;
     }
 
     private String conflictMessage() {

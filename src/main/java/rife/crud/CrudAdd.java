@@ -208,7 +208,7 @@ public class CrudAdd<T> extends CrudElement<T> {
                         // of the list it went to were never locked for it
                         verifyPlacement(sequence, stored_id, restriction, ordinal);
                     }
-                    storeFiles(c, instance);
+                    storeFiles(c, instance, stored_id);
                 });
                 return null;
             });
@@ -314,7 +314,7 @@ public class CrudAdd<T> extends CrudElement<T> {
                     if (outcome[0] == Outcome.ADDED) {
                         forceStoredPlacement(instance, stored_id, -1, -1);
                         performHooks(c, "afterAdd", entity_.getOptions().getAfterAddHooks(), instance);
-                        storeFiles(c, instance);
+                        storeFiles(c, instance, stored_id);
                     }
                 });
                 return null;

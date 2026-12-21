@@ -242,9 +242,33 @@ class CrudFormBuilder {
                 }
                 yield String.join(", ", labels.subList(0, labels.size() - 1)) + " and " + labels.get(labels.size() - 1) + " are already taken together.";
             }
-            case ValidationError.IDENTIFIER_WRONG_LENGTH -> error instanceof CrudElement.FileTooLarge || entity_.isStoredFile(property) ?
-                subject + " is larger than the " + CrudEntity.fileSize(rife.config.RifeConfig.engine().getFileUploadSizeLimit()) + " that can be uploaded." :
-                lengthMessage(subject, constraint, type);
+            case ValidationError.IDENTIFIER_WRONG_LENGTH -> {
+                var uploadable = subject + " is larger than the " + CrudEntity.fileSize(rife.config.RifeConfig.engine().getFileUploadSizeLimit()) + " that can be uploaded.";
+                if (error instanceof CrudElement.FileTooLarge) {
+                    yield uploadable;
+                }
+                if (entity_.isStoredFile(property)) {
+                    // the length of a file in a byte[] is its size, which its
+                    // own limit keeps below what can be uploaded
+                    var chosen = null == submitted_ ? null : CrudElement.chosenFile(submitted_, property);
+                    if (null == chosen || !chosen.wasSizeExceeded()) {
+                        Object stored;
+                        try {
+                            stored = BeanUtils.getPropertyValue(instance, property);
+                        } catch (BeanUtilsException e) {
+                            stored = null;
+                        }
+                        if (constraint != null && constraint.getMinLength() > 0 && stored instanceof byte[] content && content.length < constraint.getMinLength()) {
+                            yield subject + " has to be at least " + CrudEntity.fileSize(constraint.getMinLength()) + ".";
+                        }
+                        if (constraint != null && constraint.hasMaxLength()) {
+                            yield subject + " can be " + CrudEntity.fileSize(constraint.getMaxLength()) + " at most.";
+                        }
+                    }
+                    yield uploadable;
+                }
+                yield lengthMessage(subject, constraint, type);
+            }
             case ValidationError.IDENTIFIER_WRONG_FORMAT -> subject + " has the wrong format.";
             case ValidationError.IDENTIFIER_INVALID -> invalidMessage(instance, property, subject, constraint, type, error);
             case ValidationError.IDENTIFIER_NOT_NUMERIC -> subject + " has to be " + kindOf(type, constraint) + ".";
@@ -518,6 +542,13 @@ class CrudFormBuilder {
         if (stored_file != null) {
             described.add("crud-" + property + "-current");
         }
+        // a browser never fills a file field in again when the form comes
+        // back, so a file that was chosen has to be chosen once more, while
+        // the error of a refused file already says what to do
+        var choose_again = entity_.isFile(property) && null == error && submitted_ != null && CrudElement.chosenFile(submitted_, property) != null;
+        if (choose_again) {
+            described.add("crud-" + property + "-again");
+        }
         if (!described.isEmpty()) {
             fields_.setValueEncoded("crud:describedIds", String.join(" ", described));
             aria.append(fields_.getBlock("describedBy"));
@@ -542,7 +573,7 @@ class CrudFormBuilder {
 
         var choices = choices_.apply(property);
         if (entity_.isFile(property)) {
-            fields_.setValue("crud:control", file(property, constraint, stored_file));
+            fields_.setValue("crud:control", file(property, constraint, stored_file, choose_again));
         } else if (choices != null) {
             fields_.setValue("crud:control", referenceSelect(constraint, type, value, choices));
         } else if (constraint != null && constraint.isInList()) {
@@ -763,8 +794,15 @@ class CrudFormBuilder {
 
     // a file that's stored doesn't have to be chosen again, which only an
     // addition needs
-    private String file(String property, ConstrainedProperty constraint, StoredFile stored) {
-        fields_.setValue("crud:attributes", adding_ && constraint != null && constraint.isNotNull() ? fields_.getBlock("attribute:required") : "");
+    private String file(String property, ConstrainedProperty constraint, StoredFile stored, boolean chooseAgain) {
+        var attributes = adding_ && constraint != null && constraint.isNotNull() ? fields_.getBlock("attribute:required") : "";
+        var types = entity_.getOptions().fileTypes().get(property);
+        if (types != null) {
+            fields_.setValueEncoded("crud:accept", types);
+            attributes += fields_.getBlock("attribute:accept");
+            fields_.removeValue("crud:accept");
+        }
+        fields_.setValue("crud:attributes", attributes);
         if (null == stored) {
             fields_.blankValue("crud:fileCurrent");
             fields_.blankValue("crud:fileRemove");
@@ -789,8 +827,13 @@ class CrudFormBuilder {
                 fields_.blankValue("crud:fileRemove");
             }
         }
+        if (chooseAgain) {
+            fields_.setBlock("crud:fileAgain", "file:again");
+        } else {
+            fields_.blankValue("crud:fileAgain");
+        }
         var result = fields_.getBlock("file");
-        fields_.removeValues(java.util.List.of("crud:fileText", "crud:downloadUrl", "crud:fileDownload", "crud:fileCurrent", "crud:fileRemove", "crud:attributes", "crud:checked"));
+        fields_.removeValues(java.util.List.of("crud:fileAgain", "crud:fileText", "crud:downloadUrl", "crud:fileDownload", "crud:fileCurrent", "crud:fileRemove", "crud:attributes", "crud:checked"));
         return result;
     }
 

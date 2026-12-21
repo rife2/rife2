@@ -54,6 +54,7 @@ public class CrudEntityOptions<T> {
     private final List<CrudPrepareHook<T>> prepares_ = new ArrayList<>();
     private final Map<String, CrudFileStore<T>> fileStores_ = new LinkedHashMap<>();
     private final Map<String, CrudFileView<T>> fileViews_ = new LinkedHashMap<>();
+    private final Map<String, String> fileTypes_ = new LinkedHashMap<>();
     private final List<CrudCommitHook<T>> addCommits_ = new ArrayList<>();
     private final List<CrudCommitHook<T>> updateCommits_ = new ArrayList<>();
     private final List<CrudCommitHook<T>> deleteCommits_ = new ArrayList<>();
@@ -110,6 +111,7 @@ public class CrudEntityOptions<T> {
         prepares_.addAll(other.prepares_);
         fileStores_.putAll(other.fileStores_);
         fileViews_.putAll(other.fileViews_);
+        fileTypes_.putAll(other.fileTypes_);
         addCommits_.addAll(other.addCommits_);
         updateCommits_.addAll(other.updateCommits_);
         deleteCommits_.addAll(other.deleteCommits_);
@@ -978,11 +980,14 @@ public class CrudEntityOptions<T> {
      * a {@code byte[]}, which is stored in its own column. With one, the
      * property holds what the row keeps of the file, like its type or where
      * it was stored, and the file store checks, stores, downloads and
-     * removes the file itself:
+     * removes the file itself. The browser says which type a file has, so
+     * only keep a type that's safe to serve again:
      * <pre>.fileStore("recording", new CrudFileStore&lt;&gt;() {
      *     public String check(Context c, Preset preset, UploadedFile file) {
+     *         var type = file.getContentType();
+     *         if (!"audio/mpeg".equals(type) &amp;&amp; !"audio/wav".equals(type)) return "A recording has to be an MP3 or a WAV file.";
      *         if (file.getFile().length() &gt; 8 * 1024 * 1024) return "A recording can be 8 MB at most.";
-     *         preset.setRecording(file.getContentType());
+     *         preset.setRecording(type);
      *         return null;
      *     }
      *     public void store(Context c, Preset preset, UploadedFile file) throws IOException {
@@ -1050,6 +1055,37 @@ public class CrudEntityOptions<T> {
 
     Map<String, CrudFileView<T>> fileViews() {
         return Collections.unmodifiableMap(fileViews_);
+    }
+
+    /**
+     * Sets the types of file that the file picker of a property offers.
+     * <p>Each type is a media type like {@code audio/mpeg}, a group of
+     * them like {@code audio/*}, or an extension like {@code .wav}, which
+     * the form gives to the browser as the {@code accept} attribute of the
+     * file field. The browser only uses them to limit what can be picked,
+     * and anyone can still send another file, so a
+     * {@link #fileStore file store} still checks what it receives:
+     * <pre>.fileTypes("recording", "audio/*")</pre>
+     *
+     * @param property the property with a {@code file} constraint
+     * @param types    the types that the file picker offers
+     * @return this options instance
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> fileTypes(String property, String... types) {
+        verifyChangeable();
+        if (null == property) throw new IllegalArgumentException("property can't be null.");
+        if (null == types || 0 == types.length) throw new IllegalArgumentException("types can't be empty.");
+        for (var type : types) {
+            if (null == type || type.isBlank()) throw new IllegalArgumentException("a type can't be blank.");
+        }
+
+        fileTypes_.put(property, String.join(",", types));
+        return this;
+    }
+
+    Map<String, String> fileTypes() {
+        return Collections.unmodifiableMap(fileTypes_);
     }
 
     /**

@@ -191,6 +191,7 @@
 <!--b crud:formDetails:present--><dl class="crud-details crud-unentered">{{v crud:details/}}</dl><!--/b-->
 <!--b crud:detail--><dt class="{{v crud:columnClass/}}">{{v crud:detailLabel/}}</dt><dd class="{{v crud:columnClass/}}">{{v crud:detailValue/}}</dd><!--/b-->
 <!--b crud:detail:long--><dt class="{{v crud:columnClass/}}"><!--v crud:detailLabel/--></dt><dd class="{{v crud:columnClass/}} crud-long"><div class="crud-long-start"><!--v crud:detailValue/--></div><button class="crud-button" type="button" popovertarget="{{v crud:detailId/}}">Show all<span class="crud-hidden"> of <!--v crud:detailLabel/--></span></button><div class="crud-long-full" id="{{v crud:detailId/}}" popover role="dialog" aria-labelledby="{{v crud:detailId/}}-label"><h2 id="{{v crud:detailId/}}-label"><!--v crud:detailLabel/--></h2><div class="crud-long-text" role="group" aria-labelledby="{{v crud:detailId/}}-label" tabindex="0" autofocus><!--v crud:detailValue/--></div><button class="crud-button" type="button" popovertarget="{{v crud:detailId/}}" popovertargetaction="hide">Close</button></div></dd><!--/b-->
-<!--b crud:baseline:present--><input type="hidden" name="crudBaseline" value="{{v crud:baselineDigest/}}"><!--/b-->
+<!--b crud:baseline:present--><input type="hidden" name="crudBaseline" value="{{v crud:baselineDigest/}}"><!--v crud:fileBaselines--><!--/v--><!--/b-->
+<!--b crud:fileBaseline--><input type="hidden" name="crudFileBaseline" value="{{v crud:fileBaseline/}}"><!--/b-->
 </body>
 </html>

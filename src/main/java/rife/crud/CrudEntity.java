@@ -210,6 +210,15 @@ public class CrudEntity<T> {
                 throw new NotAFileException(beanClass, viewed, "file view");
             }
         }
+        for (var typed : options_.fileTypes().keySet()) {
+            if (!properties.contains(typed)) {
+                throw new UnknownPropertyException(beanClass, typed, "list of file types");
+            }
+            var constraint = constraints_.get(typed);
+            if (null == constraint || !constraint.isFile()) {
+                throw new NotAFileException(beanClass, typed, "list of file types");
+            }
+        }
         for (var section : options_.getSections().values()) {
             for (var sectioned : section) {
                 if (!properties.contains(sectioned)) {
@@ -316,6 +325,11 @@ public class CrudEntity<T> {
         for (var stored : options_.fileStores().keySet()) {
             if (!addable_.contains(stored) && !editable_.contains(stored)) {
                 throw new UnenteredPropertyException(beanClass, stored, "file store");
+            }
+        }
+        for (var typed : options_.fileTypes().keySet()) {
+            if (!addable_.contains(typed) && !editable_.contains(typed)) {
+                throw new UnenteredPropertyException(beanClass, typed, "list of file types");
             }
         }
         // only the edit form shows what's stored
@@ -1704,6 +1718,28 @@ public class CrudEntity<T> {
                 digest.update(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
             digest.update((byte) 0);
+        }
+        return StringUtils.encodeHexLower(digest.digest());
+    }
+
+    // what a file property holds, which a form that replaces or removes
+    // the file says it was written on top of
+    String fileDigest(T instance, String property) {
+        java.security.MessageDigest digest;
+        try {
+            digest = java.security.MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new RuntimeException(e);
+        }
+        var value = rawValue(instance, property);
+        if (null == value) {
+            digest.update((byte) 1);
+        } else if (value instanceof byte[] content) {
+            digest.update((byte) 2);
+            digest.update(content);
+        } else {
+            digest.update((byte) 3);
+            digest.update(String.valueOf(value).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
         return StringUtils.encodeHexLower(digest.digest());
     }

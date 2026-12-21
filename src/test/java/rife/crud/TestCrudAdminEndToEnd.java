@@ -211,4 +211,23 @@ public class TestCrudAdminEndToEnd {
             assertEquals(0, subscribers_.count());
         }
     }
+
+    @Test
+    void testATextareaKeepsALeadingLineBreakThroughTheBrowser()
+    throws Exception {
+        try (var server = new TestServerRunner(new CrudAdminSite(datasource_));
+             var client = new WebClient()) {
+            client.getOptions().setThrowExceptionOnScriptError(false);
+            var article = new CrudArticle();
+            article.setTitle("Spaced");
+            article.setAuthor("Geert");
+            article.setStatus("draft");
+            article.setBody("\nafter a line break");
+            var id = articles_.save(article);
+
+            HtmlPage page = client.getPage("http://localhost:8181/admin/crudArticle/edit/" + id);
+            page.getForms().get(0).getButtonByName("").click();
+            assertEquals("\nafter a line break", articles_.restore(id).getBody());
+        }
+    }
 }

@@ -1010,7 +1010,16 @@ public abstract class CrudElement<T> implements Element {
                     refuseFile(instance, new FileTooLarge(entity_.subjectOfProperty(property)));
                     continue;
                 }
+                var unentered = new java.util.HashMap<String, Object>();
+                for (var other : entity_.uneditedSavedProperties()) {
+                    unentered.put(other, entity_.rawValue(instance, other));
+                }
                 var refusal = entity_.getOptions().fileStores().get(property).check(c, instance, chosen);
+                for (var other : unentered.entrySet()) {
+                    if (!java.util.Objects.deepEquals(other.getValue(), entity_.rawValue(instance, other.getKey()))) {
+                        checkedProperties(c).add(other.getKey());
+                    }
+                }
                 if (refusal != null) {
                     refuseFile(instance, new FileRefused(entity_.subjectOfProperty(property), refusal));
                     continue;
@@ -1056,6 +1065,19 @@ public abstract class CrudElement<T> implements Element {
     }
 
     private static final String ACCEPTED_FILES_ATTRIBUTE = "rife.crud.acceptedFiles";
+    private static final String CHECKED_PROPERTIES_ATTRIBUTE = "rife.crud.checkedProperties";
+
+    // the properties that no form enters and that a file store's check set,
+    // which an edit keeps instead of putting them back as they're stored
+    @SuppressWarnings("unchecked")
+    static java.util.Set<String> checkedProperties(Context c) {
+        var checked = (java.util.Set<String>) c.attribute(CHECKED_PROPERTIES_ATTRIBUTE);
+        if (null == checked) {
+            checked = new java.util.HashSet<>();
+            c.setAttribute(CHECKED_PROPERTIES_ATTRIBUTE, checked);
+        }
+        return checked;
+    }
 
     @SuppressWarnings("unchecked")
     private static java.util.Map<String, UploadedFile> acceptedFiles(Context c) {
@@ -1067,20 +1089,28 @@ public abstract class CrudElement<T> implements Element {
         return files;
     }
 
+    private static final String WRITTEN_ROW_ATTRIBUTE = "rife.crud.writtenRow";
+
     // stores the files that the file stores accepted, last inside the
     // transaction that wrote the row, so that one that can't be stored
-    // takes the row back too; a file that the row doesn't keep would be
-    // out of reach, so it isn't stored
-    void storeFiles(Context c, T instance) {
-        if (null == c) {
+    // takes the row back too; the row decides, since a hook can have
+    // changed the instance without saving it, and a file that the row
+    // doesn't keep would be out of reach, so it isn't stored
+    void storeFiles(Context c, T instance, int id) {
+        if (null == c || entity_.getOptions().fileStores().isEmpty()) {
             return;
         }
+        var row = entity_.createManager(admin_.datasource()).restore(id);
+        if (null == row) {
+            row = instance;
+        }
+        c.setAttribute(WRITTEN_ROW_ATTRIBUTE, row);
         for (var accepted : acceptedFiles(c).entrySet()) {
-            if (null == entity_.rawValue(instance, accepted.getKey())) {
+            if (null == entity_.rawValue(row, accepted.getKey())) {
                 continue;
             }
             try {
-                entity_.getOptions().fileStores().get(accepted.getKey()).store(c, instance, accepted.getValue());
+                entity_.getOptions().fileStores().get(accepted.getKey()).store(c, row, accepted.getValue());
             } catch (Throwable e) {
                 if (e instanceof ControlFlowRuntimeException || e instanceof Error) {
                     throw afterHookFailure("fileStore", e);
@@ -1132,13 +1162,23 @@ public abstract class CrudElement<T> implements Element {
         return entity_.getPropertyLabel(e.property()) + " couldn't be stored, so this " + entity_.getLabel().toLowerCase(java.util.Locale.ROOT) + " " + outcome + ".";
     }
 
-    // the files of a file store that the form removed and that the row
-    // doesn't keep anymore, which are removed from the store once that's
-    // certain
-    List<String> removedFiles(Context c, T written, List<String> properties) {
+    // the row as the transaction that stored the files left it
+    @SuppressWarnings("unchecked")
+    T writtenRow(Context c, T instance) {
+        var row = null == c ? null : c.attribute(WRITTEN_ROW_ATTRIBUTE);
+        return null == row ? instance : (T) row;
+    }
+
+    // the files of a file store that the row doesn't keep anymore, whether
+    // the form removed them or a check or a hook cleared the property,
+    // which are removed from the store once that's certain
+    List<String> removedFiles(T previous, T written) {
         var removed = new ArrayList<String>();
-        for (var property : properties) {
-            if (entity_.hasFileStore(property) && null == chosenFile(c, property) && isRemoved(c, property) && null == entity_.rawValue(written, property)) {
+        if (null == previous) {
+            return removed;
+        }
+        for (var property : entity_.getOptions().fileStores().keySet()) {
+            if (entity_.rawValue(previous, property) != null && null == entity_.rawValue(written, property)) {
                 removed.add(property);
             }
         }
@@ -1254,7 +1294,7 @@ public abstract class CrudElement<T> implements Element {
 
     // an empty file field still sends a part, which only names a file when
     // one was chosen
-    private static UploadedFile chosenFile(Context c, String property) {
+    static UploadedFile chosenFile(Context c, String property) {
         var files = c.files(property);
         if (files != null) {
             for (var file : files) {

@@ -207,7 +207,7 @@ a.crud-reference, a.crud-download { color: var(--crud-accent-text); }
 .crud-field .crud-fileremove { display: flex; align-items: center; gap: .5rem; font-size: inherit; color: var(--crud-ink); }
 .crud-field .crud-fileremove input { width: 1.1rem; height: 1.1rem; margin: 0; padding: 0; }
 .crud-invalid input, .crud-invalid select, .crud-invalid textarea { border-color: var(--crud-danger); }
-.crud-help { margin: .25rem 0 0; font-size: .85em; color: var(--crud-muted); }
+.crud-help, .crud-fileagain { margin: .25rem 0 0; font-size: .85em; color: var(--crud-muted); }
 .crud-fielderror { margin: 0; font-size: .8rem; color: var(--crud-danger-text); }
 .crud-conflict { margin: .25rem 0 0; font-size: .8rem; color: var(--crud-danger-text); }
 .crud-errors ul { margin: 0; padding-inline-start: 1rem; }

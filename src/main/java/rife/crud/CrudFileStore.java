@@ -29,7 +29,7 @@ import rife.engine.UploadedFile;
  * <li>{@link #download download} when the file is downloaded, after the
  * administration has checked that the user may;
  * <li>{@link #remove remove} once the transaction has committed, when
- * the file was removed on the edit page or the instance was deleted;
+ * the row doesn't keep the file anymore or the instance was deleted;
  * <li>{@link #replaced replaced} once the transaction has committed, when
  * an edit stored a file in the place of another one.
  * </ul>
@@ -52,12 +52,15 @@ public interface CrudFileStore<T> {
      * sets is validated with the rest of the submission, and the
      * submission can still be refused afterwards. An instance that's added
      * has no identifier yet. Store nothing here, that's what
-     * {@link #store store} is for. An edit puts the properties that its form
-     * doesn't enter back as they're stored, so what this sets on such a
-     * property is only kept when an instance is added. When the property is
-     * still {@code null} once the row is written, nothing would point at the
-     * file, so it isn't stored, and an edit that clears it this way doesn't
-     * let go of the file that was stored before either.
+     * {@link #store store} is for. What this sets on a property that the
+     * form doesn't enter is kept as well, also on an edit. When the property
+     * is still {@code null} once the row is written, nothing would point at
+     * the file, so it isn't stored, and an edit then removes the file that
+     * was stored before.
+     * <p>An edit that replaces or removes a file is refused as a change made
+     * at the same time when the row keeps something else of the file than
+     * when the form was shown, so a value that changes with each file, like
+     * its name, lets that be noticed.
      * <p>It isn't executed when no file was chosen, nor for a file that's
      * larger than
      * {@link rife.config.RifeConfig.EngineConfig#getFileUploadSizeLimit},
@@ -86,7 +89,10 @@ public interface CrudFileStore<T> {
      * place stays replaced while the row is taken back. A transaction that
      * your own code opened around the request is rolled back too, with
      * everything that it wrote before.
-     * <p>What this changes on the instance isn't saved anymore, so a path
+     * <p>The instance is the row as it was written, read again after the
+     * hooks, so a hook that changed the instance without saving it doesn't
+     * decide what's stored, and a property that isn't saved holds nothing.
+     * What this changes on it isn't saved, so a path
      * that names the file is set by {@link #check check}, and a name that
      * needs the identifier is made from it again wherever the file is
      * read.
@@ -94,7 +100,7 @@ public interface CrudFileStore<T> {
      * move it to keep it.
      *
      * @param context  the context of the request that submitted the form
-     * @param instance the instance as it was written
+     * @param instance the instance as its row was written
      * @param file     the file that was uploaded
      * @throws Exception when the file couldn't be stored
      * @since 1.11.0
@@ -123,8 +129,10 @@ public interface CrudFileStore<T> {
 
     /**
      * Removes the file of an instance, once that's certain.
-     * <p>It runs after the transaction has committed, when the file was
-     * removed on the edit page or the instance was deleted. Nothing can be
+     * <p>It runs after the transaction has committed, when the instance was
+     * deleted or an edit left the property without a value: the file was
+     * removed on the edit page, or a check or a hook cleared the property.
+     * Nothing can be
      * taken back anymore at that point, so a remove that throws is logged
      * and the user is told that the operation succeeded but that the work
      * after it failed.
@@ -159,7 +167,7 @@ public interface CrudFileStore<T> {
      * @param context  the context of the request that replaced the file
      * @param previous the instance as it was stored before, which still says
      *                 what the row kept of the previous file
-     * @param instance the instance as it was written, with the new file
+     * @param instance the instance as its row was written, with the new file
      * @throws Exception when the previous file couldn't be let go of
      * @since 1.11.0
      */

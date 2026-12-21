@@ -279,7 +279,9 @@ public class MultipartRequest {
     }
 
     private String readLine() throws MultipartRequestException {
-        var line_buffer = new StringBuilder();
+        // the bytes of the whole line are decoded at once, so that a
+        // character isn't cut in two at the edge of the buffer
+        var line_bytes = new ByteArrayOutputStream();
 
         var result = 0;
         do {
@@ -290,19 +292,21 @@ public class MultipartRequest {
             }
 
             if (result != -1) {
-                try {
-                    line_buffer.append(new String(parameterBuffer_, 0, result, encoding_));
-                } catch (UnsupportedEncodingException e) {
-                    throw new MultipartInputErrorException(e);
-                }
+                line_bytes.write(parameterBuffer_, 0, result);
             }
         }
-        // if the buffer wasn't completely filled, the end of the input has been reached
-        while (result == parameterBuffer_.length);
+        while (result == parameterBuffer_.length && parameterBuffer_[result - 1] != '\n');
 
         // if nothing was read, the end of the stream must have been reached
-        if (line_buffer.isEmpty()) {
+        if (line_bytes.size() == 0) {
             return null;
+        }
+
+        StringBuilder line_buffer;
+        try {
+            line_buffer = new StringBuilder(line_bytes.toString(encoding_));
+        } catch (UnsupportedEncodingException e) {
+            throw new MultipartInputErrorException(e);
         }
 
         // Cut off the trailing \n or \r\n
@@ -547,6 +551,7 @@ public class MultipartRequest {
         // adding a \r\n to the end of the last line.
         // Since we want a byte-for-byte transfer, we have to cut those chars.
         var rnflag = false;
+        var crflag = false;
         try {
             while ((result = readLine(fileBuffer_, 0, fileBuffer_.length)) != -1) {
                 // Check for boundary
@@ -565,11 +570,28 @@ public class MultipartRequest {
                     }
                 }
 
+                // a \r that ended a full buffer and the \n that follows it
+                // are the line break before the boundary when that comes next
+                // the line breaks that were held back count once written
+                var breaks = 0;
+                if (crflag) {
+                    crflag = false;
+                    if (1 == result && '\n' == fileBuffer_[0]) {
+                        rnflag = true;
+                        continue;
+                    }
+                    if (output != null) {
+                        output.write('\r');
+                        breaks += 1;
+                    }
+                }
+
                 // Are we supposed to write \r\n for the last iteration?
                 if (rnflag &&
                     output != null) {
                     output.write('\r');
                     output.write('\n');
+                    breaks += 2;
                     rnflag = false;
                 }
 
@@ -579,6 +601,10 @@ public class MultipartRequest {
                     '\n' == fileBuffer_[result - 1]) {
                     line_length = result - 2; // skip the last 2 chars
                     rnflag = true;  // make a note to write them on the next iteration
+                } else if (result == fileBuffer_.length &&
+                           '\r' == fileBuffer_[result - 1]) {
+                    line_length = result - 1;
+                    crflag = true;
                 } else {
                     line_length = result;
                 }
@@ -586,7 +612,7 @@ public class MultipartRequest {
                 // increase size count
                 if (output != null &&
                     RifeConfig.engine().getFileUploadSizeCheck()) {
-                    downloaded_size += line_length;
+                    downloaded_size += breaks + line_length;
 
                     if (downloaded_size > RifeConfig.engine().getFileUploadSizeLimit()) {
                         file.setSizeExceeded(true);
