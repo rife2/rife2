@@ -1737,6 +1737,25 @@ public class TestCrudFiles {
     }
 
     @Test
+    void testWhatAFileStoreKeptMeanwhileIsSaidInItsOwnText() {
+        var store = attachments();
+        var conversation = admin(admin -> admin
+            .texts("rife.crud.texts.FileStore")
+            .entity(CrudDocument.class, e -> e.fileStore("attachment", store)));
+        var document = new CrudDocument();
+        document.setTitle("Stored");
+        document.setAttachment("first.txt");
+        var id = documents_.save(document);
+        var url = "/admin/crudDocument/edit/" + id;
+        var form = conversation.doRequest(url).getText();
+        storeAttachment(id, "8f14e45fceea167a5a36dedd4bea2543");
+        var refused = conversation.doRequest(url, resubmitted(form)
+            .parameter("title", "Stored")
+            .file("attachment", upload("mine.txt", new byte[]{1}))).getText();
+        assertTrue(refused.contains("id=\"crud-attachment-conflict\">Now stored: another file</p>"), refused);
+    }
+
+    @Test
     void testAFileStoredMeanwhileIsntOverwrittenUnknowingly() {
         var store = attachments();
         var conversation = attached(store);

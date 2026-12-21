@@ -442,7 +442,11 @@ public class CrudEdit<T> extends CrudElement<T> {
     }
 
     private String nowStored(Context c, String value) {
-        return value.isEmpty() ? text(c, "crud.form.nowStoredNothing") : text(c, "crud.form.nowStored", value);
+        return nowStored(c, "crud.form.nowStored", value);
+    }
+
+    private String nowStored(Context c, String key, String value) {
+        return value.isEmpty() ? text(c, "crud.form.nowStoredNothing") : text(c, key, value);
     }
 
     // collects, for every field whose stored value differs from what saving
@@ -458,7 +462,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                     var now = entity_.rawValue(stored, property);
                     hints.put(property, null == now ? text(c, "crud.form.nowStoredNothing") :
                         entity_.isStoredFile(property) ? text(c, "crud.form.nowStoredFile", entity_.formattedValue(stored, property, admin_.textsFor(c))) :
-                        nowStored(c, entity_.formattedValue(stored, property, admin_.textsFor(c))));
+                        nowStored(c, "crud.form.nowStoredInStore", entity_.formattedValue(stored, property, admin_.textsFor(c))));
                 }
                 continue;
             }
