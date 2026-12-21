@@ -72,7 +72,14 @@ public class MockForm {
                             }
                         }
                         case "textarea" -> {
-                            var value = child_element.text();
+                            // a browser drops the line break that follows the
+                            // start tag
+                            var value = child_element.wholeText();
+                            if (value.startsWith("\r\n")) {
+                                value = value.substring(2);
+                            } else if (value.startsWith("\n")) {
+                                value = value.substring(1);
+                            }
                             addParameterValue(node_name_attribute, value);
                         }
                         case "select" -> {

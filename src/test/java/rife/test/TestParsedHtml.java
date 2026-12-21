@@ -271,4 +271,10 @@ public class TestParsedHtml {
         assertNull(parsed.getFormWithId("unknown"));
         assertNull(parsed.getFormWithName("unknown"));
     }
+
+    @Test
+    void testATextareaSubmitsItsTextAsABrowserDoes() {
+        var parsed = ParsedHtml.parse(null, "<form><textarea name=\"text\">\n\nfirst line\n  indented  and spaced\n</textarea></form>");
+        assertEquals("\nfirst line\n  indented  and spaced\n", parsed.getForms().get(0).getParameterValue("text"));
+    }
 }
