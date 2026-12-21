@@ -1224,7 +1224,8 @@ public class CrudEntity<T> {
      * Formats the value of one of the properties of an instance for display.
      * <p>A date, a time or a moment without a format shows the way RIFE
      * takes one in, like {@code 2026-12-10 15:59}, rather than in the exact
-     * form that a form field holds it in.
+     * form that a form field holds it in. The size of a file is written with
+     * the English texts of the administration.
      *
      * @param instance the instance to format a property value of
      * @param property the name of the property
@@ -1232,13 +1233,17 @@ public class CrudEntity<T> {
      * @since 1.11.0
      */
     public String formattedValue(T instance, String property) {
+        return formattedValue(instance, property, CrudTexts.english());
+    }
+
+    String formattedValue(T instance, String property, CrudTexts texts) {
         try {
             var value = BeanUtils.getPropertyValue(instance, property);
             if (value == null) {
                 return "";
             }
             if (isFile(property) && value instanceof byte[] content) {
-                return fileSize(content.length);
+                return fileSize(content.length, texts);
             }
             if (isInstanceReference(property)) {
                 return String.valueOf(identifierOf(value));
@@ -1475,12 +1480,12 @@ public class CrudEntity<T> {
 
     // the value of a property the way a page shows it, where a boolean reads
     // as an answer instead of as the literal that stores it
-    String displayedValue(T instance, String property) {
+    String displayedValue(T instance, String property, CrudTexts texts) {
         var label = valueLabel(property, rawValue(instance, property));
         if (label != null) {
             return label;
         }
-        return displayedAnswer(property, formattedValue(instance, property));
+        return displayedAnswer(property, formattedValue(instance, property, texts), texts);
     }
 
     // the label of a value goes by the value itself, since its format, its
@@ -1512,12 +1517,12 @@ public class CrudEntity<T> {
     }
 
     // how a page shows one of the values that a property can hold
-    String shownValue(String property, String value) {
+    String shownValue(String property, String value, CrudTexts texts) {
         var label = valueLabel(property, value);
         if (label != null) {
             return label;
         }
-        return displayedAnswer(property, value);
+        return displayedAnswer(property, value, texts);
     }
 
     // the values that a property is able to hold, as a submission writes
@@ -1538,13 +1543,13 @@ public class CrudEntity<T> {
         return null;
     }
 
-    String displayedAnswer(String property, String value) {
+    String displayedAnswer(String property, String value, CrudTexts texts) {
         if ("bool".equals(valueKind(property))) {
             if ("true".equals(value)) {
-                return "Yes";
+                return texts.get("crud.yes");
             }
             if ("false".equals(value)) {
-                return "No";
+                return texts.get("crud.no");
             }
         }
         return value;
@@ -1602,11 +1607,11 @@ public class CrudEntity<T> {
         }
     }
 
-    static String fileSize(long bytes) {
+    static String fileSize(long bytes, CrudTexts texts) {
         if (bytes < 1000) {
-            return bytes + (1 == bytes ? " byte" : " bytes");
+            return texts.get("crud.size.bytes", bytes);
         }
-        var units = new String[]{"kB", "MB", "GB", "TB"};
+        var units = new String[]{"crud.size.kB", "crud.size.MB", "crud.size.GB", "crud.size.TB"};
         double size = bytes;
         var unit = -1;
         do {
@@ -1614,7 +1619,13 @@ public class CrudEntity<T> {
             unit++;
         } while (Math.round(size) >= 1000 && unit < units.length - 1);
         // decided on the rounded value, so that 9960 bytes don't read 10.0 kB
-        return String.format(Locale.ROOT, size < 9.95 ? "%.1f %s" : "%.0f %s", size, units[unit]);
+        var number = java.text.NumberFormat.getNumberInstance(texts.localeOf(units[unit]));
+        number.setGroupingUsed(false);
+        number.setMinimumFractionDigits(size < 9.95 ? 1 : 0);
+        number.setMaximumFractionDigits(size < 9.95 ? 1 : 0);
+        // rounded as written in decimals, so that 1450 bytes read 1.5 kB
+        var digits = size < 9.95 ? 1 : 0;
+        return texts.get(units[unit], number.format(java.math.BigDecimal.valueOf(size).setScale(digits, java.math.RoundingMode.HALF_UP)));
     }
 
     // a property with a file constraint that a form enters through a file

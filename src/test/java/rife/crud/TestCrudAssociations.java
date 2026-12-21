@@ -136,7 +136,7 @@ public class TestCrudAssociations {
             .method(RequestMethod.POST)
             .parameter("email", "ada@example.com")
             .parameter("friend", "999")).getText();
-        assertTrue(refused.contains("There's no Friend with that number."), refused);
+        assertTrue(refused.contains("There's no Friend with that value."), refused);
     }
 
     @Test
@@ -155,6 +155,9 @@ public class TestCrudAssociations {
         // the collection of the emails is the same list, which isn't repeated
         assertTrue(edit.contains("<section class=\"crud-related\"><h2>CrudEmails with this Friend</h2><ul><li><a class=\"crud-reference\" href=\"http://localhost/admin/crudEmail/edit/" + adaMail_ + "\">ada@example.com</a></li></ul></section>"), edit);
         assertEquals(1, edit.split("crud-related\"").length - 1, edit);
+
+        var lowered = conversation(both().texts("rife.crud.texts.Lowered")).doRequest("/admin/crudFriend/edit/" + ada_).getText();
+        assertTrue(lowered.contains("<h2>crudemails of this friend</h2>"), lowered);
     }
 
     @Test

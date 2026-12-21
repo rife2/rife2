@@ -92,7 +92,7 @@ public class CrudPerform<T> extends CrudElement<T> {
                     if (!isTransactionConflict(e)) {
                         throw e;
                     }
-                    warn(c, named(c, instance) + " was changed at the same time and the '" + action_.getLabel() + "' action wasn't performed, try again.");
+                    warn(c, text(c, "crud.action.conflict", action_.getLabel(), named(c, instance)));
                     redirectToBrowse(c);
                     return;
                 }
@@ -136,7 +136,7 @@ public class CrudPerform<T> extends CrudElement<T> {
                         return;
                     }
                     case CONFLICT -> {
-                        warn(c, named(c, instance) + " was changed at the same time and the '" + action_.getLabel() + "' action wasn't performed, try again.");
+                        warn(c, text(c, "crud.action.conflict", action_.getLabel(), named(c, instance)));
                         redirectToBrowse(c);
                         return;
                     }
@@ -159,17 +159,16 @@ public class CrudPerform<T> extends CrudElement<T> {
         }
 
         var t = page(c);
-        t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
         t.setValueEncoded("crud:actionLabel", action_.getLabel());
         String title = null;
         if (action_.getTitle() != null) {
             title = action_.getTitle().title(c, instance);
         }
         if (null == title || title.isBlank()) {
-            title = action_.getLabel() + ": " + named(c, instance);
+            title = text(c, "crud.action.title", action_.getLabel(), named(c, instance));
         }
         t.setValueEncoded(FORM_TITLE_VALUE, title);
-        pageTitle(t, title);
+        pageTitle(c, t, title);
         var state = browseState(c);
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.actions.get(action_.getName())).pathInfo(String.valueOf(id)).params(state));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
@@ -181,7 +180,7 @@ public class CrudPerform<T> extends CrudElement<T> {
     }
 
     private void notApplicable(Context c, T instance) {
-        warn(c, "The '" + action_.getLabel() + "' action doesn't apply to " + named(c, instance) + ".");
+        warn(c, text(c, "crud.action.notApplicable", action_.getLabel(), named(c, instance)));
         redirectToBrowse(c);
     }
 

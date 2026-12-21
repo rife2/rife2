@@ -54,7 +54,6 @@ public abstract class CrudElement<T> implements Element {
     // the values of the page that every operation fills in, which are the
     // only ones that more than one of them has to agree about
     static final String CONTENT_VALUE = "crud:content";
-    static final String ENTITY_LABEL_VALUE = "crud:entityLabel";
     static final String FORM_TITLE_VALUE = "crud:formTitle";
     static final String FORM_URL_VALUE = "crud:formUrl";
     static final String CANCEL_URL_VALUE = "crud:cancelUrl";
@@ -109,10 +108,15 @@ public abstract class CrudElement<T> implements Element {
     private void forbidden(Context c) {
         c.setStatus(403);
         var t = page(c);
-        pageTitle(t, "Not allowed");
-        t.setValueEncoded("crud:entityLabelPlural", entity_.getLabelPlural());
+        pageTitle(c, t, text(c, "crud.forbidden.title"));
+        t.setValueEncoded("crud:forbiddenText", entitiesText(c, "crud.forbidden.text"));
         t.setBlock(CONTENT_VALUE, "crud:forbidden");
         c.print(t);
+    }
+
+    // a text of the administration in the language of the request
+    String text(Context c, String key, Object... values) {
+        return admin_.textsFor(c).get(key, values);
     }
 
     /**
@@ -124,9 +128,9 @@ public abstract class CrudElement<T> implements Element {
      * @since 1.11.0
      */
     protected Template page(Context c) {
-        var t = c.template("crud.page");
-        t.setValueEncoded("crud:title", admin_.title());
-        t.setValueEncoded("crud:pageTitle", admin_.title());
+        var t = admin_.textsFor(c).apply(c.template("crud.page"));
+        t.setValueEncoded("crud:title", admin_.title(c));
+        t.setValueEncoded("crud:pageTitle", admin_.title(c));
 
         if (admin_.environment() != null) {
             t.setValueEncoded("crud:environmentName", admin_.environment());
@@ -163,7 +167,7 @@ public abstract class CrudElement<T> implements Element {
                 c.urlFor(admin_.pageRoute(page.name())).toString(), page.name().equals(currentPageName())));
         }
 
-        var menu = new StringBuilder(menuItem(t, "Overview", dashboard_url, "dashboard".equals(pageKind())));
+        var menu = new StringBuilder(menuItem(t, text(c, "crud.overview"), dashboard_url, "dashboard".equals(pageKind())));
         var groups = admin_.menuGroups();
         var grouped = new HashSet<String>();
         groups.values().forEach(grouped::addAll);
@@ -232,15 +236,29 @@ public abstract class CrudElement<T> implements Element {
     }
 
     /**
-     * Names the page in the title of the browser, before the title of the
-     * administration.
+     * Names the page in the title of the browser, together with the title of
+     * the administration, the way the {@code crud.pageTitle} text puts them.
      *
+     * @param c       the context of the current request
      * @param t       the page template
      * @param heading what the page shows
      * @since 1.11.0
      */
-    protected void pageTitle(Template t, String heading) {
-        t.setValueEncoded("crud:pageTitle", heading + " \u00b7 " + admin_.title());
+    protected void pageTitle(Context c, Template t, String heading) {
+        if (!t.hasValueId("crud:title") || !t.isValueSet("crud:title")) {
+            t.setValueEncoded("crud:pageTitle", heading);
+            return;
+        }
+        // the title of the administration is already encoded in the page
+        var marker = "\u0000";
+        var text = text(c, "crud.pageTitle", heading, marker);
+        var at = text.indexOf(marker);
+        var encoder = t.getEncoder();
+        if (at < 0) {
+            t.setValue("crud:pageTitle", encoder.encode(text));
+        } else {
+            t.setValue("crud:pageTitle", encoder.encode(text.substring(0, at)) + t.getValue("crud:title") + encoder.encode(text.substring(at + marker.length())));
+        }
     }
 
     /**
@@ -300,7 +318,7 @@ public abstract class CrudElement<T> implements Element {
         if (entity_.isFile(property)) {
             return shownFile(c, t, instance, property, entity_.rawValue(instance, property) != null, null);
         }
-        var value = entity_.formattedValue(instance, property);
+        var value = entity_.formattedValue(instance, property, admin_.textsFor(c));
         var picked = entity_.isPicking(property) ? pickedInstances(c, instance, property) : null;
         var more = 0;
         if (picked != null && picked.size() > RELATED_SHOWN) {
@@ -308,7 +326,7 @@ public abstract class CrudElement<T> implements Element {
             picked = picked.subList(0, RELATED_SHOWN);
         }
         var referenced = null == picked ? referencedInstance(c, instance, property) : null;
-        var displayed = picked != null ? namesOf(picked) + andMore(more) : null == referenced ? entity_.displayedValue(instance, property) : referenced.name();
+        var displayed = picked != null ? andMore(c, namesOf(c, picked), more) : null == referenced ? entity_.displayedValue(instance, property, admin_.textsFor(c)) : referenced.name();
         var renderer = entity_.getOptions().column(property);
         var cell = renderer == null ? null : renderer.render(c, instance, displayed);
         if (null == cell) {
@@ -316,7 +334,7 @@ public abstract class CrudElement<T> implements Element {
                 var markup = new StringBuilder();
                 for (var item : picked) {
                     if (!markup.isEmpty()) {
-                        markup.append(", ");
+                        markup.append(t.getEncoder().encode(text(c, "crud.list.separator")));
                     }
                     t.setValueEncoded("crud:shownText", item.name());
                     if (item.editUrl() != null) {
@@ -326,11 +344,7 @@ public abstract class CrudElement<T> implements Element {
                         markup.append(t.getBlock("crud:shown:text"));
                     }
                 }
-                if (more > 0) {
-                    t.setValueEncoded("crud:shownText", andMore(more));
-                    markup.append(t.getBlock("crud:shown:text"));
-                }
-                return new Shown(markup.toString(), displayed);
+                return new Shown(andMore(c, markup.toString(), more, t.getEncoder()), displayed);
             }
             t.setValueEncoded("crud:shownText", displayed);
             if (referenced != null && referenced.editUrl() != null) {
@@ -385,11 +399,10 @@ public abstract class CrudElement<T> implements Element {
         }
         t.setValueEncoded("crud:downloadUrl", c.urlFor(admin_.routes(entity_).download).pathInfo(property + "/" + entity_.identifierValue(instance)));
         var label = entity_.getPropertyLabel(property);
-        if (rowName != null) {
-            label += " of " + rowName;
-        }
-        t.setValueEncoded("crud:shownText", label);
-        return new Shown(t.getBlock("crud:shown:file"), "Download");
+        t.setValueEncoded("crud:shownText", null == rowName ?
+            text(c, "crud.file.downloadLabel", label) :
+            text(c, "crud.file.downloadRowLabel", label, rowName));
+        return new Shown(t.getBlock("crud:shown:file"), text(c, "crud.file.download"));
     }
 
     // the text that a value shows, without its markup, or null when a
@@ -398,8 +411,8 @@ public abstract class CrudElement<T> implements Element {
         return shownText(c, entity_, instance, property);
     }
 
-    static <R> String shownText(Context c, CrudEntity<R> entity, R instance, String property) {
-        var displayed = entity.displayedValue(instance, property);
+    <R> String shownText(Context c, CrudEntity<R> entity, R instance, String property) {
+        var displayed = entity.displayedValue(instance, property, admin_.textsFor(c));
         var renderer = entity.getOptions().column(property);
         var cell = renderer == null ? null : renderer.render(c, instance, displayed);
         if (null == cell) {
@@ -423,7 +436,7 @@ public abstract class CrudElement<T> implements Element {
         return namingProperty(c, entity_, instance);
     }
 
-    static <R> String namingProperty(Context c, CrudEntity<R> entity, R instance) {
+    <R> String namingProperty(Context c, CrudEntity<R> entity, R instance) {
         for (var property : entity.getListedProperties()) {
             if ("text".equals(entity.valueKind(property))) {
                 var text = shownText(c, entity, instance, property);
@@ -439,7 +452,9 @@ public abstract class CrudElement<T> implements Element {
     // the row that it was about isn't in front of the reader anymore
     String named(Context c, T instance) {
         var name = nameOf(c, instance);
-        return entity_.getLabel() + (null == name ? " " + entity_.identifierValue(instance) : " \"" + name + "\"");
+        return null == name ?
+            identified(c, entity_, String.valueOf(entity_.identifierValue(instance))) :
+            text(c, "crud.named", entity_.getLabel(), name, lowered(c, "crud.named", entity_.getLabel()));
     }
 
     // the entity that a property of this one refers to, see CrudAdmin
@@ -510,15 +525,11 @@ public abstract class CrudElement<T> implements Element {
             }
         }
         if (names.isEmpty()) {
-            return named(c, instance) + " can't be deleted, since it's linked to " + locked.size() +
-                   (1 == locked.size() ? " instance" : " instances") + " you can't change.";
+            return text(c, "crud.delete.lockedCount", named(c, instance), locked.size());
         }
-        var linked = String.join(", ", names.subList(0, Math.min(names.size(), RELATED_SHOWN)));
+        var linked = String.join(text(c, "crud.list.separator"), names.subList(0, Math.min(names.size(), RELATED_SHOWN)));
         var more = locked.size() - Math.min(names.size(), RELATED_SHOWN);
-        if (more > 0) {
-            linked += " and " + more + " more";
-        }
-        return named(c, instance) + " can't be deleted, since it's linked to " + linked + ", which you can't change.";
+        return text(c, "crud.delete.locked", named(c, instance), andMore(c, linked, more));
     }
 
     boolean hasLockedLinks(Context c, T instance) {
@@ -575,7 +586,7 @@ public abstract class CrudElement<T> implements Element {
         if (null == name) {
             return false;
         }
-        names.put(key, name.isEmpty() ? name : "\"" + name + "\"");
+        names.put(key, name.isEmpty() ? name : text(c, "crud.quoted", name));
         return true;
     }
 
@@ -634,7 +645,7 @@ public abstract class CrudElement<T> implements Element {
 
     // the pages and links of an instance, as buttons in crud:rowActions,
     // returning how many there are
-    int appendRowPages(Context c, rife.template.Template t, T instance, int id, java.util.Map<String, String[]> state) {
+    int appendRowPages(Context c, rife.template.Template t, T instance, int id, java.util.Map<String, String[]> state, String rowName) {
         var routes = admin_.routes(entity_);
         var count = 0;
         for (var page : entity_.getOptions().pages()) {
@@ -643,6 +654,7 @@ public abstract class CrudElement<T> implements Element {
             }
             t.setValueEncoded("crud:rowPageUrl", c.urlFor(routes.pages.get(page.name())).pathInfo(String.valueOf(id)).params(state));
             t.setValueEncoded("crud:rowPageLabel", page.label());
+            t.setValueEncoded("crud:rowActionLabel", text(c, "crud.browse.rowActionLabel", page.label(), rowName));
             t.appendBlock("crud:rowActions", "crud:rowPage");
             count++;
         }
@@ -653,6 +665,7 @@ public abstract class CrudElement<T> implements Element {
             }
             t.setValueEncoded("crud:rowPageUrl", url);
             t.setValueEncoded("crud:rowPageLabel", link.label());
+            t.setValueEncoded("crud:rowActionLabel", text(c, link.newTab() ? "crud.browse.newTabLabel" : "crud.browse.rowActionLabel", link.label(), rowName));
             t.appendBlock("crud:rowActions", link.newTab() ? "crud:rowLink:newTab" : "crud:rowPage");
             count++;
         }
@@ -759,26 +772,42 @@ public abstract class CrudElement<T> implements Element {
     }
 
     // the names of the first of them, then how many more there are
-    static String cappedNamesOf(List<Referenced> picked) {
+    String cappedNamesOf(Context c, List<Referenced> picked) {
         if (picked.size() <= RELATED_SHOWN) {
-            return namesOf(picked);
+            return namesOf(c, picked);
         }
-        return namesOf(picked.subList(0, RELATED_SHOWN)) + andMore(picked.size() - RELATED_SHOWN);
+        return andMore(c, namesOf(c, picked.subList(0, RELATED_SHOWN)), picked.size() - RELATED_SHOWN);
     }
 
-    private static String andMore(int more) {
-        return more > 0 ? " and " + more + " more" : "";
+    private String andMore(Context c, String names, int more) {
+        return andMore(c, names, more, text -> text);
     }
 
-    private static String namesOf(List<Referenced> picked) {
-        var result = new StringBuilder();
+    // the names are markup already, so only the text around them is encoded
+    private String andMore(Context c, String markup, int more, rife.template.TemplateEncoder encoder) {
+        return andMore(c, markup, more, encoder::encode);
+    }
+
+    private String andMore(Context c, String names, int more, java.util.function.UnaryOperator<String> encode) {
+        if (more <= 0) {
+            return names;
+        }
+        var marker = "\u0000";
+        var text = text(c, "crud.list.andMore", marker, more);
+        var at = text.indexOf(marker);
+        // a text that leaves the names out is shown after them
+        if (at < 0) {
+            return names + encode.apply(text(c, "crud.list.separator") + text);
+        }
+        return encode.apply(text.substring(0, at)) + names + encode.apply(text.substring(at + marker.length()));
+    }
+
+    private String namesOf(Context c, List<Referenced> picked) {
+        var names = new ArrayList<String>();
         for (var item : picked) {
-            if (!result.isEmpty()) {
-                result.append(", ");
-            }
-            result.append(item.name());
+            names.add(item.name());
         }
-        return result.toString();
+        return String.join(text(c, "crud.list.separator"), names);
     }
 
     private <R> Referenced describe(Context c, CrudEntity<R> related, long identifier) {
@@ -830,9 +859,9 @@ public abstract class CrudElement<T> implements Element {
 
     // names an instance of any entity of this administration the way its
     // own pages name it, or by its label and identifier when nothing names it
-    static <R> String nameOf(Context c, CrudEntity<R> entity, R instance) {
+    <R> String nameOf(Context c, CrudEntity<R> entity, R instance) {
         var property = namingProperty(c, entity, instance);
-        return null == property ? entity.getLabel() + " " + entity.identifierValue(instance) : shownText(c, entity, instance, property);
+        return null == property ? identified(c, entity, String.valueOf(entity.identifierValue(instance))) : shownText(c, entity, instance, property);
     }
 
     // how many of the instances that point back are named on a page
@@ -923,7 +952,8 @@ public abstract class CrudElement<T> implements Element {
             }
             items.add(new Referenced(nameOf(c, other, found), url));
         }
-        return new Related(other.getLabelPlural() + " with this " + other.getPropertyLabel(property), items, count - items.size());
+        return new Related(text(c, "crud.related.title", other.getLabelPlural(), other.getPropertyLabel(property),
+            lowered(c, "crud.related.title", other.getLabelPlural()), lowered(c, "crud.related.title", other.getPropertyLabel(property))), items, count - items.size());
     }
 
     // lists them below what a page shows of an instance
@@ -943,7 +973,7 @@ public abstract class CrudElement<T> implements Element {
             t.setValueEncoded("crud:relatedTitle", related.title());
             t.setValue("crud:relatedItems", items.toString());
             if (related.rest() > 0) {
-                t.setValue("crud:relatedRest", related.rest());
+                t.setValueEncoded("crud:relatedMoreText", text(c, "crud.related.more", related.rest()));
                 t.setBlock("crud:relatedMore", "crud:relatedMore:present");
             } else {
                 t.blankValue("crud:relatedMore");
@@ -1158,8 +1188,28 @@ public abstract class CrudElement<T> implements Element {
         }
     }
 
-    String fileNotStoredMessage(FileNotStoredException e, String outcome) {
-        return entity_.getPropertyLabel(e.property()) + " couldn't be stored, so this " + entity_.getLabel().toLowerCase(java.util.Locale.ROOT) + " " + outcome + ".";
+    String fileNotStoredMessage(Context c, FileNotStoredException e, String key) {
+        return text(c, key, entity_.getPropertyLabel(e.property()), entity_.getLabel(), lowered(c, key, entity_.getLabel()));
+    }
+
+    // a text about the entity, with its label and the label in lowercase
+    // for inside a sentence, in the language of the text
+    String entityText(Context c, String key) {
+        return text(c, key, entity_.getLabel(), lowered(c, key, entity_.getLabel()));
+    }
+
+    // a text about all of them, with the plural label and the same in lowercase
+    String entitiesText(Context c, String key) {
+        return text(c, key, entity_.getLabelPlural(), lowered(c, key, entity_.getLabelPlural()));
+    }
+
+    // an instance named by its identifier
+    String identified(Context c, CrudEntity<?> entity, String identifier) {
+        return text(c, "crud.named.identifier", entity.getLabel(), identifier, lowered(c, "crud.named.identifier", entity.getLabel()));
+    }
+
+    private String lowered(Context c, String key, String label) {
+        return label.toLowerCase(admin_.textsFor(c).localeOf(key));
     }
 
     // the row as the transaction that stored the files left it
@@ -1287,8 +1337,8 @@ public abstract class CrudElement<T> implements Element {
             return new CrudFormBuilder.StoredFile(shownCell(c, t, cell).markup(), true, download, removable);
         }
         var text = entity_.isStoredFile(property) ?
-            "A file of " + entity_.formattedValue(instance, property) + " is stored." :
-            "Stored: " + entity_.formattedValue(instance, property);
+            text(c, "crud.file.storedSize", entity_.formattedValue(instance, property, admin_.textsFor(c))) :
+            text(c, "crud.file.stored", entity_.formattedValue(instance, property, admin_.textsFor(c)));
         return new CrudFormBuilder.StoredFile(text, false, download, removable);
     }
 
@@ -1441,6 +1491,7 @@ public abstract class CrudElement<T> implements Element {
             t.setValueEncoded("crud:columnClass", columnClass(property));
             if (isLong(shown.text())) {
                 t.setValueEncoded("crud:detailId", "crud-detail-" + property);
+                t.setValueEncoded("crud:showAllLabel", text(c, "crud.details.showAllLabel", entity_.getPropertyLabel(property)));
                 t.appendBlock("crud:details", "crud:detail:long");
             } else {
                 t.appendBlock("crud:details", "crud:detail");
@@ -1616,7 +1667,7 @@ public abstract class CrudElement<T> implements Element {
      * @since 1.11.0
      */
     protected void missingInstance(Context c) {
-        warn(c, entity_.getLabel() + " " + c.parameter("crudId") + " no longer exists.");
+        warn(c, text(c, "crud.gone", entity_.getLabel(), c.parameter("crudId")));
         redirectToBrowseWithoutRow(c);
     }
 
@@ -1729,13 +1780,13 @@ public abstract class CrudElement<T> implements Element {
 
     // the operation can't be taken back anymore, so a hook that fails is
     // logged, the hooks after it still do their own work, and the operation
-    // still reports its own outcome, with the failure appended
-    void committed(Context c, String name, List<CrudCommitHook<T>> hooks, T instance, String message) {
-        committed(c, name, hooks, instance, message, false);
+    // still reports its own outcome, in a text that says the work after it failed
+    void committed(Context c, String name, List<CrudCommitHook<T>> hooks, T instance, String key) {
+        committed(c, name, hooks, instance, key, false);
     }
 
     // a removal of a file that already failed is reported the same way
-    void committed(Context c, String name, List<CrudCommitHook<T>> hooks, T instance, String message, boolean failedBefore) {
+    void committed(Context c, String name, List<CrudCommitHook<T>> hooks, T instance, String key, boolean failedBefore) {
         var failed = failedBefore;
         for (var hook : hooks) {
             try {
@@ -1749,9 +1800,9 @@ public abstract class CrudElement<T> implements Element {
             }
         }
         if (failed) {
-            warn(c, message + ", but the work that follows it failed.");
+            warn(c, text(c, key + "FailedAfter", named(c, instance)));
         } else {
-            flash(c, message + ".");
+            flash(c, text(c, key, named(c, instance)));
         }
     }
 

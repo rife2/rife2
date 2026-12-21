@@ -131,7 +131,7 @@ public class TestCrudReferences {
         builder.choices(property -> java.util.List.of(new CrudElement.Choice("7", "Ada", false)));
         var fields = builder.generateFields(instance);
         // a number that can't be null always refers to something, and isn't chosen for you
-        assertTrue(fields.contains("name=\"categoryId\"><option value=\"\" selected>Choose…</option><option value=\"7\">Ada</option>"), fields);
+        assertTrue(fields.contains("name=\"categoryId\"><option value=\"\" selected>Choose&hellip;</option><option value=\"7\">Ada</option>"), fields);
         assertTrue(fields.contains("name=\"parentId\"><option value=\"\">None</option><option value=\"7\">Ada</option>"), fields);
         assertTrue(fields.contains("name=\"ownerId\"><option value=\"7\" selected>Ada</option></select>"), fields);
 
@@ -234,7 +234,7 @@ public class TestCrudReferences {
             .entity(CrudBook.class)
             .entity(CrudAuthor.class));
         var add = conversation.doRequest("/admin/crudBook/add").getText();
-        assertTrue(add.contains("name=\"authorId\"><option value=\"\" selected>Choose…</option><option value=\"" + ada_ + "\">Ada</option><option value=\"" + grace_ + "\">Grace</option></select>"), add);
+        assertTrue(add.contains("name=\"authorId\"><option value=\"\" selected>Choose&hellip;</option><option value=\"" + ada_ + "\">Ada</option><option value=\"" + grace_ + "\">Grace</option></select>"), add);
 
         // submitting without a choice asks for one
         var refused = conversation.doRequest("/admin/crudBook/add", new MockRequest()

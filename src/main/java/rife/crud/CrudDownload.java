@@ -43,7 +43,7 @@ public class CrudDownload<T> extends CrudElement<T> {
         // a file that the list doesn't show is only downloaded from the
         // edit page
         if (!listed && !entity_.getOptions().isEditable(c, instance)) {
-            warn(c, named(c, instance) + " can't be edited.");
+            warn(c, text(c, "crud.edit.notAllowed", named(c, instance)));
             redirectToBrowse(c);
             return;
         }
@@ -52,7 +52,7 @@ public class CrudDownload<T> extends CrudElement<T> {
         // a slow download doesn't keep a connection of the pool to itself
         var stored = entity_.rawValue(instance, property);
         if (null == stored) {
-            warn(c, named(c, instance) + " has no file stored in " + entity_.getPropertyLabel(property) + ".");
+            warn(c, text(c, "crud.file.none", named(c, instance), entity_.getPropertyLabel(property)));
             redirectToBrowse(c);
             return;
         }

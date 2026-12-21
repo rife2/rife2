@@ -225,10 +225,10 @@ public class TestCrudInterface {
         var first = addArticle("First", "draft", false, 0);
         addArticle("Second", "draft", false, 1);
         var browse = get("/admin/crudArticle");
-        assertTrue(browse.contains(">Edit<span class=\"crud-hidden\"> First</span></a>"), browse);
-        assertTrue(browse.contains(">Delete<span class=\"crud-hidden\"> First</span></a>"), browse);
-        assertTrue(browse.contains(">Publish<span class=\"crud-hidden\"> First</span></button>"), browse);
-        assertTrue(browse.contains(">Archive<span class=\"crud-hidden\"> First</span></button>"), browse);
+        assertTrue(browse.contains(" aria-label=\"Edit First\">Edit</a>"), browse);
+        assertTrue(browse.contains(" aria-label=\"Delete First\">Delete</a>"), browse);
+        assertTrue(browse.contains(" aria-label=\"Publish First\">Publish</button>"), browse);
+        assertTrue(browse.contains(" aria-label=\"Archive First\">Archive</button>"), browse);
         assertTrue(browse.contains("aria-label=\"Move First down\""), browse);
         assertTrue(browse.contains("aria-label=\"Move Second up\""), browse);
 
@@ -236,7 +236,7 @@ public class TestCrudInterface {
         var unnamed = articles_.restore(first);
         unnamed.setTitle(" ");
         articles_.save(unnamed);
-        assertTrue(get("/admin/crudArticle").contains(">Edit<span class=\"crud-hidden\"> Geert</span></a>"));
+        assertTrue(get("/admin/crudArticle").contains(" aria-label=\"Edit Geert\">Edit</a>"));
     }
 
     @Test
@@ -265,11 +265,18 @@ public class TestCrudInterface {
                 }
             });
             var browse = conversation.doRequest("/admin/crudNumbered").getText();
-            assertTrue(browse.contains(">Edit<span class=\"crud-hidden\"> Widget</span></a>"), browse);
+            assertTrue(browse.contains(" aria-label=\"Edit Widget\">Edit</a>"), browse);
             // without any text it's named by what it is
-            assertTrue(browse.contains(">Edit<span class=\"crud-hidden\"> Part " + nameless_id + "</span></a>"), browse);
+            assertTrue(browse.contains(" aria-label=\"Edit Part " + nameless_id + "\">Edit</a>"), browse);
             var edit = conversation.doRequest("/admin/crudNumbered/edit/" + nameless_id).getText();
-            assertTrue(edit.contains(">Open<span class=\"crud-hidden\"> Part " + nameless_id + "</span></a>"), edit);
+            assertTrue(edit.contains(" aria-label=\"Open Part " + nameless_id + "\">Open</a>"), edit);
+
+            var lowered = new MockConversation(new Site() {
+                public void setup() {
+                    group("/admin", new CrudAdmin(datasource_).texts("rife.crud.texts.Lowered").entity(CrudNumbered.class, e -> e.label("Part")));
+                }
+            });
+            assertTrue(lowered.doRequest("/admin/crudNumbered").getText().contains(" aria-label=\"Edit part #" + nameless_id + "\">Edit</a>"));
         } finally {
             manager.remove();
         }
@@ -289,10 +296,10 @@ public class TestCrudInterface {
         });
         var browse = conversation.doRequest("/admin/crudArticle").getText();
         // what a renderer hides from the page stays out of the name too
-        assertTrue(browse.contains(">Edit<span class=\"crud-hidden\"> ****2345</span></a>"), browse);
+        assertTrue(browse.contains(" aria-label=\"Edit ****2345\">Edit</a>"), browse);
         assertFalse(browse.contains("secret-token"), browse);
         // and the name is written as text, in the span and in the attribute
-        assertTrue(browse.contains(">Edit<span class=\"crud-hidden\"> A &quot;q&quot; &lt;b&gt;&amp;</span></a>"), browse);
+        assertTrue(browse.contains(" aria-label=\"Edit A &quot;q&quot; &lt;b&gt;&amp;\">Edit</a>"), browse);
         assertTrue(browse.contains("aria-label=\"Move A &quot;q&quot; &lt;b&gt;&amp; up\""), browse);
 
         // markup isn't a name, so the next text names the row
@@ -300,7 +307,7 @@ public class TestCrudInterface {
         titled.setTitle(" ");
         articles_.save(titled);
         var marked = conversation.doRequest("/admin/crudArticle").getText();
-        assertTrue(marked.contains(">Edit<span class=\"crud-hidden\"> draft</span></a>"), marked);
+        assertTrue(marked.contains(" aria-label=\"Edit draft\">Edit</a>"), marked);
     }
 
     @Test
@@ -330,13 +337,13 @@ public class TestCrudInterface {
             }
         });
         var browse = conversation.doRequest("/admin/crudArticle").getText();
-        assertTrue(browse.contains("<a class=\"crud-button\" href=\"/articles?t=Public&amp;x=1\">View<span class=\"crud-hidden\"> Public</span></a>"), browse);
+        assertTrue(browse.contains("<a class=\"crud-button\" href=\"/articles?t=Public&amp;x=1\" aria-label=\"View Public\">View</a>"), browse);
         assertEquals(1, browse.split(">View<", -1).length - 1, browse);
 
         // the edit page leads there too, next to its title
         var ids = articles_.restore(articles_.getRestoreQuery().orderBy("ordinal")).stream().map(CrudArticle::getId).toList();
         var edit = conversation.doRequest("/admin/crudArticle/edit/" + ids.get(0)).getText();
-        assertTrue(edit.contains("</h1>\n<div class=\"crud-formpages\"><a class=\"crud-button\" href=\"/articles?t=Public&amp;x=1\">View<span class=\"crud-hidden\"> Public</span></a></div>"), edit);
+        assertTrue(edit.contains("</h1>\n<div class=\"crud-formpages\"><a class=\"crud-button\" href=\"/articles?t=Public&amp;x=1\" aria-label=\"View Public\">View</a></div>"), edit);
         assertFalse(conversation.doRequest("/admin/crudArticle/edit/" + ids.get(1)).getText().contains("crud-formpages"));
     }
 
@@ -689,7 +696,7 @@ public class TestCrudInterface {
 
         var delete = conversation.doRequest("/admin/crudArticle/delete/" + id).getText();
         assertTrue(delete.contains("<dd class=\"crud-col-body crud-type-text crud-long\"><div class=\"crud-long-start\">Licence &lt;b&gt;. x"), delete);
-        assertTrue(delete.contains("<button class=\"crud-button\" type=\"button\" popovertarget=\"crud-detail-body\">Show all<span class=\"crud-hidden\"> of Body</span></button>"), delete);
+        assertTrue(delete.contains("<button class=\"crud-button\" type=\"button\" popovertarget=\"crud-detail-body\" aria-label=\"Show all of Body\">Show all</button>"), delete);
         assertTrue(delete.contains("<div class=\"crud-long-full\" id=\"crud-detail-body\" popover role=\"dialog\" aria-labelledby=\"crud-detail-body-label\"><h2 id=\"crud-detail-body-label\">Body</h2><div class=\"crud-long-text\" role=\"group\" aria-labelledby=\"crud-detail-body-label\" tabindex=\"0\" autofocus>Licence &lt;b&gt;. x"), delete);
         assertTrue(delete.contains("popovertarget=\"crud-detail-body\" popovertargetaction=\"hide\">Close</button>"), delete);
 
@@ -740,7 +747,7 @@ public class TestCrudInterface {
         addArticle("Breath", "draft", false, 0);
         var conversation = admin(e -> e.rowLinkInNewTab("View", (c, article) -> "/articles/1"));
         var browse = conversation.doRequest("/admin/crudArticle").getText();
-        assertTrue(browse.contains("<a class=\"crud-button\" href=\"/articles/1\" target=\"_blank\" rel=\"noopener\">View<span class=\"crud-hidden\"> Breath, opens in a new tab</span></a>"), browse);
+        assertTrue(browse.contains("<a class=\"crud-button\" href=\"/articles/1\" target=\"_blank\" rel=\"noopener\" aria-label=\"View Breath, opens in a new tab\">View</a>"), browse);
     }
 
     @Test
@@ -857,7 +864,7 @@ public class TestCrudInterface {
         assertEquals(200, refused.getStatus());
         var page = refused.getText();
         assertTrue(page.contains("<form class=\"crud-form\""), page);
-        assertTrue(page.contains("<div class=\"crud-formpages\"><a class=\"crud-button\" href=\"/articles/public\">View<span class=\"crud-hidden\"> Public</span></a></div>"), page);
+        assertTrue(page.contains("<div class=\"crud-formpages\"><a class=\"crud-button\" href=\"/articles/public\" aria-label=\"View Public\">View</a></div>"), page);
         assertFalse(page.contains("Review<span"), page);
     }
 
@@ -916,7 +923,7 @@ public class TestCrudInterface {
         });
         var browse = conversation.doRequest("/admin/crudArticle").getText();
         assertTrue(browse.contains("<a href=\"/articles/1\">Breath</a>"), browse);
-        assertTrue(browse.contains(">Edit<span class=\"crud-hidden\"> Breath</span></a>"), browse);
+        assertTrue(browse.contains(" aria-label=\"Edit Breath\">Edit</a>"), browse);
     }
 
     @Test
@@ -940,8 +947,8 @@ public class TestCrudInterface {
             // the identifier is the first column of a bean without
             // constraints, and alone it doesn't say what the row is
             var browse = conversation.doRequest("/admin/crudUnlisted").getText();
-            assertTrue(browse.contains(">Edit<span class=\"crud-hidden\"> Named</span></a>"), browse);
-            assertFalse(browse.contains("crud-hidden\"> " + id + "<"), browse);
+            assertTrue(browse.contains(" aria-label=\"Edit Named\">Edit</a>"), browse);
+            assertFalse(browse.contains("aria-label=\"Edit " + id + "\""), browse);
         } finally {
             manager.remove();
         }

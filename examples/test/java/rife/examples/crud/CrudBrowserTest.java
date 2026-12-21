@@ -265,13 +265,13 @@ class CrudBrowserTest {
             HtmlPage page = client.getPage(ROOT + "/meetups/talks");
             assertEquals(List.of("Hypermedia in 2027", "Lightning talks", "Continuations, slowly"), column(page, "title").subList(0, 3));
 
-            page = press(row(page, "Winter Meetup"), "Move down");
+            page = press(row(page, "Winter Meetup"), "Move Hypermedia in 2027 down");
             assertEquals(List.of("Lightning talks", "Hypermedia in 2027", "Continuations, slowly"), column(page, "title").subList(0, 3));
             assertEquals("crud-row-1", page.getUrl().getRef());
-            page = press((HtmlElement) page.getElementById("crud-row-1"), "Move down");
+            page = press((HtmlElement) page.getElementById("crud-row-1"), "Move Hypermedia in 2027 down");
             assertEquals(List.of("Lightning talks", "Continuations, slowly", "Hypermedia in 2027", "Templates without logic", "Migrations that survive"), column(page, "title"));
             // it's the last of its meetup now, with nowhere further down to go
-            assertNull(page.getElementById("crud-row-1").getFirstByXPath(".//button[@title='Move down']"));
+            assertNull(page.getElementById("crud-row-1").getFirstByXPath(".//button[@title='Move Hypermedia in 2027 down']"));
 
             // a meetup that people registered for stays
             page = client.getPage(ROOT + "/meetups/meetups");

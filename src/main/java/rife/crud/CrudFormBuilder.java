@@ -47,6 +47,7 @@ class CrudFormBuilder {
     private final Template fields_;
     private final boolean adding_;
     private final Context submitted_;
+    private final CrudTexts texts_;
     private Map<String, String> conflicts_ = Map.of();
     private java.util.function.Function<String, List<CrudElement.Choice>> choices_ = property -> null;
     private java.util.function.Function<String, StoredFile> files_ = property -> null;
@@ -56,14 +57,19 @@ class CrudFormBuilder {
     }
 
     CrudFormBuilder(CrudEntity<?> entity, Template fields, boolean adding) {
-        this(entity, fields, adding, null);
+        this(entity, fields, adding, null, CrudTexts.english());
     }
 
-    CrudFormBuilder(CrudEntity<?> entity, Template fields, boolean adding, Context submitted) {
+    CrudFormBuilder(CrudEntity<?> entity, Template fields, boolean adding, Context submitted, CrudTexts texts) {
         entity_ = entity;
-        fields_ = fields;
+        fields_ = texts.apply(fields);
         adding_ = adding;
         submitted_ = submitted;
+        texts_ = texts;
+    }
+
+    private String text(String key, Object... values) {
+        return texts_.get(key, values);
     }
 
     // shows, underneath every field this names, what is stored right now,
@@ -230,20 +236,20 @@ class CrudFormBuilder {
             return refused.message();
         }
         return switch (error.getIdentifier()) {
-            case ValidationError.IDENTIFIER_MANDATORY -> subject + " is required.";
+            case ValidationError.IDENTIFIER_MANDATORY -> text("crud.error.required", subject);
             case ValidationError.IDENTIFIER_UNIQUENESS -> {
                 var group = uniqueGroup(instance, error);
                 if (null == group) {
-                    yield subject + " is already taken.";
+                    yield text("crud.error.taken", subject);
                 }
                 var labels = new ArrayList<String>();
                 for (var member : group) {
                     labels.add(label(member));
                 }
-                yield String.join(", ", labels.subList(0, labels.size() - 1)) + " and " + labels.get(labels.size() - 1) + " are already taken together.";
+                yield text("crud.error.takenTogether", String.join(text("crud.list.separator"), labels.subList(0, labels.size() - 1)), labels.get(labels.size() - 1));
             }
             case ValidationError.IDENTIFIER_WRONG_LENGTH -> {
-                var uploadable = subject + " is larger than the " + CrudEntity.fileSize(rife.config.RifeConfig.engine().getFileUploadSizeLimit()) + " that can be uploaded.";
+                var uploadable = text("crud.error.uploadTooLarge", subject, CrudEntity.fileSize(rife.config.RifeConfig.engine().getFileUploadSizeLimit(), texts_));
                 if (error instanceof CrudElement.FileTooLarge) {
                     yield uploadable;
                 }
@@ -259,23 +265,23 @@ class CrudFormBuilder {
                             stored = null;
                         }
                         if (constraint != null && constraint.getMinLength() > 0 && stored instanceof byte[] content && content.length < constraint.getMinLength()) {
-                            yield subject + " has to be at least " + CrudEntity.fileSize(constraint.getMinLength()) + ".";
+                            yield text("crud.error.fileTooSmall", subject, CrudEntity.fileSize(constraint.getMinLength(), texts_));
                         }
                         if (constraint != null && constraint.hasMaxLength()) {
-                            yield subject + " can be " + CrudEntity.fileSize(constraint.getMaxLength()) + " at most.";
+                            yield text("crud.error.fileTooLarge", subject, CrudEntity.fileSize(constraint.getMaxLength(), texts_));
                         }
                     }
                     yield uploadable;
                 }
                 yield lengthMessage(subject, constraint, type);
             }
-            case ValidationError.IDENTIFIER_WRONG_FORMAT -> subject + " has the wrong format.";
+            case ValidationError.IDENTIFIER_WRONG_FORMAT -> text("crud.error.format", subject);
             case ValidationError.IDENTIFIER_INVALID -> invalidMessage(instance, property, subject, constraint, type, error);
-            case ValidationError.IDENTIFIER_NOT_NUMERIC -> subject + " has to be " + kindOf(type, constraint) + ".";
+            case ValidationError.IDENTIFIER_NOT_NUMERIC -> text("crud.error." + kindOf(type, constraint), subject);
             case ValidationError.IDENTIFIER_DIFFERENT -> constraint != null && constraint.isSameAs() ?
-                subject + " has to be the same as " + label(constraint.getSameAs()) + "." :
-                subject + " isn't accepted.";
-            default -> subject + " isn't accepted.";
+                text("crud.error.sameAs", subject, label(constraint.getSameAs())) :
+                text("crud.error.notAccepted", subject);
+            default -> text("crud.error.notAccepted", subject);
         };
     }
 
@@ -323,15 +329,15 @@ class CrudFormBuilder {
         // holds both
         var kind = formatKind(constraint);
         if ((type != null && LocalDate.class == type) || "date".equals(kind)) {
-            return "a date";
+            return "date";
         }
         if ((type != null && LocalTime.class == type) || "time".equals(kind)) {
-            return "a time";
+            return "time";
         }
         if (isDateType(type)) {
-            return "a date and time";
+            return "dateTime";
         }
-        return "a number";
+        return "number";
     }
 
     private static String formatKind(ConstrainedProperty constraint) {
@@ -352,40 +358,32 @@ class CrudFormBuilder {
         return null;
     }
 
-    private static String characters(int count) {
-        return count + (count == 1 ? " character" : " characters");
-    }
-
-    private static String digits(int count) {
-        return count + (count == 1 ? " digit" : " digits");
-    }
-
-    private static String lengthMessage(String subject, ConstrainedProperty constraint, Class<?> type) {
+    private String lengthMessage(String subject, ConstrainedProperty constraint, Class<?> type) {
         if (null == constraint) {
-            return subject + " has the wrong length.";
+            return text("crud.error.length", subject);
         }
         var min = constraint.getMinLength();
         var max = constraint.getMaxLength();
         if (type != null && Number.class.isAssignableFrom(wrap(type))) {
             var scale = constraint.getScale();
             if (max >= 0 && scale > 0 && min <= 0) {
-                return subject + " can have at most " + digits(Math.max(0, max - scale)) + " before the decimal point and " + digits(scale) + " after it.";
+                return text("crud.error.digitsAroundPoint", subject, Math.max(0, max - scale), scale);
             }
             if (min > 0 && max >= 0) {
-                return subject + " has to have between " + min + " and " + digits(max) + ".";
+                return text("crud.error.digitsBetween", subject, min, max);
             }
             if (max >= 0) {
-                return subject + " can have at most " + digits(max) + ".";
+                return text("crud.error.digitsAtMost", subject, max);
             }
-            return subject + " needs at least " + digits(min) + ".";
+            return text("crud.error.digitsAtLeast", subject, min);
         }
         if (min > 0 && max >= 0) {
-            return subject + " has to be between " + min + " and " + characters(max) + " long.";
+            return text("crud.error.lengthBetween", subject, min, max);
         }
         if (max >= 0) {
-            return subject + " can be at most " + characters(max) + " long.";
+            return text("crud.error.lengthAtMost", subject, max);
         }
-        return subject + " has to be at least " + characters(min) + " long.";
+        return text("crud.error.lengthAtLeast", subject, min);
     }
 
     // the error doesn't say which rule refused the value, so the rules that
@@ -394,48 +392,48 @@ class CrudFormBuilder {
     private String invalidMessage(Object instance, String property, String subject, ConstrainedProperty constraint, Class<?> type, ValidationError error) {
         if (constraint != null && error.getErroneousValue() == null) {
             if (constraint.isNotEqual() && refuses(instance, new ValidationRuleNotEqual(property, constraint.getNotEqual()))) {
-                return subject + " can't be " + written(constraint, constraint.getNotEqual()) + ".";
+                return text("crud.error.notEqual", subject, written(constraint, constraint.getNotEqual()));
             }
             if (constraint.isEmail() && refuses(instance, new ValidationRuleEmail(property))) {
-                return subject + " has to be an email address.";
+                return text("crud.error.email", subject);
             }
             if (constraint.isUrl() && refuses(instance, new ValidationRuleUrl(property))) {
-                return subject + " has to be a web address.";
+                return text("crud.error.url", subject);
             }
             if (constraint.matchesRegexp() && refuses(instance, new ValidationRuleRegexp(property, constraint.getRegexp()))) {
-                return subject + " isn't written the way it has to be.";
+                return text("crud.error.regexp", subject);
             }
             if (constraint.isLimitedDate() && refuses(instance, new ValidationRuleLimitedDate(property, constraint.getMinDate(), constraint.getMaxDate()))) {
-                return bounded(subject, constraint, constraint.getMinDate(), constraint.getMaxDate(), "on or after", "on or before");
+                return bounded(subject, constraint, constraint.getMinDate(), constraint.getMaxDate(), "crud.error.date");
             }
             if (constraint.isInList() && refuses(instance, new ValidationRuleInList(property, constraint.getInList()))) {
-                return subject + " has to be one of " + choices(property, constraint, type) + ".";
+                return text("crud.error.oneOf", subject, choices(property, constraint, type));
             }
             if (constraint.isRange() && refuses(instance, new ValidationRuleRange(property, constraint.getRangeBegin(), constraint.getRangeEnd()))) {
-                return bounded(subject, constraint, constraint.getRangeBegin(), constraint.getRangeEnd(), "at least", "at most");
+                return bounded(subject, constraint, constraint.getRangeBegin(), constraint.getRangeEnd(), "crud.error.range");
             }
         }
         // the checkboxes only offer rows that exist
         if (entity_.isPicking(property)) {
-            return subject + " has to be chosen from the list.";
+            return text("crud.error.pickFromList", subject);
         }
         // the query manager checks that a reference leads to a row, which a
         // select of the rows can only miss when nothing was chosen
         if (constraint != null && constraint.hasManyToOne() && choices_.apply(property) != null) {
-            return subject + " has to be chosen.";
+            return text("crud.error.choose", subject);
         }
         if (constraint != null && constraint.hasManyToOne()) {
-            return "There's no " + subject + " with that " + (type != null && (Number.class.isAssignableFrom(wrap(type)) || !ClassUtils.isBasic(type)) ? "number." : "value.");
+            return text("crud.error.noSuchValue", subject);
         }
         // what couldn't be converted at all is explained by what its type
         // holds
         if (type != null && type.isEnum()) {
-            return subject + " has to be one of " + choices(property, constraint, type) + ".";
+            return text("crud.error.oneOf", subject, choices(property, constraint, type));
         }
         if (isDateType(type)) {
-            return subject + " has to be " + kindOf(type, constraint) + ".";
+            return text("crud.error." + kindOf(type, constraint), subject);
         }
-        return subject + " isn't valid.";
+        return text("crud.error.invalid", subject);
     }
 
     private static boolean refuses(Object instance, PropertyValidationRule rule) {
@@ -443,14 +441,14 @@ class CrudFormBuilder {
         return !rule.validate();
     }
 
-    private static String bounded(String subject, ConstrainedProperty constraint, Object begin, Object end, String atLeast, String atMost) {
+    private String bounded(String subject, ConstrainedProperty constraint, Object begin, Object end, String key) {
         if (begin != null && end != null) {
-            return subject + " has to be between " + written(constraint, begin) + " and " + written(constraint, end) + ".";
+            return text(key + "Between", subject, written(constraint, begin), written(constraint, end));
         }
         if (begin != null) {
-            return subject + " has to be " + atLeast + " " + written(constraint, begin) + ".";
+            return text(key + "AtLeast", subject, written(constraint, begin));
         }
-        return subject + " has to be " + atMost + " " + written(constraint, end) + ".";
+        return text(key + "AtMost", subject, written(constraint, end));
     }
 
     private static String written(ConstrainedProperty constraint, Object value) {
@@ -466,7 +464,7 @@ class CrudFormBuilder {
                 result.add(label != null ? label : writtenOption(constraint, type, option));
             }
         }
-        return String.join(", ", result);
+        return String.join(text("crud.list.separator"), result);
     }
 
     private String field(Object instance, String property, ValidationError error) {
@@ -514,13 +512,8 @@ class CrudFormBuilder {
         }
 
         if (conflicts_.containsKey(property)) {
-            var stored = conflicts_.get(property);
-            if (stored.isEmpty()) {
-                fields_.setBlock("crud:conflict", "conflict:empty");
-            } else {
-                fields_.setValueEncoded("crud:conflictValue", stored);
-                fields_.setBlock("crud:conflict", "conflict");
-            }
+            fields_.setValueEncoded("crud:conflictText", conflicts_.get(property));
+            fields_.setBlock("crud:conflict", "conflict");
         } else {
             fields_.blankValue("crud:conflict");
         }
@@ -565,7 +558,7 @@ class CrudFormBuilder {
             var result = fields_.getBlock("field:picks");
             fields_.removeValues(java.util.List.of("crud:property", "crud:label", "crud:control",
                 "crud:required", "crud:invalid", "crud:error", "crud:message", "crud:help", "crud:helpText",
-                "crud:conflict", "crud:conflictValue", "crud:describedIds", "crud:aria"));
+                "crud:conflict", "crud:conflictText", "crud:describedIds", "crud:aria"));
             return result;
         }
 
@@ -599,7 +592,7 @@ class CrudFormBuilder {
         var result = fields_.getBlock("field");
         fields_.removeValues(java.util.List.of("crud:property", "crud:label", "crud:control",
             "crud:required", "crud:invalid", "crud:error", "crud:message", "crud:help", "crud:helpText",
-            "crud:conflict", "crud:conflictValue", "crud:describedIds", "crud:aria", "crud:fieldKind"));
+            "crud:conflict", "crud:conflictText", "crud:describedIds", "crud:aria", "crud:fieldKind"));
         return result;
     }
 
@@ -747,7 +740,7 @@ class CrudFormBuilder {
             // property decides how it reads
             var label = writtenOption(constraint, type, option);
             if (label.equals(option)) {
-                label = "true".equals(option) ? "Yes" : "No";
+                label = text("true".equals(option) ? "crud.yes" : "crud.no");
             }
             fields_.setValueEncoded("crud:optionValue", option);
             fields_.setValueEncoded("crud:optionLabel", label);
@@ -813,6 +806,7 @@ class CrudFormBuilder {
                 fields_.setValueEncoded("crud:fileText", stored.content());
             }
             fields_.setValueEncoded("crud:downloadUrl", stored.downloadUrl());
+            fields_.setValueEncoded("crud:downloadLabel", text("crud.file.downloadLabel", label(property)));
             fields_.setBlock("crud:fileDownload", "file:download");
             fields_.setBlock("crud:fileCurrent", "file:current");
             if (stored.removable()) {
@@ -822,6 +816,7 @@ class CrudFormBuilder {
                 } else {
                     fields_.blankValue("crud:checked");
                 }
+                fields_.setValueEncoded("crud:removeLabel", text("crud.file.removeLabel", label(property)));
                 fields_.setBlock("crud:fileRemove", "file:remove");
             } else {
                 fields_.blankValue("crud:fileRemove");

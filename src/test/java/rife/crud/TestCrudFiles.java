@@ -231,7 +231,7 @@ public class TestCrudFiles {
         assertArrayEquals(everyByte(), stored.getContent());
 
         var edit = conversation.doRequest("/admin/crudDocument/edit/" + stored.getId()).getText();
-        assertTrue(edit.contains("<div class=\"crud-filecurrent\" id=\"crud-content-current\">A file of 256 bytes is stored. <a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/content/" + stored.getId() + "\">Download<span class=\"crud-hidden\"> Content</span></a></div>"), edit);
+        assertTrue(edit.contains("<div class=\"crud-filecurrent\" id=\"crud-content-current\">A file of 256 bytes is stored. <a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/content/" + stored.getId() + "\" aria-label=\"Download Content\">Download</a></div>"), edit);
         assertTrue(edit.contains("aria-describedby=\"crud-content-current\""), edit);
 
         var download = conversation.doRequest("/admin/crudDocument/file/content/" + stored.getId());
@@ -285,7 +285,7 @@ public class TestCrudFiles {
         assertNull(documents_.restoreFirst(documents_.getRestoreQuery().where("title", "=", "Without")).getContent());
 
         var edit = conversation.doRequest("/admin/crudDocument/edit/" + id).getText();
-        assertTrue(edit.contains("<label class=\"crud-fileremove\"><input type=\"checkbox\" class=\"crud-checkbox\" name=\"crudRemove\" value=\"content\"> Remove the stored file<span class=\"crud-hidden\"> of Content</span></label>"), edit);
+        assertTrue(edit.contains("<label class=\"crud-fileremove\"><input type=\"checkbox\" class=\"crud-checkbox\" name=\"crudRemove\" value=\"content\" aria-label=\"Remove the stored file of Content\"> Remove the stored file</label>"), edit);
         conversation.doRequest("/admin/crudDocument/edit/" + id, post()
             .parameter("title", "Removed")
             .parameter("crudRemove", "content"));
@@ -366,7 +366,7 @@ public class TestCrudFiles {
         assertArrayEquals(new byte[]{65, 66}, store.files.get(document.getId()));
 
         var edit = conversation.doRequest("/admin/crudDocument/edit/" + document.getId()).getText();
-        assertTrue(edit.contains("<div class=\"crud-filecurrent\" id=\"crud-attachment-current\">Stored: notes.txt <a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/attachment/" + document.getId() + "\">Download<span class=\"crud-hidden\"> Attachment</span></a></div>"), edit);
+        assertTrue(edit.contains("<div class=\"crud-filecurrent\" id=\"crud-attachment-current\">Stored: notes.txt <a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/attachment/" + document.getId() + "\" aria-label=\"Download Attachment\">Download</a></div>"), edit);
         assertTrue(edit.contains("name=\"crudRemove\" value=\"attachment\""), edit);
 
         var download = conversation.doRequest("/admin/crudDocument/file/attachment/" + document.getId());
@@ -431,6 +431,34 @@ public class TestCrudFiles {
         assertTrue(refused.contains("Attachment can be at most 100 characters long."), refused);
         assertFalse(refused.contains("can be uploaded"), refused);
         assertEquals(0, documents_.count());
+    }
+
+    @Test
+    void testALabelIsPutInLowercaseInTheLanguageOfItsText() {
+        var store = attachments();
+        store.failsToStore = true;
+        var conversation = admin(admin -> admin
+            .locale(c -> java.util.Locale.forLanguageTag("tr"))
+            .entity(CrudDocument.class, e -> e.label("Invoice").fileStore("attachment", store)));
+        var refused = conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Lost")
+            .file("attachment", upload("notes.txt", new byte[]{65}))).getText();
+        // the text is English, whatever the language of the request
+        assertTrue(refused.contains("so this invoice hasn't been added."), refused);
+    }
+
+    @Test
+    void testATextThatATranslationLeavesToItsBaseFileIsInTheDefaultLanguage() {
+        var store = attachments();
+        store.failsToStore = true;
+        var conversation = admin(admin -> admin
+            .texts("rife.crud.texts.Reworded")
+            .locale(c -> java.util.Locale.forLanguageTag("tr"))
+            .entity(CrudDocument.class, e -> e.label("Invoice").fileStore("attachment", store)));
+        var refused = conversation.doRequest("/admin/crudDocument/add", post()
+            .parameter("title", "Lost")
+            .file("attachment", upload("notes.txt", new byte[]{65}))).getText();
+        assertTrue(refused.contains("couldn't be kept, so this invoice hasn't been added."), refused);
     }
 
     @Test
@@ -659,7 +687,7 @@ public class TestCrudFiles {
         CrudDocument.LOADED.set(0);
         var browse = conversation.doRequest("/admin/crudDocument").getText();
         assertEquals(0, CrudDocument.LOADED.get(), "the list");
-        assertTrue(browse.contains("<td class=\"crud-col-content crud-type-file\" data-label=\"Content\"><a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/content/" + stored + "\">Download<span class=\"crud-hidden\"> Content of Stored</span></a></td>"), browse);
+        assertTrue(browse.contains("<td class=\"crud-col-content crud-type-file\" data-label=\"Content\"><a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/content/" + stored + "\" aria-label=\"Download Content of Stored\">Download</a></td>"), browse);
         assertTrue(browse.contains("<td class=\"crud-col-content crud-type-file\" data-label=\"Content\"></td>"), browse);
         assertFalse(browse.contains("file/content/" + empty), browse);
         // the database can't sort by a file
@@ -697,7 +725,7 @@ public class TestCrudFiles {
     void testAListedFileIsDownloadedFromTheDetails() {
         var stored = addDocument("Stored", everyByte());
         var delete = documents().doRequest("/admin/crudDocument/delete/" + stored).getText();
-        assertTrue(delete.contains("<a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/content/" + stored + "\">Download<span class=\"crud-hidden\"> Content</span></a>"), delete);
+        assertTrue(delete.contains("<a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/content/" + stored + "\" aria-label=\"Download Content\">Download</a>"), delete);
     }
 
     @Test
@@ -934,7 +962,7 @@ public class TestCrudFiles {
             .parameter("title", "")
             .parameter("crudRemove", "content")).getText();
         assertTrue(refused.contains("Title is required."), refused);
-        assertTrue(refused.contains("name=\"crudRemove\" value=\"content\" checked>"), refused);
+        assertTrue(refused.contains("name=\"crudRemove\" value=\"content\" aria-label=\"Remove the stored file of Content\" checked>"), refused);
         assertArrayEquals(everyByte(), documents_.restore(id).getContent());
     }
 
@@ -1060,7 +1088,7 @@ public class TestCrudFiles {
             var conversation = admin(admin -> admin.entity(Published.class));
             // the edit form doesn't enter it, so its details show it
             var edit = conversation.doRequest("/admin/published/edit/" + id).getText();
-            assertTrue(edit.contains("<a class=\"crud-download\" href=\"http://localhost/admin/published/file/secret/" + id + "\">Download<span class=\"crud-hidden\"> Secret</span></a>"), edit);
+            assertTrue(edit.contains("<a class=\"crud-download\" href=\"http://localhost/admin/published/file/secret/" + id + "\" aria-label=\"Download Secret\">Download</a>"), edit);
             var download = conversation.doRequest("/admin/published/file/secret/" + id);
             assertEquals(200, download.getStatus());
             assertArrayEquals(new byte[]{1}, download.getBytes());
@@ -1119,7 +1147,7 @@ public class TestCrudFiles {
             })));
         var edit = conversation.doRequest("/admin/crudDocument/edit/" + id).getText();
         // the Download link and the Remove checkbox are still added
-        assertTrue(edit.contains("<div class=\"crud-filecurrent\" id=\"crud-content-current\"><div class=\"crud-cell-html\"><audio controls src=\"http://localhost/admin/crudDocument/file/content/" + id + "\"></audio><p>The waveform is drawn.</p></div> <a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/content/" + id + "\">Download<span class=\"crud-hidden\"> Content</span></a></div>"), edit);
+        assertTrue(edit.contains("<div class=\"crud-filecurrent\" id=\"crud-content-current\"><div class=\"crud-cell-html\"><audio controls src=\"http://localhost/admin/crudDocument/file/content/" + id + "\"></audio><p>The waveform is drawn.</p></div> <a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/content/" + id + "\" aria-label=\"Download Content\">Download</a></div>"), edit);
         assertTrue(edit.contains("name=\"crudRemove\" value=\"content\""), edit);
         // nothing is shown when nothing is stored
         var empty = addDocument("Empty", null);
@@ -1190,7 +1218,7 @@ public class TestCrudFiles {
             manager.save(silent);
 
             var browse = conversation.doRequest("/admin/recorded").getText();
-            assertTrue(browse.contains("<a class=\"crud-download\" href=\"http://localhost/admin/recorded/file/recording/" + id + "\">Download<span class=\"crud-hidden\"> Recording of Recorded</span></a>"), browse);
+            assertTrue(browse.contains("<a class=\"crud-download\" href=\"http://localhost/admin/recorded/file/recording/" + id + "\" aria-label=\"Download Recording of Recorded\">Download</a>"), browse);
             assertEquals(1, browse.split("crud-download").length - 1, browse);
             // seeing the list is enough
             var download = conversation.doRequest("/admin/recorded/file/recording/" + id);
@@ -1393,27 +1421,30 @@ public class TestCrudFiles {
 
     @Test
     void testFileSizesReadAsPeopleWriteThem() {
-        assertEquals("0 bytes", CrudEntity.fileSize(0));
-        assertEquals("1 byte", CrudEntity.fileSize(1));
-        assertEquals("999 bytes", CrudEntity.fileSize(999));
-        assertEquals("1.0 kB", CrudEntity.fileSize(1000));
-        assertEquals("12 kB", CrudEntity.fileSize(12_345));
-        assertEquals("1.0 MB", CrudEntity.fileSize(999_999));
-        assertEquals("2.5 GB", CrudEntity.fileSize(2_500_000_000L));
+        assertEquals("0 bytes", CrudEntity.fileSize(0, CrudTexts.english()));
+        assertEquals("1 byte", CrudEntity.fileSize(1, CrudTexts.english()));
+        assertEquals("999 bytes", CrudEntity.fileSize(999, CrudTexts.english()));
+        assertEquals("1.0 kB", CrudEntity.fileSize(1000, CrudTexts.english()));
+        assertEquals("12 kB", CrudEntity.fileSize(12_345, CrudTexts.english()));
+        assertEquals("1.0 MB", CrudEntity.fileSize(999_999, CrudTexts.english()));
+        assertEquals("2.5 GB", CrudEntity.fileSize(2_500_000_000L, CrudTexts.english()));
         // a size that rounds up to the next unit or the next precision reads
         // as it would there
-        assertEquals("9.9 kB", CrudEntity.fileSize(9_949));
-        assertEquals("10 kB", CrudEntity.fileSize(9_960));
-        assertEquals("999 kB", CrudEntity.fileSize(999_499));
-        assertEquals("1.0 MB", CrudEntity.fileSize(999_600));
-        assertEquals("1.0 GB", CrudEntity.fileSize(999_949_999));
+        assertEquals("9.9 kB", CrudEntity.fileSize(9_949, CrudTexts.english()));
+        // rounded as written, not as the nearest binary number
+        assertEquals("1.5 kB", CrudEntity.fileSize(1_450, CrudTexts.english()));
+        assertEquals("1.2 kB", CrudEntity.fileSize(1_150, CrudTexts.english()));
+        assertEquals("10 kB", CrudEntity.fileSize(9_960, CrudTexts.english()));
+        assertEquals("999 kB", CrudEntity.fileSize(999_499, CrudTexts.english()));
+        assertEquals("1.0 MB", CrudEntity.fileSize(999_600, CrudTexts.english()));
+        assertEquals("1.0 GB", CrudEntity.fileSize(999_949_999, CrudTexts.english()));
     }
 
     @Test
     void testTheFormsDownloadLinkIsStyledLikeTheListsOne() {
         var id = addDocument("Stored", everyByte());
         var edit = documents().doRequest("/admin/crudDocument/edit/" + id).getText();
-        assertTrue(edit.contains("<a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/content/" + id + "\">Download"), edit);
+        assertTrue(edit.contains("<a class=\"crud-download\" href=\"http://localhost/admin/crudDocument/file/content/" + id + "\" aria-label=\"Download Content\">Download"), edit);
     }
 
     @Test
@@ -1687,6 +1718,22 @@ public class TestCrudFiles {
         var document = documents_.restore(id);
         document.setAttachment(attachment);
         return documents_.save(document);
+    }
+
+    @Test
+    void testAFileStoreThatKeptNothingMeanwhileSaysSo() {
+        var conversation = attached(attachments());
+        var document = new CrudDocument();
+        document.setTitle("Stored");
+        document.setAttachment("first.txt");
+        var id = documents_.save(document);
+        var url = "/admin/crudDocument/edit/" + id;
+        var form = conversation.doRequest(url).getText();
+        storeAttachment(id, "");
+        var refused = conversation.doRequest(url, resubmitted(form)
+            .parameter("title", "Stored")
+            .file("attachment", upload("mine.txt", new byte[]{1}))).getText();
+        assertTrue(refused.contains("id=\"crud-attachment-conflict\">Now stored: nothing.</p>"), refused);
     }
 
     @Test

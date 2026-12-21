@@ -244,7 +244,7 @@ public class TestCrudMessages {
         referring.addValidationError(new ValidationError.INVALID("opens"));
         var summary = builder.generateErrors(referring);
         assertTrue(summary.contains("Period isn&#39;t valid.") || summary.contains("Period isn't valid."), summary);
-        assertTrue(summary.contains("There&#39;s no Owner with that number.") || summary.contains("There's no Owner with that number."), summary);
+        assertTrue(summary.contains("There&#39;s no Owner with that value.") || summary.contains("There's no Owner with that value."), summary);
         assertTrue(summary.contains("Count has to have between 2 and 3 digits."), summary);
         assertTrue(summary.contains("There&#39;s no Owner Code with that value.") || summary.contains("There's no Owner Code with that value."), summary);
         assertTrue(summary.contains("Day has to be a date."), summary);

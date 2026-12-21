@@ -25,7 +25,7 @@ public class CrudDashboard extends CrudElement<Object> {
 
     protected void perform(Context c) {
         var t = page(c);
-        pageTitle(t, "Overview");
+        pageTitle(c, t, text(c, "crud.overview"));
         t.setValue("crud:dashboardContent", admin_.dashboard(c));
         t.setValue("crud:dashboardAfter", admin_.dashboardAfter(c));
 

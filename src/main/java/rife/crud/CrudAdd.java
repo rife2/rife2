@@ -44,7 +44,7 @@ public class CrudAdd<T> extends CrudElement<T> {
 
     protected void perform(Context c) {
         if (!entity_.getOptions().isAddable()) {
-            warn(c, entity_.getLabelPlural() + " can't be added.");
+            warn(c, entitiesText(c, "crud.add.notAllowed"));
             redirectToBrowseWithoutRow(c);
             return;
         }
@@ -77,10 +77,10 @@ public class CrudAdd<T> extends CrudElement<T> {
                 // a callback of the bean can refuse the addition, which
                 // isn't the same as it having been stored
                 if (outcome == Outcome.ADDED) {
-                    committed(c, "afterAddCommit", entity_.getOptions().getAfterAddCommitHooks(), instance, named(c, instance) + " has been added");
+                    committed(c, "afterAddCommit", entity_.getOptions().getAfterAddCommitHooks(), instance, "crud.add.done");
                     redirectToAdded(c, instance);
                 } else {
-                    warn(c, "This " + entity_.getLabel() + " hasn't been added.");
+                    warn(c, entityText(c, "crud.add.failed"));
                     redirectToBrowse(c);
                 }
                 return;
@@ -91,13 +91,12 @@ public class CrudAdd<T> extends CrudElement<T> {
         }
 
         var t = page(c);
-        t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
-        t.setValue(FORM_TITLE_VALUE, "Add " + escape(entity_.getLabel()));
-        pageTitle(t, "Add " + entity_.getLabel());
+        t.setValueEncoded(FORM_TITLE_VALUE, entityText(c, "crud.add.title"));
+        pageTitle(c, t, entityText(c, "crud.add.title"));
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.add));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse));
-        t.setValue(SUBMIT_LABEL_VALUE, "Add");
-        var form = new CrudFormBuilder(entity_, c.template("crud.fields"), true, c.method() == RequestMethod.POST ? c : null);
+        t.setValueEncoded(SUBMIT_LABEL_VALUE, text(c, "crud.add.submit"));
+        var form = new CrudFormBuilder(entity_, c.template("crud.fields"), true, c.method() == RequestMethod.POST ? c : null, admin_.textsFor(c));
         form.choices(property -> choices(c, property));
         multipart(t, entity_.getAddableProperties());
         t.setValue("errors", form.generateErrors(instance, refusalMessage(c)));
@@ -213,19 +212,17 @@ public class CrudAdd<T> extends CrudElement<T> {
                 return null;
             });
         } catch (FileNotStoredException e) {
-            refused(c, fileNotStoredMessage(e, "hasn't been added"));
+            refused(c, fileNotStoredMessage(c, e, "crud.add.fileNotStored"));
             return Outcome.INVALID;
         } catch (DatabaseException e) {
             if (isTransactionConflict(e)) {
-                refused(c, "Something else was changed at the same time and this " + entity_.getLabel().toLowerCase(Locale.ROOT) +
-                           " hasn't been added, submit it again.");
+                refused(c, entityText(c, "crud.add.conflict"));
                 return Outcome.INVALID;
             }
             if (!isConstraintViolation(e)) {
                 throw e;
             }
-            refused(c, "The database didn't accept this " + entity_.getLabel().toLowerCase(Locale.ROOT) +
-                       ", a value of it is already used or isn't allowed, submit it again.");
+            refused(c, entityText(c, "crud.add.constrainedAgain"));
             return Outcome.INVALID;
         }
         return outcome[0];
@@ -321,12 +318,11 @@ public class CrudAdd<T> extends CrudElement<T> {
             });
             return outcome[0];
         } catch (FileNotStoredException e) {
-            refused(c, fileNotStoredMessage(e, "hasn't been added"));
+            refused(c, fileNotStoredMessage(c, e, "crud.add.fileNotStored"));
             return Outcome.INVALID;
         } catch (DatabaseException e) {
             if (isTransactionConflict(e)) {
-                refused(c, "Something else was changed at the same time and this " + entity_.getLabel().toLowerCase(Locale.ROOT) +
-                           " hasn't been added, submit it again.");
+                refused(c, entityText(c, "crud.add.conflict"));
                 return Outcome.INVALID;
             }
             if (!isConstraintViolation(e)) {
@@ -335,8 +331,7 @@ public class CrudAdd<T> extends CrudElement<T> {
             // which constraint the database refused isn't something that it
             // says in a way that points at a property, so the form is told
             // as a whole rather than a property being blamed for it
-            refused(c, "The database didn't accept this " + entity_.getLabel().toLowerCase(Locale.ROOT) +
-                       ", a value of it is already used or isn't allowed.");
+            refused(c, entityText(c, "crud.form.constrained"));
             return Outcome.INVALID;
         }
     }
@@ -353,9 +348,5 @@ public class CrudAdd<T> extends CrudElement<T> {
         } catch (BeanUtilsException e) {
             throw new PropertyAccessException(entity_.getBeanClass(), entity_.getOrdinal(), e);
         }
-    }
-
-    static String escape(String value) {
-        return StringUtils.encodeHtml(value);
     }
 }

@@ -165,7 +165,9 @@ public class CrudAdmin extends Router {
     private final List<CrudPageEntry<Void>> pages_ = new ArrayList<>();
     private final Map<String, Route> pageRoutes_ = new LinkedHashMap<>();
     private final Map<String, CrudRoutes> routes_ = new LinkedHashMap<>();
-    private String title_ = "Administration";
+    private String title_ = null;
+    private final List<String> textBundles_ = new ArrayList<>();
+    private java.util.function.Function<Context, java.util.Locale> locale_ = null;
     private String environment_ = null;
     private volatile Boolean transactional_ = null;
     private Route dashboardRoute_ = null;
@@ -462,6 +464,98 @@ public class CrudAdmin extends Router {
 
         title_ = title;
         return this;
+    }
+
+    // whatever the language of the server, so that it fails the same way everywhere
+    private static boolean hasBaseBundle(String basename) {
+        if (rife.resources.ResourceFinderClasspath.instance().getResource(basename.replace('.', '/') + ".properties") != null) {
+            return true;
+        }
+        try {
+            return java.util.ResourceBundle.class.isAssignableFrom(CrudAdmin.class.getClassLoader().loadClass(basename));
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
+        }
+    }
+
+    /**
+     * Adds a resource bundle with texts that this administration shows
+     * instead of its own.
+     * <p>Every text that the administration writes has a key in the
+     * {@code rife.crud.CrudTexts} bundle that RIFE2 ships, and a text with
+     * the same key in your bundle takes its place. A key that your bundle
+     * doesn't hold keeps the English text, so rewording a single text takes
+     * a single line:
+     * <pre>.texts("com.example.AdminTexts")</pre>
+     * <pre># com/example/AdminTexts.properties
+     *crud.file.download=Listen</pre>
+     * <p>A bundle for each language, such as {@code AdminTexts_fr.properties},
+     * translates the administration, with {@link #locale locale} choosing the
+     * language of each request. Every text follows the rules of
+     * {@link java.text.MessageFormat}, so a value is written as {@code {0}}
+     * and an apostrophe is written twice, and it's shown as plain text.
+     * <p>The bundle needs its base file, {@code AdminTexts.properties} here,
+     * even when it only holds texts for other languages. When several
+     * bundles are added, they're searched in the order that they were added. The labels, help texts and titles that you give the
+     * administration yourself are shown as you wrote them.
+     *
+     * @param basename the base name of the resource bundle
+     * @return this administration instance
+     * @see #locale
+     * @since 1.11.0
+     */
+    public CrudAdmin texts(String basename) {
+        verifyChangeable();
+        if (null == basename) throw new IllegalArgumentException("basename can't be null.");
+        if (basename.isBlank()) throw new IllegalArgumentException("basename can't be blank.");
+        if (!hasBaseBundle(basename)) {
+            throw new IllegalArgumentException("No resource bundle '" + basename + "' can be found, it needs a base file without a language in its name.");
+        }
+
+        textBundles_.add(basename);
+        return this;
+    }
+
+    /**
+     * Sets how this administration chooses the language of a request.
+     * <p>The texts of the {@link #texts texts} bundles are looked up in the
+     * language that this returns, for instance the one that a signed in user
+     * picked:
+     * <pre>.locale(c -&gt; Locale.forLanguageTag(currentUser(c).getLanguage()))</pre>
+     * <p>or the one that the browser asks for:
+     * <pre>.locale(Context::locale)</pre>
+     * <p>Without it, or when it returns {@code null}, the
+     * {@linkplain rife.config.RifeConfig.ToolsConfig#getDefaultLanguage
+     * default language} of RIFE2 is used.
+     *
+     * @param locale the function that gives the locale of a request
+     * @return this administration instance
+     * @since 1.11.0
+     */
+    public CrudAdmin locale(java.util.function.Function<Context, java.util.Locale> locale) {
+        verifyChangeable();
+        if (null == locale) throw new IllegalArgumentException("locale can't be null.");
+
+        locale_ = locale;
+        return this;
+    }
+
+    List<String> textBundles() {
+        return textBundles_;
+    }
+
+    java.util.Locale localeOf(Context c) {
+        if (c != null && locale_ != null) {
+            var locale = locale_.apply(c);
+            if (locale != null) {
+                return locale;
+            }
+        }
+        return rife.tools.Localization.getLocale();
+    }
+
+    CrudTexts textsFor(Context c) {
+        return CrudTexts.of(c, this);
     }
 
     /**
@@ -956,8 +1050,8 @@ public class CrudAdmin extends Router {
         }
     }
 
-    String title() {
-        return title_;
+    String title(Context c) {
+        return null == title_ ? textsFor(c).get("crud.title") : title_;
     }
 
     String environment() {

@@ -300,6 +300,11 @@ public class TestCrudManyToMany {
         var delete = conversation(both()).doRequest("/admin/crudTag/delete/" + zebra_).getText();
         assertTrue(delete.contains(">Post 19</a> and 2 more</dd>"), delete);
         assertFalse(delete.contains(">Post 20</a>"), delete);
+
+        // a text of the application can leave the names out of its own
+        var counted = conversation(both().texts("rife.crud.texts.Counted")).doRequest("/admin/crudTag/delete/" + zebra_).getText();
+        assertTrue(counted.contains(">Post 18</a> / <a "), counted);
+        assertTrue(counted.contains(">Post 19</a> / (+2)</dd>"), counted);
     }
 
     @Test
@@ -331,6 +336,13 @@ public class TestCrudManyToMany {
         conversation.doRequest("/admin/crudTag/delete/" + zebra_);
         page = conversation.doRequest("/admin/crudTag").getText();
         assertTrue(page.contains("since it's linked to " + "&quot;Notes&quot;, ".repeat(19) + "&quot;Notes&quot; and 1 more, which you can't change."), page);
+        var counted = conversation(new CrudAdmin(datasource_)
+            .texts("rife.crud.texts.Counted")
+            .entity(CrudPost.class, e -> e.editable((c, post) -> !"Notes".equals(post.getTitle())))
+            .entity(CrudTag.class));
+        counted.doRequest("/admin/crudTag/delete/" + zebra_);
+        page = counted.doRequest("/admin/crudTag").getText();
+        assertTrue(page.contains("since it's linked to " + "&quot;Notes&quot; / ".repeat(20) + "(+1), which you can't change."), page);
 
         // a tag of the posts that can be changed is deleted as before
         post("Other", api_);
@@ -443,7 +455,16 @@ public class TestCrudManyToMany {
 
     @Test
     void testAChangeMadeMeanwhileNamesTheTagsStoredNow() {
-        var conversation = conversation(both());
+        assertTagsStoredNow(both(), "Now stored: api, zebra</p>");
+    }
+
+    @Test
+    void testTheTagsStoredNowAreSeparatedTheWayTheTextsSay() {
+        assertTagsStoredNow(both().texts("rife.crud.texts.Counted"), "Now stored: api / zebra</p>");
+    }
+
+    private void assertTagsStoredNow(CrudAdmin admin, String expected) {
+        var conversation = conversation(admin);
         var edit = conversation.doRequest("/admin/crudPost/edit/" + notes_).getText();
         var baseline = edit.replaceAll("(?s).*name=\"crudBaseline\" value=\"([^\"]+)\".*", "$1");
         var stored = posts_.restore(notes_);
@@ -456,7 +477,7 @@ public class TestCrudManyToMany {
             .parameter("title", "Notes")
             .parameter("crudPicks", "tags")
             .parameter("tags", String.valueOf(ux_))).getText();
-        assertTrue(refused.contains("Now stored: api, zebra</p>"), refused);
+        assertTrue(refused.contains(expected), refused);
         assertEquals(List.of("api", "zebra"), tagsOf(notes_));
     }
 

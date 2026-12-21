@@ -5,13 +5,12 @@
 <!--b field--><div class="crud-field crud-field-{{v crud:property/}}{{v crud:fieldKind/}}{{v crud:invalid/}}"><label for="crud-{{v crud:property/}}">{{v crud:label/}}<!--v crud:required--><!--/v--></label><!--v crud:control--><!--/v--><!--v crud:help--><!--/v--><!--v crud:error--><!--/v--><!--v crud:conflict--><!--/v--></div><!--/b-->
 <!--b field:picks--><fieldset class="crud-field crud-field-{{v crud:property/}} crud-picks{{v crud:invalid/}}" id="crud-{{v crud:property/}}"{{v crud:aria/}}><legend>{{v crud:label/}}<!--v crud:required--><!--/v--></legend><input type="hidden" name="crudPicks" value="{{v crud:property/}}"><!--v crud:control--><!--/v--><!--v crud:help--><!--/v--><!--v crud:error--><!--/v--><!--v crud:conflict--><!--/v--></fieldset><!--/b-->
 <!--b pick--><label class="crud-pick"><input type="checkbox" class="crud-checkbox" name="{{v crud:property/}}" value="{{v crud:optionValue/}}"{{v crud:checked/}}{{v crud:locked/}}> {{v crud:optionLabel/}}</label><!--/b-->
-<!--b picks:none--><p class="crud-picks-none">There's nothing to pick from yet.</p><!--/b-->
+<!--b picks:none--><p class="crud-picks-none"><!--v l10n:crud.form.picksNone/--></p><!--/b-->
 <!--b fieldKind:check--> crud-checkfield<!--/b-->
 <!--b invalid--> crud-invalid<!--/b-->
-<!--b required--> <abbr title="required">*</abbr><!--/b-->
+<!--b required--> <abbr title="{{v l10n:crud.form.required/}}">*</abbr><!--/b-->
 <!--b error--><p class="crud-fielderror" id="crud-{{v crud:property/}}-error">{{v crud:message/}}</p><!--/b-->
-<!--b conflict--><p class="crud-conflict" id="crud-{{v crud:property/}}-conflict">Now stored: {{v crud:conflictValue/}}</p><!--/b-->
-<!--b conflict:empty--><p class="crud-conflict" id="crud-{{v crud:property/}}-conflict">Now stored: nothing.</p><!--/b-->
+<!--b conflict--><p class="crud-conflict" id="crud-{{v crud:property/}}-conflict">{{v crud:conflictText/}}</p><!--/b-->
 <!--b describedBy--> aria-describedby="{{v crud:describedIds/}}"<!--/b-->
 <!--b ariaInvalid--> aria-invalid="true"<!--/b-->
 
@@ -21,16 +20,16 @@
 <!--b checkbox--><input type="checkbox" class="crud-checkbox" id="crud-{{v crud:property/}}" name="{{v crud:property/}}" value="true"{{v crud:checked/}}{{v crud:aria/}}><!--/b-->
 <!--b file--><!--v crud:fileCurrent--><!--/v--><input type="file" class="crud-file" id="crud-{{v crud:property/}}" name="{{v crud:property/}}"{{v crud:attributes/}}{{v crud:aria/}}><!--v crud:fileAgain--><!--/v--><!--v crud:fileRemove--><!--/v--><!--/b-->
 <!--b file:current--><div class="crud-filecurrent" id="crud-{{v crud:property/}}-current"><!--v crud:fileText/--><!--v crud:fileDownload--><!--/v--></div><!--/b-->
-<!--b file:download--> <a class="crud-download" href="{{v crud:downloadUrl/}}">Download<span class="crud-hidden"> <!--v crud:label/--></span></a><!--/b-->
-<!--b file:again--><p class="crud-fileagain" id="crud-{{v crud:property/}}-again">The browser doesn't keep a chosen file, so choose it again before saving.</p><!--/b-->
-<!--b file:remove--><label class="crud-fileremove"><input type="checkbox" class="crud-checkbox" name="crudRemove" value="{{v crud:property/}}"{{v crud:checked/}}> Remove the stored file<span class="crud-hidden"> of <!--v crud:label/--></span></label><!--/b-->
+<!--b file:download--> <a class="crud-download" href="{{v crud:downloadUrl/}}" aria-label="{{v crud:downloadLabel/}}"><!--v l10n:crud.file.download/--></a><!--/b-->
+<!--b file:again--><p class="crud-fileagain" id="crud-{{v crud:property/}}-again"><!--v l10n:crud.file.chooseAgain/--></p><!--/b-->
+<!--b file:remove--><label class="crud-fileremove"><input type="checkbox" class="crud-checkbox" name="crudRemove" value="{{v crud:property/}}" aria-label="{{v crud:removeLabel/}}"{{v crud:checked/}}> <!--v l10n:crud.file.remove/--></label><!--/b-->
 <!--b checked--> checked<!--/b-->
 <!--b locked--> disabled<!--/b-->
 <!--b select--><select class="crud-select" id="crud-{{v crud:property/}}" name="{{v crud:property/}}"{{v crud:aria/}}><!--v crud:options--><!--/v--></select><!--/b-->
 <!--b option--><option value="{{v crud:optionValue/}}">{{v crud:optionLabel/}}</option><!--/b-->
 <!--b option:selected--><option value="{{v crud:optionValue/}}" selected>{{v crud:optionLabel/}}</option><!--/b-->
-<!--b option:empty--><option value="">None</option><!--/b-->
-<!--b option:choose--><option value="" selected>Choose…</option><!--/b-->
+<!--b option:empty--><option value=""><!--v l10n:crud.form.none/--></option><!--/b-->
+<!--b option:choose--><option value="" selected><!--v l10n:crud.form.choose/--></option><!--/b-->
 
 <!--b attribute:maxlength--> maxlength="{{v crud:maxlength/}}"<!--/b-->
 <!--b attribute:step--> step="{{v crud:step/}}"<!--/b-->

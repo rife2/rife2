@@ -330,10 +330,10 @@ public class TestCrudControl {
         var instance = new TestCrudEntity.Scheduled();
         instance.setDay(java.time.DayOfWeek.MONDAY);
         instance.setMood(TestCrudEntity.Mood.CALM);
-        assertEquals("Start of the week", entity.displayedValue(instance, "day"));
+        assertEquals("Start of the week", entity.displayedValue(instance, "day", CrudTexts.english()));
         // a format writes the constant differently, the label still goes by
         // the constant itself
-        assertEquals("Calm and steady", entity.displayedValue(instance, "mood"));
+        assertEquals("Calm and steady", entity.displayedValue(instance, "mood", CrudTexts.english()));
 
         var fields = new CrudFormBuilder(entity, TemplateFactory.HTML.get("crud.fields"), false).generateFields(instance);
         assertTrue(fields.contains("<option value=\"MONDAY\" selected>Start of the week</option>"), fields);
@@ -429,8 +429,8 @@ public class TestCrudControl {
 
         // a format writes the value differently, and an enum constant can
         // have a text of its own
-        assertEquals("Low", entity.displayedValue(instance, "level"));
-        assertEquals("Being written", entity.displayedValue(instance, "stage"));
+        assertEquals("Low", entity.displayedValue(instance, "level", CrudTexts.english()));
+        assertEquals("Being written", entity.displayedValue(instance, "stage", CrudTexts.english()));
 
         var fields = new CrudFormBuilder(entity, TemplateFactory.HTML.get("crud.fields"), false).generateFields(instance);
         assertTrue(fields.contains(">Low</option>"), fields);

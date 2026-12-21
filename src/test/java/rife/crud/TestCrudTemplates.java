@@ -85,7 +85,7 @@ public class TestCrudTemplates {
         assertTrue(browse.contains("<div class=\"crud-cell-html\"><a class=\"templated\" href=\"http://localhost/styles.css\">&lt;Tom &amp; Jerry&gt;</a> <em>extra</em></div>"), browse);
         assertTrue(browse.contains("<div class=\"crud-cell-html\"><a class=\"templated\" href=\"http://localhost/styles.css\">Plain</a></div>"), browse);
         // the text that it reads as names its row
-        assertTrue(browse.contains("Edit<span class=\"crud-hidden\"> &lt;Tom &amp; Jerry&gt;</span>"), browse);
+        assertTrue(browse.contains(" aria-label=\"Edit &lt;Tom &amp; Jerry&gt;\">Edit</a>"), browse);
     }
 
     @Test

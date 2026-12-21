@@ -127,8 +127,9 @@ public class CrudBrowse<T> extends CrudElement<T> {
         // a typed offset starts on a page the way the page links count them
         offset = (offset / limit) * limit;
 
-        t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
         t.setValueEncoded("crud:entityLabelPlural", entity_.getLabelPlural());
+        t.setValueEncoded("crud:addText", entityText(c, "crud.browse.add"));
+        t.setValueEncoded("crud:searchLabel", entitiesText(c, "crud.browse.searchLabel"));
         t.setValueEncoded("crud:addUrl", c.urlFor(routes.add));
         if (entity_.getOptions().isAddable()) {
             t.setBlock("crud:addButton", "crud:addButton:present");
@@ -137,7 +138,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
             t.blankValue("crud:addButton");
             t.blankValue("crud:addFirst");
         }
-        pageTitle(t, entity_.getLabelPlural());
+        pageTitle(c, t, entity_.getLabelPlural());
 
         t.blankValue("crud:entityPages");
         for (var page : entity_.getOptions().pages()) {
@@ -164,18 +165,22 @@ public class CrudBrowse<T> extends CrudElement<T> {
 
         // the label leads, since a sentence would lowercase it and break
         // labels like IDs
-        var count_text = new StringBuilder(entity_.getLabelPlural());
-        if (search != null) {
-            count_text.append(" matching '").append(search).append("'");
+        String count_text;
+        var described = new ArrayList<String>();
+        for (var filter : filters.entrySet()) {
+            described.add(text(c, "crud.browse.countFilter", entity_.getPropertyLabel(filter.getKey()), entity_.shownValue(filter.getKey(), filter.getValue(), admin_.textsFor(c))));
         }
-        if (!filters.isEmpty()) {
-            var described = new ArrayList<String>();
-            for (var filter : filters.entrySet()) {
-                described.add(entity_.getPropertyLabel(filter.getKey()) + ": " + entity_.shownValue(filter.getKey(), filter.getValue()));
-            }
-            count_text.append(" (").append(String.join(", ", described)).append(")");
+        var filtered = String.join(text(c, "crud.list.separator"), described);
+        if (search != null && !filters.isEmpty()) {
+            count_text = text(c, "crud.browse.countMatchingFiltered", entity_.getLabelPlural(), count, search, filtered);
+        } else if (search != null) {
+            count_text = text(c, "crud.browse.countMatching", entity_.getLabelPlural(), count, search);
+        } else if (!filters.isEmpty()) {
+            count_text = text(c, "crud.browse.countFiltered", entity_.getLabelPlural(), count, filtered);
+        } else {
+            count_text = text(c, "crud.browse.count", entity_.getLabelPlural(), count);
         }
-        t.setValueEncoded("crud:countText", count_text.append(": ").append(count).toString());
+        t.setValueEncoded("crud:countText", count_text);
         // showing everything again keeps the order it was shown in
         t.setValueEncoded("crud:browseUrl", c.urlFor(routes.browse).params(sorting));
         if (narrowed) {
@@ -184,9 +189,9 @@ public class CrudBrowse<T> extends CrudElement<T> {
             t.blankValue("crud:showAll");
         }
         if (search != null) {
-            t.setValueEncoded("crud:noresultsText", "Nothing matches '" + search + "'.");
+            t.setValueEncoded("crud:noresultsText", text(c, "crud.browse.noMatches", search));
         } else {
-            t.setValueEncoded("crud:noresultsText", "Nothing matches these filters.");
+            t.setValueEncoded("crud:noresultsText", text(c, "crud.browse.noFilterMatches"));
         }
         // a sorted page of an ordered entity hides the order that its
         // instances are moved in, so the way back to it is offered
@@ -230,13 +235,14 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 var current = filters.get(property);
 
                 t.setValueEncoded("crud:filterLabel", entity_.getPropertyLabel(property));
+                t.setValueEncoded("crud:filterAria", text(c, "crud.browse.filterBy", entity_.getPropertyLabel(property)));
                 t.blankValue("crud:filterOptions");
                 t.setValueEncoded("crud:filterUrl", c.urlFor(routes.browse).params(others));
-                t.setValueEncoded("crud:filterValue", "All");
+                t.setValueEncoded("crud:filterValue", text(c, "crud.browse.filterAll"));
                 t.appendBlock("crud:filterOptions", null == current ? "crud:filterOption:current" : "crud:filterOption");
                 for (var value : entity_.filterValues(property)) {
                     t.setValueEncoded("crud:filterUrl", c.urlFor(routes.browse).params(others).param(FILTER_PREFIX + property, value));
-                    t.setValueEncoded("crud:filterValue", entity_.shownValue(property, value));
+                    t.setValueEncoded("crud:filterValue", entity_.shownValue(property, value, admin_.textsFor(c)));
                     t.appendBlock("crud:filterOptions", value.equals(current) ? "crud:filterOption:current" : "crud:filterOption");
                 }
                 t.appendBlock("crud:filterGroups", "crud:filterGroup");
@@ -331,7 +337,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
             var row_name = null == naming ? null : shownText(c, instance, naming);
             // the buttons of every row read the same, so the row they act on
             // is named for those that can't see which row they're in
-            var row_label = null == row_name ? entity_.getLabel() + " " + id : row_name;
+            var row_label = null == row_name ? identified(c, entity_, String.valueOf(id)) : row_name;
             t.blankValue("crud:cells");
             for (var property : entity_.getListedProperties()) {
                 var shown = files.containsKey(property) ? shownFile(c, t, instance, property, files.get(property).contains(id), row_label) : shown(c, t, instance, property);
@@ -341,15 +347,17 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 t.appendBlock("crud:cells", "crud:cell");
             }
 
-            t.setValueEncoded("crud:rowName", row_label);
+            t.setValueEncoded("crud:moveUpLabel", text(c, "crud.browse.moveUpLabel", row_label));
+            t.setValueEncoded("crud:moveDownLabel", text(c, "crud.browse.moveDownLabel", row_label));
 
             t.blankValue("crud:rowActions");
             if (entity_.getOptions().isEditable(c, instance)) {
                 t.setValueEncoded("crud:editUrl", c.urlFor(routes.edit).pathInfo(String.valueOf(id)).params(state));
+                t.setValueEncoded("crud:editLabel", text(c, "crud.browse.editLabel", row_label));
                 t.appendBlock("crud:rowActions", "crud:editAction");
             }
 
-            appendRowPages(c, t, instance, id, state);
+            appendRowPages(c, t, instance, id, state, row_label);
 
             for (var action : entity_.getOptions().getActions()) {
                 if (!action.isVisible(c, instance)) {
@@ -357,11 +365,13 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 }
                 t.setValueEncoded("crud:actionUrl", c.urlFor(routes.actions.get(action.getName())).pathInfo(String.valueOf(id)).params(state));
                 t.setValueEncoded("crud:actionLabel", action.getLabel());
+                t.setValueEncoded("crud:rowActionLabel", text(c, "crud.browse.rowActionLabel", action.getLabel(), row_label));
                 t.appendBlock("crud:rowActions", action.isConfirmed() ? "crud:customAction:confirm" : "crud:customAction");
             }
 
             if (entity_.getOptions().isDeletable(c, instance) && !hasLockedLinks(c, instance)) {
                 t.setValueEncoded("crud:deleteUrl", c.urlFor(routes.delete).pathInfo(String.valueOf(id)).params(state));
+                t.setValueEncoded("crud:deleteLabel", text(c, "crud.browse.deleteLabel", row_label));
                 t.appendBlock("crud:rowActions", "crud:deleteAction");
             }
 
@@ -401,9 +411,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 t.setBlock(CONTENT_VALUE, "crud:noresults");
             } else {
                 var empty = entity_.getOptions().emptyText();
-                if (empty != null) {
-                    t.setValueEncoded("crud:emptyText", empty);
-                }
+                t.setValueEncoded("crud:emptyText", null == empty ? text(c, "crud.browse.empty") : empty);
                 t.setBlock(CONTENT_VALUE, "crud:empty");
             }
         } else {
@@ -411,7 +419,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 // every page link sets an offset of its own
                 var parameters = new LinkedHashMap<>(state);
                 parameters.remove("crudOffset");
-                var navigation = c.template("crud.navigation");
+                var navigation = admin_.textsFor(c).apply(c.template("crud.navigation"));
                 PagedNavigation.generate(c, navigation, count, limit, offset, 3, "crudOffset", parameters);
                 t.setValue("crud:pages", navigation.getBlock("content"));
                 t.setBlock("crud:navigation", "crud:navigation:present");

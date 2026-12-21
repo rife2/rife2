@@ -83,7 +83,7 @@ public class CrudEdit<T> extends CrudElement<T> {
         }
 
         // the page is titled by what is stored, not by what was typed
-        var title = "Edit " + named(c, instance);
+        var title = text(c, "crud.edit.title", named(c, instance));
         var manager = entity_.createManager(admin_.datasource());
         var routes = admin_.routes(entity_);
         var id = requestedIdentifier(c);
@@ -114,7 +114,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                     return;
                 }
                 conflicts = conflictHints(c, stored, instance);
-                refused(c, conflictMessage());
+                refused(c, conflictMessage(c));
             } else {
                 // the list and the ordinal that this edit is held to are read
                 // straight from the table, since a callback of the restore can
@@ -157,7 +157,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                     }
                     baseline = entity_.stateDigest(stored);
                     conflicts = conflictHints(c, stored, instance);
-                    refused(c, conflictMessage());
+                    refused(c, conflictMessage(c));
                 } else if (outcome != Outcome.INVALID) {
                     switch (outcome) {
                         case MISSING -> missingInstance(c);
@@ -165,16 +165,16 @@ public class CrudEdit<T> extends CrudElement<T> {
                             var written = writtenRow(c, instance);
                             var removal_failed = removeFiles(c, previous.get(), removedFiles(previous.get(), written))
                                                  | replaceFiles(c, previous.get(), written);
-                            committed(c, "afterUpdateCommit", entity_.getOptions().getAfterUpdateCommitHooks(), instance, named(c, instance) + " has been updated", removal_failed);
+                            committed(c, "afterUpdateCommit", entity_.getOptions().getAfterUpdateCommitHooks(), instance, "crud.edit.done", removal_failed);
                             redirectToBrowse(c);
                         }
                         case REFUSED -> {
-                            warn(c, named(c, storedOr(manager, id, instance)) + " hasn't been updated.");
+                            warn(c, text(c, "crud.edit.failed", named(c, storedOr(manager, id, instance))));
                             redirectToBrowse(c);
                         }
                         case NOT_EDITABLE -> notEditable(c, storedOr(manager, id, instance));
                         case MOVED_AWAY -> {
-                            warn(c, named(c, storedOr(manager, id, instance)) + " was moved at the same time and hasn't been updated, try again.");
+                            warn(c, text(c, "crud.edit.moved", named(c, storedOr(manager, id, instance))));
                             redirectToBrowse(c);
                         }
                         default -> {
@@ -186,22 +186,21 @@ public class CrudEdit<T> extends CrudElement<T> {
         }
 
         var t = page(c);
-        t.setValueEncoded(ENTITY_LABEL_VALUE, entity_.getLabel());
         t.setValueEncoded(FORM_TITLE_VALUE, title);
-        pageTitle(t, title);
+        pageTitle(c, t, title);
         // the form posts to a URL that keeps the browse state, so that a
         // successful submission still lands back on the page it came from
         var state = browseState(c);
         // like the title, the row's pages and links are those of what is
         // stored, not of a submission that was refused
         var stored = c.method() == RequestMethod.POST ? storedOr(manager, id, instance) : instance;
-        t.setValueEncoded("crud:rowName", nameOf(c, entity_, stored));
-        if (appendRowPages(c, t, stored, id, state) > 0) {
+        var row_name = nameOf(c, entity_, stored);
+        if (appendRowPages(c, t, stored, id, state, row_name) > 0) {
             t.setBlock("crud:formPages", "crud:formPages");
         }
         t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.edit).pathInfo(String.valueOf(id)).params(state));
         t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(state));
-        t.setValue(SUBMIT_LABEL_VALUE, "Save");
+        t.setValueEncoded(SUBMIT_LABEL_VALUE, text(c, "crud.edit.submit"));
         t.setValueEncoded("crud:baselineDigest", baseline);
         t.blankValue("crud:fileBaselines");
         for (var file : fileDigests(stored).entrySet()) {
@@ -209,7 +208,7 @@ public class CrudEdit<T> extends CrudElement<T> {
             t.appendBlock("crud:fileBaselines", "crud:fileBaseline");
         }
         t.setBlock("crud:baseline", "crud:baseline:present");
-        var form = new CrudFormBuilder(entity_, c.template("crud.fields"), false, c.method() == RequestMethod.POST ? c : null);
+        var form = new CrudFormBuilder(entity_, c.template("crud.fields"), false, c.method() == RequestMethod.POST ? c : null, admin_.textsFor(c));
         form.choices(property -> choices(c, property));
         form.files(property -> storedFile(c, t, stored, property));
         multipart(t, entity_.getEditableProperties());
@@ -245,7 +244,7 @@ public class CrudEdit<T> extends CrudElement<T> {
     }
 
     private void notEditable(Context c, T instance) {
-        warn(c, named(c, instance) + " can't be edited.");
+        warn(c, text(c, "crud.edit.notAllowed", named(c, instance)));
         redirectToBrowse(c);
     }
 
@@ -258,11 +257,11 @@ public class CrudEdit<T> extends CrudElement<T> {
         try {
             return storingFiles(c, () -> updateWithin(c, manager, instance, id, restriction, ordinal, baseline, previous));
         } catch (FileNotStoredException e) {
-            refused(c, fileNotStoredMessage(e, "hasn't been updated"));
+            refused(c, fileNotStoredMessage(c, e, "crud.edit.fileNotStored"));
             return Outcome.INVALID;
         } catch (DatabaseException e) {
             if (isTransactionConflict(e)) {
-                refused(c, "This " + entity_.getLabel() + " was changed at the same time and hasn't been updated, submit it again.");
+                refused(c, entityText(c, "crud.edit.conflict"));
                 return Outcome.INVALID;
             }
             if (!isConstraintViolation(e)) {
@@ -270,8 +269,7 @@ public class CrudEdit<T> extends CrudElement<T> {
             }
             // the uniqueness was still free when it was validated, so the
             // form comes back with what has become wrong in the meantime
-            refused(c, "The database didn't accept this " + entity_.getLabel().toLowerCase(Locale.ROOT) +
-                       ", a value of it is already used or isn't allowed.");
+            refused(c, entityText(c, "crud.form.constrained"));
             return Outcome.INVALID;
         }
     }
@@ -443,6 +441,10 @@ public class CrudEdit<T> extends CrudElement<T> {
         CONFLICT
     }
 
+    private String nowStored(Context c, String value) {
+        return value.isEmpty() ? text(c, "crud.form.nowStoredNothing") : text(c, "crud.form.nowStored", value);
+    }
+
     // collects, for every field whose stored value differs from what saving
     // would write, what is stored right now, so that the editor can
     // reconcile knowingly: every hint says exactly what saving again would
@@ -454,7 +456,9 @@ public class CrudEdit<T> extends CrudElement<T> {
             if (entity_.isFile(property)) {
                 if (overwritten.contains(property)) {
                     var now = entity_.rawValue(stored, property);
-                    hints.put(property, null == now ? "" : entity_.isStoredFile(property) ? "a file of " + entity_.formattedValue(stored, property) : entity_.formattedValue(stored, property));
+                    hints.put(property, null == now ? text(c, "crud.form.nowStoredNothing") :
+                        entity_.isStoredFile(property) ? text(c, "crud.form.nowStoredFile", entity_.formattedValue(stored, property, admin_.textsFor(c))) :
+                        nowStored(c, entity_.formattedValue(stored, property, admin_.textsFor(c))));
                 }
                 continue;
             }
@@ -462,13 +466,13 @@ public class CrudEdit<T> extends CrudElement<T> {
             var submitted = entity_.inputValue(filled, property);
             if (!java.util.Objects.equals(now, submitted)) {
                 if (entity_.isPicking(property)) {
-                    hints.put(property, cappedNamesOf(pickedInstances(c, stored, property)));
+                    hints.put(property, nowStored(c, cappedNamesOf(c, pickedInstances(c, stored, property))));
                     continue;
                 }
 
                 var referenced = referencedInstance(c, stored, property);
                 var label = null == referenced ? entity_.valueLabel(property, entity_.rawValue(stored, property)) : referenced.name();
-                hints.put(property, now == null ? "" : label != null ? label : entity_.displayedAnswer(property, now));
+                hints.put(property, nowStored(c, now == null ? "" : label != null ? label : entity_.displayedAnswer(property, now, admin_.textsFor(c))));
             }
         }
         return hints;
@@ -507,9 +511,8 @@ public class CrudEdit<T> extends CrudElement<T> {
         return overwritten;
     }
 
-    private String conflictMessage() {
-        return "This " + entity_.getLabel() + " was changed while you were editing it. " +
-               "Each field that differs shows what is stored now, and saving again overwrites it.";
+    private String conflictMessage(Context c) {
+        return entityText(c, "crud.edit.changedMeanwhile");
     }
 
     private boolean validate(T instance, GenericQueryManager<T> manager) {

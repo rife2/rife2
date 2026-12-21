@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{v crud:lang/}}" dir="{{v crud:dir/}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,15 +9,15 @@
 {{v crud:head/}}
 </head>
 <body class="crud-admin{{v crud:entityClass/}}{{v crud:pageClass/}}">
-<a class="crud-skip" href="#crud-main-content">Skip to content</a>
+<a class="crud-skip" href="#crud-main-content"><!--v l10n:crud.skip/--></a>
 <header class="crud-header">
-  <button class="crud-menu-toggle" type="button" popovertarget="crud-main-menu">Menu</button>
+  <button class="crud-menu-toggle" type="button" popovertarget="crud-main-menu"><!--v l10n:crud.menu/--></button>
   <a class="crud-brand" href="{{v crud:dashboardUrl/}}">{{v crud:title/}}</a>
   <!--v crud:environment--><!--/v-->
   <!--v crud:links--><!--/v-->
 </header>
 <div class="crud-layout">
-<nav class="crud-menu" id="crud-main-menu" popover aria-label="Menu"><ul><!--v crud:menu--><!--/v--></ul></nav>
+<nav class="crud-menu" id="crud-main-menu" popover aria-label="{{v l10n:crud.menu/}}"><ul><!--v crud:menu--><!--/v--></ul></nav>
 <main class="crud-main" id="crud-main-content">
 <!--v crud:flash--><!--/v-->
 <!--v crud:content--><!--/v-->
@@ -28,7 +28,7 @@
 
 <!--b crud:menuItem--><li><a{{v crud:menuCurrent/}} href="{{v crud:menuUrl/}}"><!--v crud:menuLabel/--></a></li><!--/b-->
 <!--b crud:menuGroup--><li class="crud-menu-group"><span class="crud-menu-group-label" id="crud-menu-group-{{v crud:menuGroupIndex/}}"><!--v crud:menuGroupLabel/--></span><ul aria-labelledby="crud-menu-group-{{v crud:menuGroupIndex/}}"><!--v crud:menuGroupItems/--></ul></li><!--/b-->
-<!--b crud:links:present--><nav class="crud-links" aria-label="Links"><!--v crud:linkItems/--></nav><!--/b-->
+<!--b crud:links:present--><nav class="crud-links" aria-label="{{v l10n:crud.links/}}"><!--v crud:linkItems/--></nav><!--/b-->
 <!--b crud:linkItem--><a href="{{v crud:menuUrl/}}"><!--v crud:menuLabel/--></a><!--/b-->
 <!--b crud:linkItem:post--><form method="post" action="{{v crud:menuUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit"><!--v crud:menuLabel/--></button></form><!--/b-->
 <!--b crud:menuCurrent:present--> class="crud-current" aria-current="page"<!--/b-->
@@ -36,9 +36,9 @@
 <!--b crud:flash:present--><p class="crud-flash crud-flash-{{v crud:flashKind/}}" role="{{v crud:flashRole/}}">{{v crud:flashMessage/}}</p><!--/b-->
 
 <!--b crud:forbidden-->
-<h1>Not allowed</h1>
+<h1><!--v l10n:crud.forbidden.title/--></h1>
 <div class="crud-empty">
-  <p>You don't have access to the {{v crud:entityLabelPlural/}}.</p>
+  <p><!--v crud:forbiddenText/--></p>
 </div>
 <!--/b-->
 
@@ -48,7 +48,7 @@
 <!--/b-->
 
 <!--b crud:dashboard-->
-<h1>Overview</h1>
+<h1><!--v l10n:crud.overview/--></h1>
 <!--v crud:dashboardContent--><!--/v-->
 <!--v crud:cardList--><!--/v-->
 <!--v crud:dashboardAfter--><!--/v-->
@@ -56,7 +56,7 @@
 <!--b crud:cardList:present--><ul class="crud-cards"><!--v crud:cards--><!--/v--></ul><!--/b-->
 <!--b crud:cardList:empty-->
 <div class="crud-empty">
-  <p>There's nothing here for you to manage. The overview only shows what your roles give you access to.</p>
+  <p><!--v l10n:crud.overview.empty/--></p>
 </div>
 <!--/b-->
 <!--b crud:card--><li><a href="{{v crud:cardUrl/}}"><span class="crud-card-label">{{v crud:cardLabel/}}</span><span class="crud-card-count">{{v crud:cardCount/}}</span><!--v crud:cardSummary--><!--/v--></a></li><!--/b-->
@@ -73,57 +73,57 @@
 <!--v crud:filters--><!--/v-->
 <div class="crud-tablewrap">
 <table class="crud-table">
-<thead><tr><!--v crud:columnHeaders--><!--/v--><!--v crud:moveHeader--><!--/v--><th scope="col">Actions</th></tr></thead>
+<thead><tr><!--v crud:columnHeaders--><!--/v--><!--v crud:moveHeader--><!--/v--><th scope="col"><!--v l10n:crud.browse.actions/--></th></tr></thead>
 <tbody><!--v crud:rows--><!--/v--></tbody>
 </table>
 </div>
 <!--v crud:navigation--><!--/v-->
 <!--/b-->
-<!--b crud:addButton:present--><a class="crud-button crud-primary" href="{{v crud:addUrl/}}">Add {{v crud:entityLabel/}}</a><!--/b-->
-<!--b crud:addFirst:present--><a class="crud-button crud-primary" href="{{v crud:addUrl/}}">Add the first one</a><!--/b-->
-<!--b crud:showAll:present--> <a href="{{v crud:browseUrl/}}">Show all</a><!--/b-->
-<!--b crud:manualOrder:present--> <a href="{{v crud:manualOrderUrl/}}">Back to the manual order</a><!--/b-->
-<!--b crud:navigation:present--><nav class="crud-pages" aria-label="Pages">{{v crud:pages/}}</nav><!--/b-->
+<!--b crud:addButton:present--><a class="crud-button crud-primary" href="{{v crud:addUrl/}}"><!--v crud:addText/--></a><!--/b-->
+<!--b crud:addFirst:present--><a class="crud-button crud-primary" href="{{v crud:addUrl/}}"><!--v l10n:crud.browse.addFirst/--></a><!--/b-->
+<!--b crud:showAll:present--> <a href="{{v crud:browseUrl/}}"><!--v l10n:crud.browse.showAll/--></a><!--/b-->
+<!--b crud:manualOrder:present--> <a href="{{v crud:manualOrderUrl/}}"><!--v l10n:crud.browse.manualOrder/--></a><!--/b-->
+<!--b crud:navigation:present--><nav class="crud-pages" aria-label="{{v l10n:crud.browse.pages/}}">{{v crud:pages/}}</nav><!--/b-->
 <!--b crud:columnHeader--><th scope="col" class="{{v crud:columnClass/}}">{{v crud:columnLabel/}}</th><!--/b-->
 <!--b crud:columnHeader:sortable--><th scope="col" class="{{v crud:columnClass/}}"{{v crud:sortAria/}}><a class="crud-sort" href="{{v crud:sortUrl/}}">{{v crud:columnLabel/}}<!--v crud:sortMarker--><!--/v--></a></th><!--/b-->
 <!--b crud:sortAria:asc--> aria-sort="ascending"<!--/b-->
 <!--b crud:sortAria:desc--> aria-sort="descending"<!--/b-->
 <!--b crud:sortMarker:asc--> <span class="crud-sortmarker" aria-hidden="true">&#9650;</span><!--/b-->
 <!--b crud:sortMarker:desc--> <span class="crud-sortmarker" aria-hidden="true">&#9660;</span><!--/b-->
-<!--b crud:search:present--><form class="crud-search" method="get" action="{{v crud:searchUrl/}}"><!--v crud:searchState--><!--/v--><input type="search" name="crudSearch" value="{{v crud:searchTerm/}}" placeholder="Search" aria-label="Search {{v crud:entityLabelPlural/}}"><button class="crud-button" type="submit">Search</button></form><!--/b-->
+<!--b crud:search:present--><form class="crud-search" method="get" action="{{v crud:searchUrl/}}"><!--v crud:searchState--><!--/v--><input type="search" name="crudSearch" value="{{v crud:searchTerm/}}" placeholder="{{v crud:searchLabel/}}" aria-label="{{v crud:searchLabel/}}"><button class="crud-button" type="submit"><!--v l10n:crud.browse.search/--></button></form><!--/b-->
 <!--b crud:filters:present--><div class="crud-filters"><!--v crud:filterGroups--><!--/v--></div><!--/b-->
-<!--b crud:filterGroup--><nav class="crud-filter" aria-label="Filter by {{v crud:filterLabel/}}"><span class="crud-filter-label"><!--v crud:filterLabel/--></span><span class="crud-filter-options"><!--v crud:filterOptions--><!--/v--></span></nav><!--/b-->
+<!--b crud:filterGroup--><nav class="crud-filter" aria-label="{{v crud:filterAria/}}"><span class="crud-filter-label"><!--v crud:filterLabel/--></span><span class="crud-filter-options"><!--v crud:filterOptions--><!--/v--></span></nav><!--/b-->
 <!--b crud:filterOption--><a class="crud-filter-option" href="{{v crud:filterUrl/}}"><!--v crud:filterValue/--></a><!--/b-->
 <!--b crud:filterOption:current--><a class="crud-filter-option crud-filter-current" href="{{v crud:filterUrl/}}" aria-current="true"><!--v crud:filterValue/--></a><!--/b-->
-<!--b crud:moveHeader:present--><th scope="col" class="crud-move">Order</th><!--/b-->
-<!--b crud:row--><tr id="crud-row-{{v crud:rowId/}}"><!--v crud:cells--><!--/v--><!--v crud:moveCell--><!--/v--><td class="crud-actions" data-label="Actions"><!--v crud:rowActions--><!--/v--></td></tr><!--/b-->
+<!--b crud:moveHeader:present--><th scope="col" class="crud-move"><!--v l10n:crud.browse.order/--></th><!--/b-->
+<!--b crud:row--><tr id="crud-row-{{v crud:rowId/}}"><!--v crud:cells--><!--/v--><!--v crud:moveCell--><!--/v--><td class="crud-actions" data-label="{{v l10n:crud.browse.actions/}}"><!--v crud:rowActions--><!--/v--></td></tr><!--/b-->
 <!--b crud:cell--><td class="{{v crud:columnClass/}}" data-label="{{v crud:columnLabel/}}">{{v crud:cellContent/}}</td><!--/b-->
 <!--b crud:shown:text-->{{v crud:shownText/}}<!--/b-->
 <!--b crud:shown:reference--><a class="crud-reference" href="{{v crud:referenceUrl/}}"><!--v crud:shownText/--></a><!--/b-->
-<!--b crud:shown:file--><a class="crud-download" href="{{v crud:downloadUrl/}}">Download<span class="crud-hidden"> <!--v crud:shownText/--></span></a><!--/b-->
+<!--b crud:shown:file--><a class="crud-download" href="{{v crud:downloadUrl/}}" aria-label="{{v crud:shownText/}}"><!--v l10n:crud.file.download/--></a><!--/b-->
 <!--b crud:shown:bool--><span class="crud-bool crud-bool-{{v crud:boolClass/}}">{{v crud:shownText/}}</span><!--/b-->
 <!--b crud:shown:badge--><span class="crud-badge{{v crud:badgeStyle/}}">{{v crud:shownText/}}</span><!--/b-->
 <!--b crud:badgeStyle:present--> crud-badge-{{v crud:badgeStyleName/}}<!--/b-->
 <!--b crud:shown:html--><div class="crud-cell-html">{{v crud:shownHtml/}}</div><!--/b-->
-<!--b crud:moveCell:present--><td class="crud-move" data-label="Order"><!--v crud:moveActions--><!--/v--></td><!--/b-->
-<!--b crud:moveUp--><form method="post" action="{{v crud:moveUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit" title="Move up" aria-label="Move {{v crud:rowName/}} up">&#9650;</button></form><!--/b-->
+<!--b crud:moveCell:present--><td class="crud-move" data-label="{{v l10n:crud.browse.order/}}"><!--v crud:moveActions--><!--/v--></td><!--/b-->
+<!--b crud:moveUp--><form method="post" action="{{v crud:moveUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit" title="{{v crud:moveUpLabel/}}" aria-label="{{v crud:moveUpLabel/}}">&#9650;</button></form><!--/b-->
 <!--b crud:moveUp:disabled--><span class="crud-disabled" aria-hidden="true">&#9650;</span><!--/b-->
-<!--b crud:moveDown--><form method="post" action="{{v crud:moveUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit" title="Move down" aria-label="Move {{v crud:rowName/}} down">&#9660;</button></form><!--/b-->
+<!--b crud:moveDown--><form method="post" action="{{v crud:moveUrl/}}"><!--v route:inputs:--><!--/v--><button type="submit" title="{{v crud:moveDownLabel/}}" aria-label="{{v crud:moveDownLabel/}}">&#9660;</button></form><!--/b-->
 <!--b crud:moveDown:disabled--><span class="crud-disabled" aria-hidden="true">&#9660;</span><!--/b-->
 <!--b crud:entityPage--><a class="crud-button" href="{{v crud:entityPageUrl/}}">{{v crud:entityPageLabel/}}</a><!--/b-->
 <!--b crud:formPages--><div class="crud-formpages"><!--v crud:rowActions--><!--/v--></div><!--/b-->
-<!--b crud:rowPage--><a class="crud-button" href="{{v crud:rowPageUrl/}}">{{v crud:rowPageLabel/}}<span class="crud-hidden"> {{v crud:rowName/}}</span></a><!--/b-->
-<!--b crud:rowLink:newTab--><a class="crud-button" href="{{v crud:rowPageUrl/}}" target="_blank" rel="noopener"><!--v crud:rowPageLabel/--><span class="crud-hidden"> <!--v crud:rowName/-->, opens in a new tab</span></a><!--/b-->
-<!--b crud:editAction--><a class="crud-button" href="{{v crud:editUrl/}}">Edit<span class="crud-hidden"> {{v crud:rowName/}}</span></a><!--/b-->
-<!--b crud:deleteAction--><a class="crud-button crud-danger" href="{{v crud:deleteUrl/}}">Delete<span class="crud-hidden"> {{v crud:rowName/}}</span></a><!--/b-->
-<!--b crud:customAction--><form method="post" action="{{v crud:actionUrl/}}"><!--v route:inputs:--><!--/v--><button class="crud-button" type="submit">{{v crud:actionLabel/}}<span class="crud-hidden"> {{v crud:rowName/}}</span></button></form><!--/b-->
-<!--b crud:customAction:confirm--><form method="get" action="{{v crud:actionUrl/}}"><!--v crud:actionState--><!--/v--><button class="crud-button" type="submit">{{v crud:actionLabel/}}<span class="crud-hidden"> {{v crud:rowName/}}</span></button></form><!--/b-->
+<!--b crud:rowPage--><a class="crud-button" href="{{v crud:rowPageUrl/}}" aria-label="{{v crud:rowActionLabel/}}">{{v crud:rowPageLabel/}}</a><!--/b-->
+<!--b crud:rowLink:newTab--><a class="crud-button" href="{{v crud:rowPageUrl/}}" target="_blank" rel="noopener" aria-label="{{v crud:rowActionLabel/}}"><!--v crud:rowPageLabel/--></a><!--/b-->
+<!--b crud:editAction--><a class="crud-button" href="{{v crud:editUrl/}}" aria-label="{{v crud:editLabel/}}"><!--v l10n:crud.browse.edit/--></a><!--/b-->
+<!--b crud:deleteAction--><a class="crud-button crud-danger" href="{{v crud:deleteUrl/}}" aria-label="{{v crud:deleteLabel/}}"><!--v l10n:crud.browse.delete/--></a><!--/b-->
+<!--b crud:customAction--><form method="post" action="{{v crud:actionUrl/}}"><!--v route:inputs:--><!--/v--><button class="crud-button" type="submit" aria-label="{{v crud:rowActionLabel/}}">{{v crud:actionLabel/}}</button></form><!--/b-->
+<!--b crud:customAction:confirm--><form method="get" action="{{v crud:actionUrl/}}"><!--v crud:actionState--><!--/v--><button class="crud-button" type="submit" aria-label="{{v crud:rowActionLabel/}}">{{v crud:actionLabel/}}</button></form><!--/b-->
 <!--b crud:stateInput--><input type="hidden" name="{{v crud:stateName/}}" value="{{v crud:stateValue/}}"><!--/b-->
 
 <!--b crud:empty-->
 <div class="crud-toolbar"><h1>{{v crud:entityLabelPlural/}}</h1><!--v crud:entityPages--><!--/v--></div>
 <div class="crud-empty">
-  <p><!--v crud:emptyText-->Nothing here yet.<!--/v--></p>
+  <p><!--v crud:emptyText/--></p>
   <!--v crud:addFirst--><!--/v-->
 </div>
 <!--/b-->
@@ -137,7 +137,7 @@
 <!--v crud:filters--><!--/v-->
 <div class="crud-empty">
   <p><!--v crud:noresultsText/--></p>
-  <a class="crud-button" href="{{v crud:browseUrl/}}">Show all</a>
+  <a class="crud-button" href="{{v crud:browseUrl/}}"><!--v l10n:crud.browse.showAll/--></a>
 </div>
 <!--/b-->
 
@@ -152,7 +152,7 @@
 <!--v crud:fields--><!--/v-->
 <div class="crud-formactions">
   <button class="crud-button crud-primary" type="submit">{{v crud:submitLabel/}}</button>
-  <a class="crud-button" href="{{v crud:cancelUrl/}}">Cancel</a>
+  <a class="crud-button" href="{{v crud:cancelUrl/}}"><!--v l10n:crud.form.cancel/--></a>
 </div>
 </form>
 <!--v crud:related--><!--/v-->
@@ -162,14 +162,14 @@
 
 <!--b crud:delete-->
 <h1><!--v crud:formTitle/--></h1>
-<p class="crud-warning">This can't be undone.</p>
+<p class="crud-warning"><!--v l10n:crud.delete.warning/--></p>
 <dl class="crud-details"><!--v crud:details--><!--/v--></dl>
 <!--v crud:related--><!--/v-->
 <form class="crud-form" method="post" action="{{v crud:formUrl/}}">
 <!--v route:inputs:--><!--/v-->
 <div class="crud-formactions">
-  <button class="crud-button crud-danger crud-confirm" type="submit">Delete</button>
-  <a class="crud-button" href="{{v crud:cancelUrl/}}">Cancel</a>
+  <button class="crud-button crud-danger crud-confirm" type="submit"><!--v l10n:crud.delete.confirm/--></button>
+  <a class="crud-button" href="{{v crud:cancelUrl/}}"><!--v l10n:crud.form.cancel/--></a>
 </div>
 </form>
 <!--/b-->
@@ -181,16 +181,16 @@
 <!--v route:inputs:--><!--/v-->
 <div class="crud-formactions">
   <button class="crud-button crud-primary crud-confirm" type="submit">{{v crud:actionLabel/}}</button>
-  <a class="crud-button" href="{{v crud:cancelUrl/}}">Cancel</a>
+  <a class="crud-button" href="{{v crud:cancelUrl/}}"><!--v l10n:crud.form.cancel/--></a>
 </div>
 </form>
 <!--/b-->
 <!--b crud:relatedList--><section class="crud-related"><h2><!--v crud:relatedTitle/--></h2><ul><!--v crud:relatedItems/--></ul><!--v crud:relatedMore--><!--/v--></section><!--/b-->
 <!--b crud:relatedItem--><li><!--v crud:relatedName/--></li><!--/b-->
-<!--b crud:relatedMore:present--><p class="crud-related-more">and <!--v crud:relatedRest/--> more</p><!--/b-->
+<!--b crud:relatedMore:present--><p class="crud-related-more"><!--v crud:relatedMoreText/--></p><!--/b-->
 <!--b crud:formDetails:present--><dl class="crud-details crud-unentered">{{v crud:details/}}</dl><!--/b-->
 <!--b crud:detail--><dt class="{{v crud:columnClass/}}">{{v crud:detailLabel/}}</dt><dd class="{{v crud:columnClass/}}">{{v crud:detailValue/}}</dd><!--/b-->
-<!--b crud:detail:long--><dt class="{{v crud:columnClass/}}"><!--v crud:detailLabel/--></dt><dd class="{{v crud:columnClass/}} crud-long"><div class="crud-long-start"><!--v crud:detailValue/--></div><button class="crud-button" type="button" popovertarget="{{v crud:detailId/}}">Show all<span class="crud-hidden"> of <!--v crud:detailLabel/--></span></button><div class="crud-long-full" id="{{v crud:detailId/}}" popover role="dialog" aria-labelledby="{{v crud:detailId/}}-label"><h2 id="{{v crud:detailId/}}-label"><!--v crud:detailLabel/--></h2><div class="crud-long-text" role="group" aria-labelledby="{{v crud:detailId/}}-label" tabindex="0" autofocus><!--v crud:detailValue/--></div><button class="crud-button" type="button" popovertarget="{{v crud:detailId/}}" popovertargetaction="hide">Close</button></div></dd><!--/b-->
+<!--b crud:detail:long--><dt class="{{v crud:columnClass/}}"><!--v crud:detailLabel/--></dt><dd class="{{v crud:columnClass/}} crud-long"><div class="crud-long-start"><!--v crud:detailValue/--></div><button class="crud-button" type="button" popovertarget="{{v crud:detailId/}}" aria-label="{{v crud:showAllLabel/}}"><!--v l10n:crud.details.showAll/--></button><div class="crud-long-full" id="{{v crud:detailId/}}" popover role="dialog" aria-labelledby="{{v crud:detailId/}}-label"><h2 id="{{v crud:detailId/}}-label"><!--v crud:detailLabel/--></h2><div class="crud-long-text" role="group" aria-labelledby="{{v crud:detailId/}}-label" tabindex="0" autofocus><!--v crud:detailValue/--></div><button class="crud-button" type="button" popovertarget="{{v crud:detailId/}}" popovertargetaction="hide"><!--v l10n:crud.details.close/--></button></div></dd><!--/b-->
 <!--b crud:baseline:present--><input type="hidden" name="crudBaseline" value="{{v crud:baselineDigest/}}"><!--v crud:fileBaselines--><!--/v--><!--/b-->
 <!--b crud:fileBaseline--><input type="hidden" name="crudFileBaseline" value="{{v crud:fileBaseline/}}"><!--/b-->
 </body>

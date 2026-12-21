@@ -74,16 +74,16 @@ class CrudMeetupsTest {
         // the first of the next doesn't move into the one before
         var last_of_winter = page.getElementById("crud-row-3");
         assertEquals(1, last_of_winter.select("td.crud-move button").size());
-        assertEquals("Move up", last_of_winter.selectFirst("td.crud-move button").attr("title"));
+        assertEquals("Move Continuations, slowly up", last_of_winter.selectFirst("td.crud-move button").attr("title"));
         var first_of_spring = page.getElementById("crud-row-4");
         assertEquals(1, first_of_spring.select("td.crud-move button").size());
         assertEquals("Move Templates without logic down", first_of_spring.selectFirst("td.crud-move button").attr("aria-label"));
 
-        page = admin_.press(last_of_winter, "Move up");
+        page = admin_.press(last_of_winter, "Move Continuations, slowly up");
         assertEquals(List.of("Hypermedia in 2027", "Continuations, slowly", "Lightning talks", "Templates without logic", "Migrations that survive"), column(page, "title"));
         assertEquals("crud-row-3", admin_.targetRow(page).id());
 
-        page = admin_.press(page.getElementById("crud-row-4"), "Move down");
+        page = admin_.press(page.getElementById("crud-row-4"), "Move Templates without logic down");
         assertEquals(List.of("Hypermedia in 2027", "Continuations, slowly", "Lightning talks", "Migrations that survive", "Templates without logic"), column(page, "title"));
     }
 
@@ -110,7 +110,7 @@ class CrudMeetupsTest {
         // and removing one from the middle lets the others close the gap
         page = admin_.submit(admin_.open("/meetups/talks/delete/2"), "form.crud-form");
         assertEquals("Talk \"Lightning talks\" has been deleted.", flash(page));
-        page = admin_.press(row(page, "Winter Meetup"), "Move down");
+        page = admin_.press(row(page, "Winter Meetup"), "Move Hypermedia in 2027 down");
         assertEquals(List.of("Continuations, slowly", "Hypermedia in 2027", "Closing words"), column(page, "title").subList(0, 3));
     }
 

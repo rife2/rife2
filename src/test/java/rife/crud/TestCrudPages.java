@@ -167,7 +167,7 @@ public class TestCrudPages {
         var id = addArticle("Kept", "published");
 
         var browse = conversation.doRequest("/admin/crudArticle").getText();
-        assertTrue(browse.contains("href=\"http://localhost/admin/crudArticle/page/history/" + id + "\">History<span class=\"crud-hidden\"> Kept</span></a>"), browse);
+        assertTrue(browse.contains("href=\"http://localhost/admin/crudArticle/page/history/" + id + "\" aria-label=\"History Kept\">History</a>"), browse);
 
         var history = conversation.doRequest("/admin/crudArticle/page/history/" + id).getText();
         assertTrue(history.contains("<h1>History of Kept</h1>"), history);
@@ -197,7 +197,7 @@ public class TestCrudPages {
         assertFalse(browse.contains("/admin/crudArticle/page/review/" + published), browse);
         // and so does its edit page
         var edit = conversation.doRequest("/admin/crudArticle/edit/" + draft).getText();
-        assertTrue(edit.contains("<div class=\"crud-formpages\"><a class=\"crud-button\" href=\"http://localhost/admin/crudArticle/page/review/" + draft + "\">Review<span class=\"crud-hidden\"> Draft</span></a></div>"), edit);
+        assertTrue(edit.contains("<div class=\"crud-formpages\"><a class=\"crud-button\" href=\"http://localhost/admin/crudArticle/page/review/" + draft + "\" aria-label=\"Review Draft\">Review</a></div>"), edit);
         assertFalse(conversation.doRequest("/admin/crudArticle/edit/" + published).getText().contains("crud-formpages"));
 
         assertTrue(conversation.doRequest("/admin/crudArticle/page/review/" + draft).getText().contains("<p>Reviewing</p>"));

@@ -1251,7 +1251,7 @@ public class TestCrudAdmin {
         // the box still holds what was searched for
         assertTrue(filtered.contains("name=\"crudSearch\" value=\"ALPHA\""), filtered);
         // and the rows can't be moved between neighbours the page doesn't show
-        assertFalse(filtered.contains("Move up"), filtered);
+        assertFalse(filtered.contains("class=\"crud-move\""), filtered);
 
         var by_status = conversation_.doRequest("/admin/crudArticle?crudSearch=published").getText();
         assertTrue(by_status.contains("Gamma alpha"), by_status);
@@ -1283,7 +1283,7 @@ public class TestCrudAdmin {
         // without a sort the ordinal is the order, and the rows can be moved
         var plain = conversation_.doRequest("/admin/crudArticle").getText();
         assertTrue(plain.indexOf("Banana") < plain.indexOf("Apple"), plain);
-        assertTrue(plain.contains("Move up"), plain);
+        assertTrue(plain.contains("class=\"crud-move\""), plain);
         // the headers say how to sort them
         assertTrue(plain.contains("crudSort=title"), plain);
 
@@ -1294,7 +1294,7 @@ public class TestCrudAdmin {
         assertTrue(ascending.contains("aria-sort=\"ascending\""), ascending);
         assertTrue(ascending.contains("crudDir=desc"), ascending);
         // and the rows can't be moved between neighbours the page doesn't show
-        assertFalse(ascending.contains("Move up"), ascending);
+        assertFalse(ascending.contains("class=\"crud-move\""), ascending);
 
         var descending = conversation_.doRequest("/admin/crudArticle?crudSort=title&crudDir=desc").getText();
         assertTrue(descending.indexOf("Cherry") < descending.indexOf("Banana"), descending);

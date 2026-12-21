@@ -285,7 +285,7 @@ class CrudHelpdeskTest {
         var page = admin_.open("/helpdesk/agents");
         assertEquals("mailto:ada@example.com", row(page, "Ada Okafor").selectFirst(".crud-cell-html a").attr("href"));
         // the buttons of a row name it for somebody who can't see which row they're in
-        assertEquals("Edit Ada Okafor", row(page, "Ada Okafor").selectFirst("a.crud-button").text());
+        assertEquals("Edit Ada Okafor", row(page, "Ada Okafor").selectFirst("a.crud-button").attr("aria-label"));
 
         page = admin_.submit(admin_.press(row(page, "Ada Okafor"), "Delete"), "form.crud-form");
         assertEquals("Ada Okafor still has 2 tickets.", flash(page));

@@ -379,18 +379,18 @@ class CrudNewsroomTest {
         assertEquals(List.of("Home", "News", "Culture", "Sport"), column(page, "label"));
         assertEquals("Order", page.selectFirst("th.crud-move").text());
         // the first can't go up and the last can't go down
-        assertTrue(row(page, "Home").select("button[title=Move up]").isEmpty());
-        assertTrue(row(page, "Sport").select("button[title=Move down]").isEmpty());
-        assertEquals("Move Sport up", row(page, "Sport").selectFirst("button[title=Move up]").attr("aria-label"));
+        assertTrue(row(page, "Home").select("button[title$=up]").isEmpty());
+        assertTrue(row(page, "Sport").select("button[title$=down]").isEmpty());
+        assertEquals("Move Sport up", row(page, "Sport").selectFirst("button[title='Move Sport up']").attr("aria-label"));
 
-        page = chiara.press(row(page, "Sport"), "Move up");
+        page = chiara.press(row(page, "Sport"), "Move Sport up");
         assertEquals(List.of("Home", "News", "Sport", "Culture"), column(page, "label"));
         assertEquals("Sport", chiara.targetRow(page).child(0).text());
         assertNull(flash(page));
 
         // home stays first, so it has no move buttons and nothing moves past it
         assertTrue(row(page, "Home").select(".crud-move button").isEmpty());
-        assertTrue(row(page, "News").select("button[title=Move up]").isEmpty());
+        assertTrue(row(page, "News").select("button[title$=up]").isEmpty());
         var form = chiara.press(row(page, "Sport"), "Edit");
         page = chiara.submitTo(form, "form.crud-form", ADMIN + "menu/move/2/up");
         assertEquals("Menu item \"Home\" stays where it is, so Menu item \"News\" can't be moved past it.", flash(page));
@@ -428,7 +428,7 @@ class CrudNewsroomTest {
         page = chiara.submit(chiara.press(row(page, "Culture"), "Delete"), "form.crud-form");
         assertEquals("Menu item \"Culture\" has been deleted.", flash(page));
         assertEquals(List.of("Home", "News", "Sport", "Tides"), column(page, "label"));
-        page = chiara.press(row(page, "Tides"), "Move up");
+        page = chiara.press(row(page, "Tides"), "Move Tides up");
         assertEquals(List.of("Home", "News", "Tides", "Sport"), column(page, "label"));
     }
 }

@@ -39,7 +39,7 @@ public class CrudMove<T> extends CrudElement<T> {
         var upwards = "up".equals(c.parameter("crudDirection"));
         var id = requestedIdentifier(c);
         if (!entity_.getOptions().isMovable()) {
-            warn(c, entity_.getLabelPlural() + " can't be moved.");
+            warn(c, entitiesText(c, "crud.move.notAllowed"));
             redirectToBrowse(c);
             return;
         }
@@ -62,7 +62,7 @@ public class CrudMove<T> extends CrudElement<T> {
                 missingInstance(c);
                 return;
             }
-            case CONFLICT -> warn(c, "This " + entity_.getLabel() + " was changed at the same time and hasn't been moved, try again.");
+            case CONFLICT -> warn(c, entityText(c, "crud.move.conflict"));
             case REFUSED -> warn(c, refusalMessage(c));
             case MOVED, UNCHANGED -> {
             }
@@ -110,14 +110,14 @@ public class CrudMove<T> extends CrudElement<T> {
                 if (moving != null) {
                     forceRequestedIdentifier(moving, id);
                     if (!entity_.getOptions().isMovable(c, moving)) {
-                        refused(c, named(c, moving) + " stays where it is.");
+                        refused(c, text(c, "crud.move.stays", named(c, moving)));
                         outcome[0] = Outcome.REFUSED;
                         return;
                     }
                     var other_id = sequence.neighbour(id, restriction, upwards);
                     var other = null == other_id ? null : manager.restore(other_id);
                     if (other != null && !entity_.getOptions().isMovable(c, other)) {
-                        refused(c, named(c, other) + " stays where it is, so " + named(c, moving) + " can't be moved past it.");
+                        refused(c, text(c, "crud.move.blocked", named(c, other), named(c, moving)));
                         outcome[0] = Outcome.REFUSED;
                         return;
                     }
