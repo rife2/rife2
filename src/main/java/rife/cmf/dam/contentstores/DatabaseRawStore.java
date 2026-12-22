@@ -115,9 +115,8 @@ public abstract class DatabaseRawStore extends DbQueryManager implements Content
 
         try {
             result = inTransaction(() -> {
-                if (executeUpdate(deleteContentChunk, s -> s.setInt("contentId", id)) == 0) {
-                    return false;
-                }
+                // empty content has no chunks
+                executeUpdate(deleteContentChunk, s -> s.setInt("contentId", id));
 
                 return executeUpdate(deleteContentInfo, s -> s.setInt("contentId", id)) != 0;
             });

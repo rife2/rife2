@@ -1028,6 +1028,20 @@ public class TestDatabaseRawStore {
 
     @ParameterizedTest
     @ArgumentsSource(TestDatasources.class)
+    void testDeleteEmptyContentData(Datasource datasource) {
+        setup(datasource);
+        try {
+            var manager = DatabaseContentFactory.instance(datasource);
+            assertTrue(manager.storeContent("/rawdata", new Content(MimeType.RAW, new ByteArrayInputStream(new byte[0])), null));
+            assertTrue(manager.deleteContent("/rawdata"));
+            assertFalse(manager.hasContentData("/rawdata"));
+        } finally {
+            tearDown(datasource);
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
     void testDeleteContentDataUnknown(Datasource datasource) {
         setup(datasource);
         try {
