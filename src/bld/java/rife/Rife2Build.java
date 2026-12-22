@@ -226,6 +226,13 @@ public class Rife2Build extends AbstractRife2Build {
             new File(nativeConfigDirectory_, "META-INF/native-image/rife-templates"));
     }
 
+    @BuildCommand(value = "crud-texts-wiki", summary = "Updates the tables of the CRUD-Texts wiki page from the CRUD texts [wiki directory, ../rife2.wiki by default]")
+    public void crudTextsWiki()
+    throws Exception {
+        var wiki = arguments().isEmpty() ? new File(workDirectory().getAbsoluteFile().getParentFile(), "rife2.wiki") : new File(arguments().remove(0));
+        CrudTextsWiki.update(new File(srcMainResourcesDirectory(), "rife/crud/CrudTexts.properties").toPath(), wiki.toPath());
+    }
+
     // every precompiled template class is instantiated reflectively at
     // runtime, so each template resource needs a reflection entry for
     // GraalVM native image; generating them from the actual template

@@ -393,7 +393,7 @@ and [RIFE2 Javadocs](https://rife2.github.io/rife2/).**
 ## Working on RIFE2
 
 When you change a text of the CRUD administration in `CrudTexts.properties`,
-`Tools/crud-texts-wiki.py` updates the tables of the
+`./bld crud-texts-wiki` updates the tables of the
 [CRUD-Texts](https://github.com/rife2/rife2/wiki/CRUD-Texts) wiki page, in a
 checkout of the wiki at `../rife2.wiki` or at the path that you give it.
 
