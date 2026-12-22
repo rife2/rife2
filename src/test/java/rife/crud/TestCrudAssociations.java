@@ -153,7 +153,7 @@ public class TestCrudAssociations {
     void testAnInstanceListsWhatHoldsItOnce() {
         var edit = conversation(both()).doRequest("/admin/crudFriend/edit/" + ada_).getText();
         // the collection of the emails is the same list, which isn't repeated
-        assertTrue(edit.contains("<section class=\"crud-related\"><h2>CrudEmails with this Friend</h2><ul><li><a class=\"crud-reference\" href=\"http://localhost/admin/crudEmail/edit/" + adaMail_ + "\">ada@example.com</a></li></ul></section>"), edit);
+        assertTrue(edit.contains("<section class=\"crud-related\"><h2>CrudEmails with this Friend</h2><ul><li><a class=\"crud-reference\" href=\"http://localhost/admin/crudEmail/edit/" + adaMail_ + "\">ada@example.com</a></li></ul><a class=\"crud-related-link\" href=\"http://localhost/admin/crudEmail?crudFilter.friend=" + ada_ + "\""), edit);
         assertEquals(1, edit.split("crud-related\"").length - 1, edit);
 
         var lowered = conversation(both().texts("rife.crud.texts.Lowered")).doRequest("/admin/crudFriend/edit/" + ada_).getText();

@@ -5,6 +5,8 @@
 package rife.crud;
 
 import rife.crud.exceptions.*;
+import rife.cmf.dam.ContentQueryManager;
+import rife.config.RifeConfig;
 import rife.database.querymanagers.generic.GenericQueryManagerFactory;
 import rife.database.Datasource;
 import rife.database.DbConnection;
@@ -655,7 +657,25 @@ public class CrudAdmin extends Router {
     // a query, so that a connection that can't be established or a table
     // that can't be read isn't mistaken for a table that isn't there
     private boolean hasStructure(GenericQueryManager<?> manager) {
-        var table = manager.getTable();
+        return hasTable(manager.getTable());
+    }
+
+    // deletes what the content management framework keeps for an instance; a
+    // table of its own doesn't say which class its content is stored under,
+    // so that content is left to a hook
+    void deleteContent(CrudEntity<?> entity, int id) {
+        var properties = entity.contentProperties();
+        if (properties.isEmpty() || entity.getOptions().table() != null ||
+            !hasTable(RifeConfig.cmf().getTableContentInfo())) {
+            return;
+        }
+        var contents = new ContentQueryManager<>(datasource_, entity.getBeanClass());
+        for (var property : properties) {
+            contents.getContentManager().deleteContent(contents.buildCmfPath(id, property));
+        }
+    }
+
+    private boolean hasTable(String table) {
         // the tables are read through the connection, which the other
         // threads have to keep off until then
         return new DbQueryManager(datasource_).reserveConnection(new DbConnectionUser<Boolean, Object>() {
@@ -712,6 +732,9 @@ public class CrudAdmin extends Router {
                     throw new UnknownMenuEntryException(group.getKey(), entry);
                 }
             }
+        }
+        for (var entity : entities_) {
+            entity.verifyReferenceFilters(property -> referencedEntity(entity, property) != null);
         }
         // every operation is a form that changes something, which another
         // site can submit in the name of somebody who is logged in

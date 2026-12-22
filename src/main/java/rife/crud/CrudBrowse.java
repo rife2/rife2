@@ -29,8 +29,9 @@ import java.util.Set;
  * {@code listed}, in the order of their {@code position} constraints, and
  * each row provides the operations that apply to its instance.
  * <p>The instances of an entity that is ordered manually are shown in the
- * order of their ordinal, the others in the order of their identifier, so
- * that paging through them shows each of them exactly once.
+ * order of their ordinal, the others in the default order of their bean or
+ * otherwise in the order of their identifier, so that paging through them
+ * shows each of them exactly once.
  * <p>The table is searched through the columns that hold text and the
  * properties that are {@linkplain CrudEntityOptions#searchAlso searched as well},
  * without regard for case, filtered on the properties that have a
@@ -95,20 +96,15 @@ public class CrudBrowse<T> extends CrudElement<T> {
         // the order that the page opens in stays out of its links, like the
         // order of a page that has none
         var requested = sort;
-        if (null == sort && entity_.getOptions().sortBy() != null) {
-            sort = entity_.getOptions().sortBy();
-            descending = entity_.getOptions().isSortDescending();
+        var orders = entity_.openingOrder();
+        if (sort != null) {
+            orders = List.of(new CrudEntity.Order(sort, descending));
+        } else if (!orders.isEmpty()) {
+            sort = orders.get(0).property();
+            descending = orders.get(0).descending();
         }
 
-        // a filter value that the property can't hold is left out, like a
-        // sort that was typed into the URL
-        var filters = new LinkedHashMap<String, String>();
-        for (var property : entity_.getOptions().filters()) {
-            var value = c.parameter(FILTER_PREFIX + property);
-            if (value != null && entity_.filterValues(property).contains(value)) {
-                filters.put(property, value);
-            }
-        }
+        var filters = activeFilters(c);
         var narrowed = search != null || !filters.isEmpty();
 
         var limit = entity_.getOptions().getPageSize();
@@ -116,7 +112,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
         int count;
         if (narrowed) {
             var count_query = manager.getCountQuery();
-            narrow(count_query, search, filters);
+            narrow(c, count_query, manager, search, filters);
             count = manager.count(count_query);
         } else {
             count = manager.count();
@@ -130,7 +126,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
         t.setValueEncoded("crud:entityLabelPlural", entity_.getLabelPlural());
         t.setValueEncoded("crud:addText", entityText(c, "crud.browse.add"));
         t.setValueEncoded("crud:searchLabel", entitiesText(c, "crud.browse.searchLabel"));
-        t.setValueEncoded("crud:addUrl", c.urlFor(routes.add));
+        t.setValueEncoded("crud:addUrl", c.urlFor(routes.add).params(filterParameters(referenceFilters(c))));
         if (entity_.getOptions().isAddable()) {
             t.setBlock("crud:addButton", "crud:addButton:present");
             t.setBlock("crud:addFirst", "crud:addFirst:present");
@@ -158,17 +154,14 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 sorting.put("crudDir", new String[]{"desc"});
             }
         }
-        var filtering = new LinkedHashMap<String, String[]>();
-        for (var filter : filters.entrySet()) {
-            filtering.put(FILTER_PREFIX + filter.getKey(), new String[]{filter.getValue()});
-        }
+        var filtering = filterParameters(filters);
 
         // the label leads, since a sentence would lowercase it and break
         // labels like IDs
         String count_text;
         var described = new ArrayList<String>();
         for (var filter : filters.entrySet()) {
-            described.add(text(c, "crud.browse.countFilter", entity_.getPropertyLabel(filter.getKey()), entity_.shownValue(filter.getKey(), filter.getValue(), admin_.textsFor(c))));
+            described.add(text(c, "crud.browse.countFilter", entity_.getPropertyLabel(filter.getKey()), filterText(c, filter.getKey(), filter.getValue())));
         }
         var filtered = String.join(text(c, "crud.list.separator"), described);
         if (search != null && !filters.isEmpty()) {
@@ -221,9 +214,14 @@ public class CrudBrowse<T> extends CrudElement<T> {
         }
 
         t.blankValue("crud:filters");
-        if (!entity_.getOptions().filters().isEmpty()) {
+        // a reference that's filtered on shows even when it isn't offered,
+        // so that it's clear what the list is limited to
+        var offered = new LinkedHashSet<>(entity_.getOptions().filters());
+        offered.addAll(filters.keySet());
+        offered.removeIf(property -> null == entity_.filterValues(property) && !isReferenceFilter(c, property));
+        if (!offered.isEmpty()) {
             t.blankValue("crud:filterGroups");
-            for (var property : entity_.getOptions().filters()) {
+            for (var property : offered) {
                 // a filter changes what the page shows, so it starts on the
                 // first page again, with the rest of the state kept
                 var others = new LinkedHashMap<>(sorting);
@@ -237,12 +235,16 @@ public class CrudBrowse<T> extends CrudElement<T> {
                 t.setValueEncoded("crud:filterLabel", entity_.getPropertyLabel(property));
                 t.setValueEncoded("crud:filterAria", text(c, "crud.browse.filterBy", entity_.getPropertyLabel(property)));
                 t.blankValue("crud:filterOptions");
+                if (isReferenceFilter(c, property) && entity_.getOptions().filters().contains(property)) {
+                    appendReferenceFilter(c, t, property, current, others);
+                    continue;
+                }
                 t.setValueEncoded("crud:filterUrl", c.urlFor(routes.browse).params(others));
                 t.setValueEncoded("crud:filterValue", text(c, "crud.browse.filterAll"));
                 t.appendBlock("crud:filterOptions", null == current ? "crud:filterOption:current" : "crud:filterOption");
-                for (var value : entity_.filterValues(property)) {
+                for (var value : isReferenceFilter(c, property) ? List.of(current) : entity_.filterValues(property)) {
                     t.setValueEncoded("crud:filterUrl", c.urlFor(routes.browse).params(others).param(FILTER_PREFIX + property, value));
-                    t.setValueEncoded("crud:filterValue", entity_.shownValue(property, value, admin_.textsFor(c)));
+                    t.setValueEncoded("crud:filterValue", filterText(c, property, value));
                     t.appendBlock("crud:filterOptions", value.equals(current) ? "crud:filterOption:current" : "crud:filterOption");
                 }
                 t.appendBlock("crud:filterGroups", "crud:filterGroup");
@@ -280,13 +282,15 @@ public class CrudBrowse<T> extends CrudElement<T> {
         // is told what the order is, so there's always an order by
         var query = entity_.restoreQueryWithoutFiles(manager).limit(limit).offset(offset);
         if (narrowed) {
-            narrow(query, search, filters);
+            narrow(c, query, manager, search, filters);
         }
         if (sort != null) {
-            query.orderBy(entity_.getColumnName(sort), descending ? Select.DESC : Select.ASC);
-            // rows that tie on the sorted column would drift between pages,
+            for (var order : orders) {
+                query.orderBy(entity_.getColumnName(order.property()), order.descending() ? Select.DESC : Select.ASC);
+            }
+            // rows that tie on the sorted columns would drift between pages,
             // so the identifier pins them
-            if (!sort.equals(entity_.getIdentifier())) {
+            if (orders.stream().noneMatch(order -> order.property().equals(entity_.getIdentifier()))) {
                 query.orderBy(entity_.getIdentifierColumn());
             }
         } else if (entity_.isOrdered()) {
@@ -456,13 +460,43 @@ public class CrudBrowse<T> extends CrudElement<T> {
         return result.toString();
     }
 
+    private String filterText(Context c, String property, String value) {
+        return isReferenceFilter(c, property) ? filteredName(c, property, value) : entity_.shownValue(property, value, admin_.textsFor(c));
+    }
+
+    // a select stays compact with more instances than links would
+    private void appendReferenceFilter(Context c, Template t, String property, String current, Map<String, String[]> others) {
+        t.setValueEncoded("crud:filterUrl", c.urlFor(admin_.routes(entity_).browse));
+        t.setValue("crud:filterState", stateInputs(t, others));
+        t.setValueEncoded("crud:filterName", FILTER_PREFIX + property);
+        t.setValueEncoded("crud:optionValue", "");
+        t.setValueEncoded("crud:optionLabel", text(c, "crud.browse.filterAll"));
+        t.appendBlock("crud:filterOptions", "crud:filterChoice");
+        var choices = new ArrayList<>(referredChoices(c, property));
+        if (current != null && choices.stream().noneMatch(choice -> choice.value().equals(current))) {
+            choices.add(new Choice(current, current, false));
+        }
+        for (var choice : choices) {
+            t.setValueEncoded("crud:optionValue", choice.value());
+            t.setValueEncoded("crud:optionLabel", choice.label());
+            t.appendBlock("crud:filterOptions", choice.value().equals(current) ? "crud:filterChoice:current" : "crud:filterChoice");
+        }
+        t.appendBlock("crud:filterGroups", "crud:filterSelect");
+    }
+
     // restricts a query to the instances that the search and every filter
     // match, the search as one group of alternatives
-    private void narrow(AbstractWhereDelegateQuery<?, ?> query, String search, Map<String, String> filters) {
+    private void narrow(Context c, AbstractWhereDelegateQuery<?, ?> query, GenericQueryManager<T> manager, String search, Map<String, String> filters) {
         if (search != null) {
-            applySearch(query, search);
+            applySearch(c, query, search);
         }
+        var references = new LinkedHashMap<>(filters);
+        references.keySet().removeIf(property -> !isReferenceFilter(c, property));
+        narrowByReferences(query, manager, references);
         for (var filter : filters.entrySet()) {
+            if (references.containsKey(filter.getKey())) {
+                continue;
+            }
             var column = entity_.getColumnName(filter.getKey());
             var value = filter.getValue();
             switch (entity_.valueKind(filter.getKey())) {
@@ -480,7 +514,7 @@ public class CrudBrowse<T> extends CrudElement<T> {
     // underscore matches the typed text instead of everything, with an
     // escape character that no string literal treats specially on any of
     // the databases, so the usual value quoting keeps it apart from the SQL
-    private void applySearch(AbstractWhereDelegateQuery<?, ?> query, String search) {
+    private void applySearch(Context c, AbstractWhereDelegateQuery<?, ?> query, String search) {
         // the escape character itself comes first, so that the ones that the
         // wildcards are escaped with aren't escaped again
         var escaped = search.toLowerCase(Locale.ROOT)
@@ -494,7 +528,8 @@ public class CrudBrowse<T> extends CrudElement<T> {
             var clause = "LOWER(" + column + ") LIKE " + term + " ESCAPE '!'";
             // a value with a label shows that label, so the label is what
             // it's found by, rather than the value that's stored
-            var labels = entity_.getOptions().getValueLabels(property);
+            var given = givenChoices(c, entity_, property);
+            var labels = given != null ? given : entity_.getOptions().getValueLabels(property);
             if (!labels.isEmpty()) {
                 var labelled = new ArrayList<String>();
                 var matching = new ArrayList<String>();
@@ -505,14 +540,23 @@ public class CrudBrowse<T> extends CrudElement<T> {
                         matching.add(value);
                     }
                 }
-                clause = "(" + clause + " AND " + column + " NOT IN (" + String.join(", ", labelled) + "))";
+                clause = "(" + clause + " AND NOT " + among(column, labelled) + ")";
                 if (!matching.isEmpty()) {
-                    clause += " OR " + column + " IN (" + String.join(", ", matching) + ")";
+                    clause += " OR " + among(column, matching);
                 }
             }
             alternatives.add(clause);
         }
         query.where("(" + String.join(" OR ", alternatives) + ")");
+    }
+
+    // Oracle refuses a list of more than a thousand values
+    static String among(String column, List<String> values) {
+        var lists = new ArrayList<String>();
+        for (var i = 0; i < values.size(); i += 1000) {
+            lists.add(column + " IN (" + String.join(", ", values.subList(i, Math.min(i + 1000, values.size()))) + ")");
+        }
+        return "(" + String.join(" OR ", lists) + ")";
     }
 
     // the moves that a movable condition refuses, as "id/up" and "id/down":

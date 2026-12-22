@@ -95,6 +95,9 @@
 <!--b crud:filterGroup--><nav class="crud-filter" aria-label="{{v crud:filterAria/}}"><span class="crud-filter-label"><!--v crud:filterLabel/--></span><span class="crud-filter-options"><!--v crud:filterOptions--><!--/v--></span></nav><!--/b-->
 <!--b crud:filterOption--><a class="crud-filter-option" href="{{v crud:filterUrl/}}"><!--v crud:filterValue/--></a><!--/b-->
 <!--b crud:filterOption:current--><a class="crud-filter-option crud-filter-current" href="{{v crud:filterUrl/}}" aria-current="true"><!--v crud:filterValue/--></a><!--/b-->
+<!--b crud:filterSelect--><form class="crud-filter" method="get" action="{{v crud:filterUrl/}}"><!--v crud:filterState--><!--/v--><span class="crud-filter-label"><!--v crud:filterLabel/--></span><span class="crud-filter-options"><select class="crud-filter-select" name="{{v crud:filterName/}}" aria-label="{{v crud:filterAria/}}"><!--v crud:filterOptions--><!--/v--></select><button class="crud-button" type="submit"><!--v l10n:crud.browse.filterApply/--></button></span></form><!--/b-->
+<!--b crud:filterChoice--><option value="{{v crud:optionValue/}}"><!--v crud:optionLabel/--></option><!--/b-->
+<!--b crud:filterChoice:current--><option value="{{v crud:optionValue/}}" selected><!--v crud:optionLabel/--></option><!--/b-->
 <!--b crud:moveHeader:present--><th scope="col" class="crud-move"><!--v l10n:crud.browse.order/--></th><!--/b-->
 <!--b crud:row--><tr id="crud-row-{{v crud:rowId/}}"><!--v crud:cells--><!--/v--><!--v crud:moveCell--><!--/v--><td class="crud-actions" data-label="{{v l10n:crud.browse.actions/}}"><!--v crud:rowActions--><!--/v--></td></tr><!--/b-->
 <!--b crud:cell--><td class="{{v crud:columnClass/}}" data-label="{{v crud:columnLabel/}}">{{v crud:cellContent/}}</td><!--/b-->
@@ -133,6 +136,7 @@
   <h1>{{v crud:entityLabelPlural/}}</h1>
   <!--v crud:search--><!--/v-->
   <!--v crud:entityPages--><!--/v-->
+  <!--v crud:addButton--><!--/v-->
 </div>
 <!--v crud:filters--><!--/v-->
 <div class="crud-empty">
@@ -185,7 +189,11 @@
 </div>
 </form>
 <!--/b-->
-<!--b crud:relatedList--><section class="crud-related"><h2><!--v crud:relatedTitle/--></h2><ul><!--v crud:relatedItems/--></ul><!--v crud:relatedMore--><!--/v--></section><!--/b-->
+<!--b crud:relatedList--><section class="crud-related"><h2><!--v crud:relatedTitle/--></h2><!--v crud:relatedBody/--><!--v crud:relatedMore--><!--/v--><!--v crud:relatedLinks--><!--/v--></section><!--/b-->
+<!--b crud:relatedSome--><ul><!--v crud:relatedItems/--></ul><!--/b-->
+<!--b crud:relatedNone--><p class="crud-related-more"><!--v l10n:crud.browse.empty/--></p><!--/b-->
+<!--b crud:relatedAll--><a class="crud-related-link" href="{{v crud:relatedAllUrl/}}" aria-label="{{v crud:relatedAllLabel/}}"><!--v l10n:crud.browse.showAll/--></a><!--/b-->
+<!--b crud:relatedAdd--><a class="crud-related-link" href="{{v crud:relatedAddUrl/}}"><!--v crud:relatedAddText/--></a><!--/b-->
 <!--b crud:relatedItem--><li><!--v crud:relatedName/--></li><!--/b-->
 <!--b crud:relatedMore:present--><p class="crud-related-more"><!--v crud:relatedMoreText/--></p><!--/b-->
 <!--b crud:formDetails:present--><dl class="crud-details crud-unentered">{{v crud:details/}}</dl><!--/b-->

@@ -107,6 +107,7 @@ a.crud-reference, a.crud-download { color: var(--crud-accent-text); }
 .crud-related h2 { font-size: 1rem; margin: 0 0 .4rem; }
 .crud-related ul { margin: 0; padding-inline-start: 1.2rem; }
 .crud-related-more { margin: .3rem 0 0; color: var(--crud-muted); }
+.crud-related-link { display: inline-block; margin-block-start: .4rem; margin-inline-end: 1rem; color: var(--crud-accent-text); }
 .crud-flash {
   margin: 0 0 1rem; padding: .6rem .8rem;
   background: var(--crud-good-bg); border: 1px solid var(--crud-border);
@@ -136,6 +137,11 @@ a.crud-reference, a.crud-download { color: var(--crud-accent-text); }
   padding: .1rem .5rem; color: var(--crud-ink); text-decoration: none;
   border: 1px solid var(--crud-border); border-radius: 999px;
 }
+.crud-filter-select {
+  font: inherit; max-width: 100%; padding: .1rem .4rem; color: var(--crud-ink); background: var(--crud-bg);
+  border: 1px solid var(--crud-control-border); border-radius: var(--crud-radius);
+}
+.crud-filter-options .crud-button { padding-block: .1rem; }
 .crud-filter-option:hover, .crud-filter-option:focus-visible { border-color: var(--crud-accent); color: var(--crud-accent-text); }
 .crud-filter-current, .crud-filter-current:hover, .crud-filter-current:focus-visible { background: var(--crud-accent); color: var(--crud-accent-ink); border-color: var(--crud-accent); }
 .crud-sortmarker { font-size: .65rem; color: var(--crud-muted); }

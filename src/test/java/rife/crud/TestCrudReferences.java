@@ -323,8 +323,7 @@ public class TestCrudReferences {
         // below the form, by name, and only linked when that one can be edited
         assertTrue(edit.contains("</form>\n<section class=\"crud-related\"><h2>CrudBooks with this Author</h2><ul>" +
             "<li><a class=\"crud-reference\" href=\"http://localhost/admin/crudBook/edit/" + notes + "\">Notes</a></li>" +
-            "<li>Sketch</li></ul></section>"), edit);
-        assertFalse(edit.contains("with this Reviewer"), edit);
+            "<li>Sketch</li></ul><a class=\"crud-related-link\" href=\"http://localhost/admin/crudBook?crudFilter.authorId=" + ada_ + "\""), edit);
 
         var grace = conversation.doRequest("/admin/crudAuthor/delete/" + grace_).getText();
         assertTrue(grace.contains("<section class=\"crud-related\"><h2>CrudBooks with this Author</h2><ul><li><a class=\"crud-reference\" href=\"http://localhost/admin/crudBook/edit/"), grace);
@@ -342,7 +341,7 @@ public class TestCrudReferences {
         var edit = conversation(new CrudAdmin(datasource_)
             .entity(CrudAuthor.class)
             .entity(CrudBook.class)).doRequest("/admin/crudAuthor/edit/" + ada_).getText();
-        assertTrue(edit.contains(">Book 19</a></li></ul><p class=\"crud-related-more\">and 3 more</p></section>"), edit);
+        assertTrue(edit.contains(">Book 19</a></li></ul><p class=\"crud-related-more\">and 3 more</p><a class=\"crud-related-link\""), edit);
         assertFalse(edit.contains(">Book 20<"), edit);
     }
 

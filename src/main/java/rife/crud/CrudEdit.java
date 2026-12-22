@@ -100,7 +100,7 @@ public class CrudEdit<T> extends CrudElement<T> {
             resetValidation(instance);
             // only the properties that the form actually shows are filled in,
             // so that a forged request can't reach the ones that it hides
-            fillFromForm(c, instance, entity_.getEditableProperties());
+            fillFromForm(c, instance, entity_.getEditableProperties(), true);
             normalizeLineEndings(instance, entity_.getEditableProperties());
             forceIdentifier(instance, id);
 
@@ -231,7 +231,7 @@ public class CrudEdit<T> extends CrudElement<T> {
             appendDetails(c, t, instance, unentered);
             t.setBlock("crud:formDetails", "crud:formDetails:present");
         }
-        appendPointingBack(c, t, instance);
+        appendPointingBack(c, t, instance, true);
         t.setBlock(CONTENT_VALUE, "crud:form");
         c.print(t);
     }
@@ -475,7 +475,10 @@ public class CrudEdit<T> extends CrudElement<T> {
                 }
 
                 var referenced = referencedInstance(c, stored, property);
-                var label = null == referenced ? entity_.valueLabel(property, entity_.rawValue(stored, property)) : referenced.name();
+                var label = givenLabel(c, entity_, stored, property);
+                if (null == label) {
+                    label = referenced != null ? referenced.name() : entity_.valueLabel(property, entity_.rawValue(stored, property));
+                }
                 hints.put(property, nowStored(c, now == null ? "" : label != null ? label : entity_.displayedAnswer(property, now, admin_.textsFor(c))));
             }
         }
@@ -523,7 +526,26 @@ public class CrudEdit<T> extends CrudElement<T> {
         if (!(instance instanceof Validated validated)) {
             return true;
         }
-        return validated.validate(manager);
+        if (validated.validate(manager)) {
+            return true;
+        }
+        // content isn't read with the row and an update leaves it as it is
+        var content = new java.util.HashSet<String>();
+        for (var property : entity_.contentProperties()) {
+            content.add(entity_.subjectOfProperty(property));
+        }
+        var remaining = new java.util.LinkedHashSet<rife.validation.ValidationError>();
+        for (var error : validated.getValidationErrors()) {
+            if (!content.contains(error.getSubject())) {
+                remaining.add(error);
+            }
+        }
+        // a bean can refuse without saying why
+        if (remaining.size() == validated.getValidationErrors().size()) {
+            return false;
+        }
+        validated.replaceValidationErrors(remaining);
+        return remaining.isEmpty();
     }
 
     private void forceIdentifier(T instance, int id) {

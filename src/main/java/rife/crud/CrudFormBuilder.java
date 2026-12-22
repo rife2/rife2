@@ -27,8 +27,9 @@ import java.util.*;
  * properties.
  * <p>The type of a property and its constraints decide which field is
  * generated: a property that is constrained to a list becomes a select, a
- * boolean becomes a checkbox, a long text becomes a textarea, a date whose
- * format is exactly what a native date control submits becomes that
+ * boolean becomes a checkbox, a text that can be long or that has several
+ * lines becomes a textarea, a {@code LocalDate} without a format and a date
+ * whose format is exactly what a native date control submits become that
  * control, and the lengths and the mandatory properties end up as the
  * corresponding attributes, so that the browser validates what it can
  * before anything is submitted.
@@ -404,7 +405,9 @@ class CrudFormBuilder {
                 return text("crud.error.regexp", subject);
             }
             if (constraint.isLimitedDate() && refuses(instance, new ValidationRuleLimitedDate(property, constraint.getMinDate(), constraint.getMaxDate()))) {
-                return bounded(subject, constraint, constraint.getMinDate(), constraint.getMaxDate(), "crud.error.date");
+                // a plain day is written the way its date control does
+                var written = entity_.isPlainDay(property) ? new ConstrainedProperty(property).format(CrudEntity.readableDateFormat(java.time.LocalDate.EPOCH)) : constraint;
+                return bounded(subject, written, constraint.getMinDate(), constraint.getMaxDate(), "crud.error.date");
             }
             if (constraint.isInList() && refuses(instance, new ValidationRuleInList(property, constraint.getInList()))) {
                 return text("crud.error.oneOf", subject, choices(property, constraint, type));
@@ -412,6 +415,9 @@ class CrudFormBuilder {
             if (constraint.isRange() && refuses(instance, new ValidationRuleRange(property, constraint.getRangeBegin(), constraint.getRangeEnd()))) {
                 return bounded(subject, constraint, constraint.getRangeBegin(), constraint.getRangeEnd(), "crud.error.range");
             }
+        }
+        if (entity_.getOptions().choices().containsKey(property)) {
+            return text("crud.error.choose", subject);
         }
         // the checkboxes only offer rows that exist
         if (entity_.isPicking(property)) {
@@ -480,7 +486,9 @@ class CrudFormBuilder {
         // the format of a property, so those are shown and submitted that way
         // while everything else uses what the format writes
         var literal = !BeanUtils.parsesWithFormat(type);
-        var value = value(instance, property, !literal);
+        // a choice goes by the value itself, whatever its format makes of it
+        var given = entity_.getOptions().choices().containsKey(property);
+        var value = value(instance, property, !literal && !given);
 
         fields_.setValueEncoded("crud:property", property);
         fields_.setValueEncoded("crud:label", label(property));
@@ -568,7 +576,7 @@ class CrudFormBuilder {
         if (entity_.isFile(property)) {
             fields_.setValue("crud:control", file(property, constraint, stored_file, choose_again));
         } else if (choices != null) {
-            fields_.setValue("crud:control", referenceSelect(constraint, type, value, choices));
+            fields_.setValue("crud:control", referenceSelect(constraint, type, value, choices, given));
         } else if (constraint != null && constraint.isInList()) {
             fields_.setValue("crud:control", select(property, constraint, type, value, constraint.getInList()));
         } else if (type != null && type.isEnum()) {
@@ -583,7 +591,7 @@ class CrudFormBuilder {
             // apart, and an unticked checkbox doesn't say which of the two
             // remaining ones is meant
             fields_.setValue("crud:control", choice(constraint, type, value));
-        } else if (isLongText(constraint, type)) {
+        } else if (isLongText(constraint, type, value)) {
             fields_.setValue("crud:control", textarea(constraint, value));
         } else {
             fields_.setValue("crud:control", input(constraint, type, value));
@@ -685,11 +693,14 @@ class CrudFormBuilder {
 
     // picks the instance that a property refers to by its name, while what
     // is submitted is its identifier
-    private String referenceSelect(ConstrainedProperty constraint, Class<?> type, String value, List<CrudElement.Choice> choices) {
+    private String referenceSelect(ConstrainedProperty constraint, Class<?> type, String value, List<CrudElement.Choice> choices, boolean given) {
         fields_.blankValue("crud:options");
         var offered = choices.stream().anyMatch(choice -> choice.value().equals(value));
-        // the number that a primitive holds before anything is chosen
-        var unchosen = null == value || value.isEmpty() || "0".equals(value);
+        // zero is what a primitive holds before an instance is chosen, while
+        // it can be a value like any other among choices that the options
+        // give, where an addition has no stored value to keep
+        var unchosen = null == value || value.isEmpty() ||
+                       (given && !(constraint != null && constraint.hasManyToOne()) ? adding_ && !offered : String.class != type && "0".equals(value));
         // a number that can't be null always refers to an instance, so
         // nothing is only offered to one that can hold it, and the other one
         // is asked to choose instead of having the first instance chosen
@@ -903,8 +914,12 @@ class CrudFormBuilder {
     // page put into it, so one is only offered when the property's format is
     // exactly the format of the control; the default date format differs
     // from every one of them by its separator, so a property without a
-    // format of its own keeps its text field
+    // format of its own keeps its text field, apart from a day, which the
+    // control holds completely
     private static String nativeDateType(ConstrainedProperty constraint, Class<?> type) {
+        if (CrudEntity.isPlainDay(constraint, type)) {
+            return "date";
+        }
         if (null == constraint || !constraint.isFormatted() || !isDateType(type)) {
             return null;
         }
@@ -949,11 +964,17 @@ class CrudFormBuilder {
                java.math.BigDecimal.class.isAssignableFrom(type);
     }
 
-    private boolean isLongText(ConstrainedProperty constraint, Class<?> type) {
+    private static boolean isLongText(ConstrainedProperty constraint, Class<?> type, String value) {
         if (!CharSequence.class.isAssignableFrom(type)) {
             return false;
         }
-        return constraint != null && constraint.hasMaxLength() && constraint.getMaxLength() > 255;
+        if (constraint != null && (constraint.isEmail() || constraint.isUrl())) {
+            return false;
+        }
+        // a browser drops the line breaks of a single line field, so a value
+        // that has them would lose them when the form is saved
+        return null == constraint || !constraint.hasMaxLength() || constraint.getMaxLength() > 255 ||
+               value.indexOf('\n') != -1 || value.indexOf('\r') != -1;
     }
 
     private static Class<?> wrap(Class<?> type) {
@@ -1009,6 +1030,9 @@ class CrudFormBuilder {
             }
             if (entity_.isInstanceReference(property)) {
                 return String.valueOf(CrudEntity.identifierOf(value));
+            }
+            if (value instanceof LocalDate day && CrudEntity.isPlainDay(constraint, LocalDate.class)) {
+                return day.toString();
             }
             return BeanUtils.formatPropertyValue(value, formatted ? constraint : null);
         } catch (BeanUtilsException e) {

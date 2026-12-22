@@ -15,6 +15,7 @@ import rife.tools.ClassUtils;
 import rife.tools.StringUtils;
 import rife.tools.exceptions.BeanUtilsException;
 import rife.validation.Constrained;
+import rife.validation.ConstrainedBean;
 import rife.validation.ConstrainedProperty;
 import rife.validation.ConstrainedUtils;
 import rife.database.querymanagers.generic.Callbacks;
@@ -74,6 +75,7 @@ public class CrudEntity<T> {
     private final java.util.Set<String> persisted_;
     private final java.util.Set<String> saved_;
     private List<String> storedFiles_ = List.of();
+    private final List<Order> openingOrder_;
 
     CrudEntity(Class<T> beanClass, CrudEntityOptions<T> options) {
         beanClass_ = beanClass;
@@ -360,8 +362,9 @@ public class CrudEntity<T> {
                 throw new UndisplayablePropertyException(beanClass, column, "column", "a file shows as a link that downloads it");
             }
         }
-        var sort = options_.sortBy();
-        if (sort != null) {
+        openingOrder_ = openingOrder(constrained);
+        for (var order : openingOrder_) {
+            var sort = order.property();
             if (!properties.contains(sort)) {
                 throw new UnknownPropertyException(beanClass, sort, "sort order");
             }
@@ -371,19 +374,18 @@ public class CrudEntity<T> {
             if (isFile(sort)) {
                 throw new UndisplayablePropertyException(beanClass, sort, "sort order", isStoredFile(sort) ? "the database can't sort by a file" : "a file shows as a link that downloads it");
             }
-            if (isOrdered()) {
-                throw new SortByOrderedEntityException(beanClass, sort);
-            }
         }
         for (var filter : options_.filters()) {
             var type = propertyType(beanClass, filter);
             if (null == type) {
                 throw new UnknownPropertyException(beanClass, filter, "filter");
             }
-            if (null == filterValues(filter)) {
-                throw new InvalidPropertyTypeException(beanClass, filter, "filter", type, "a boolean, an enum, or constrained with inList");
+            // what a relationship refers to is only known once every entity
+            // is registered, so setup verifies that
+            if (null == filterValues(filter) && !referenceProperties().contains(filter)) {
+                throw new InvalidPropertyTypeException(beanClass, filter, "filter", type, "a boolean, an enum, constrained with inList, or a relationship to another entity");
             }
-            if (!isPersisted(filter)) {
+            if (!isPersisted(filter) && !isInstanceReference(filter)) {
                 throw new UnstoredPropertyException(beanClass, filter, "filter");
             }
         }
@@ -408,6 +410,19 @@ public class CrudEntity<T> {
             }
         }
 
+        for (var chosen : options_.choices().keySet()) {
+            var type = propertyType(beanClass, chosen);
+            if (null == type) {
+                throw new UnknownPropertyException(beanClass, chosen, "choices");
+            }
+            if ((String.class != type && !INTEGRAL_TYPES.contains(type)) || isFile(chosen) || fixedValues(chosen) != null) {
+                throw new InvalidPropertyTypeException(beanClass, chosen, "choices", type, "text or a whole number, without an inList constraint");
+            }
+            if (!addable_.contains(chosen) && !editable_.contains(chosen)) {
+                throw new UnenteredPropertyException(beanClass, chosen, "choices");
+            }
+        }
+
         // a label for a value that the property can't hold would never show
         for (var entry : options_.valueLabels().entrySet()) {
             var property = entry.getKey();
@@ -428,6 +443,64 @@ public class CrudEntity<T> {
         // the instance that the constraints were read from is the pristine
         // one, since nothing was stored on it and it isn't kept afterwards
         verifyAddable(beanClass, properties, instance);
+    }
+
+    record Order(String property, boolean descending) {
+    }
+
+    // the order that the list opens in, which is the default order of the
+    // bean unless the options set one, while the instances of an ordered
+    // entity are always shown in the order that they're moved in
+    private List<Order> openingOrder(Constrained constrained) {
+        if (options_.sortBy() != null) {
+            if (isOrdered()) {
+                throw new SortByOrderedEntityException(beanClass_, options_.sortBy());
+            }
+            return List.of(new Order(options_.sortBy(), options_.isSortDescending()));
+        }
+        var bean = null == constrained ? null : constrained.getConstrainedBean();
+        if (isOrdered() || null == bean || !bean.hasDefaultOrdering()) {
+            return List.of();
+        }
+        var result = new ArrayList<Order>();
+        for (var order : bean.getDefaultOrdering()) {
+            result.add(new Order(order.getPropertyName(), order.getDirection() == ConstrainedBean.DESC));
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    List<Order> openingOrder() {
+        return openingOrder_;
+    }
+
+    // a day without a format is entered through the date control
+    static boolean isPlainDay(ConstrainedProperty constraint, Class<?> type) {
+        return java.time.LocalDate.class == type && (null == constraint || !constraint.isFormatted());
+    }
+
+    boolean isPlainDay(String property) {
+        return isPlainDay(constraints_.get(property), propertyType(beanClass_, property));
+    }
+
+    // the properties whose content the content management framework keeps
+    List<String> contentProperties() {
+        var result = new ArrayList<String>();
+        for (var constraint : constraints_.values()) {
+            if (constraint.hasMimeType()) {
+                result.add(constraint.getPropertyName());
+            }
+        }
+        return result;
+    }
+
+    // refuses a filter on a relationship to something that this
+    // administration doesn't show
+    void verifyReferenceFilters(java.util.function.Predicate<String> refers) {
+        for (var filter : options_.filters()) {
+            if (null == filterValues(filter) && !refers.test(filter)) {
+                throw new InvalidPropertyTypeException(beanClass_, filter, "filter", propertyType(beanClass_, filter), "a relationship to an entity of this administration");
+            }
+        }
     }
 
     // refuses the entities that this administration can't administer: the
@@ -589,6 +662,9 @@ public class CrudEntity<T> {
         // with checkboxes when it holds them in a collection that the query
         // manager can store
         if (constraint != null) {
+            if (constraint.hasMimeType()) {
+                return "the content of a property with a mimeType is kept by the content management framework";
+            }
             if (constraint.isFile()) {
                 if (options_.fileStores().containsKey(property) || (propertyType(beanClass_, property) == byte[].class && isPersisted(property))) {
                     return null;
@@ -621,8 +697,9 @@ public class CrudEntity<T> {
         if (Collection.class.isAssignableFrom(type) || Map.class.isAssignableFrom(type) || type.isArray()) {
             return "a property that holds several values needs a control that enters them";
         }
-        if (constraint != null && constraint.hasManyToOne() && !INTEGRAL_TYPES.contains(type) && ClassUtils.isBasic(type)) {
-            return "a relationship needs a whole number or the other instance itself";
+        if (constraint != null && constraint.hasManyToOne() && !INTEGRAL_TYPES.contains(type) && ClassUtils.isBasic(type) &&
+            !options_.choices().containsKey(property)) {
+            return "a relationship needs a whole number, the other instance itself, or choices";
         }
 
         return null;
@@ -1600,6 +1677,9 @@ public class CrudEntity<T> {
             }
             if (isPicking(property)) {
                 return joined(pickedIdentifiers(instance, property));
+            }
+            if (isPlainDay(property)) {
+                return value.toString();
             }
             return BeanUtils.formatPropertyValueForInput(value, propertyType(beanClass_, property), getConstraint(property));
         } catch (BeanUtilsException e) {

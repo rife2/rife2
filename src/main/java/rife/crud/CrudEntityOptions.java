@@ -40,6 +40,7 @@ public class CrudEntityOptions<T> {
     private boolean movable_ = true;
     private CrudCondition<T> movableCondition_ = null;
     private final Map<String, Map<String, String>> valueLabels_ = new LinkedHashMap<>();
+    private final Map<String, CrudChoices> choices_ = new LinkedHashMap<>();
     private final List<CrudAction<T>> actions_ = new ArrayList<>();
     private final List<CrudPageEntry<T>> pages_ = new ArrayList<>();
     private final List<RowLink<T>> rowLinks_ = new ArrayList<>();
@@ -93,6 +94,7 @@ public class CrudEntityOptions<T> {
         movable_ = other.movable_;
         movableCondition_ = other.movableCondition_;
         other.valueLabels_.forEach((property, labels) -> valueLabels_.put(property, new LinkedHashMap<>(labels)));
+        choices_.putAll(other.choices_);
         // the actions themselves are kept, since an action is allowed to be
         // a class of its own and copying one into a plain action would leave
         // whatever it does behind
@@ -549,6 +551,41 @@ public class CrudEntityOptions<T> {
     }
 
     /**
+     * Offers the values that a property can be given in a select, when they
+     * come from somewhere else than its constraints:
+     * <pre>.choices("sku", c -&gt; products.namesBySku())</pre>
+     * <p>The property has to hold text or a whole number, be entered by a
+     * form, and not have its values fixed by an enum or an {@code inList}
+     * constraint. A relationship that goes by a text column can only be
+     * entered this way.
+     * <p>The select offers the labels in the order of the map, and the table,
+     * the details and the hints about simultaneous changes show them too. A
+     * submitted value has to be one of the choices. A stored value that isn't
+     * offered anymore is kept until another one is chosen. A search finds a
+     * text value by its label, and sorting goes by the values that the
+     * database holds.
+     *
+     * @param property the name of the property
+     * @param choices  provides the labels, by the value that each of them
+     *                 stands for
+     * @return this options instance
+     * @see #valueLabels(String, Map)
+     * @since 1.11.0
+     */
+    public CrudEntityOptions<T> choices(String property, CrudChoices choices) {
+        verifyChangeable();
+        if (null == property) throw new IllegalArgumentException("property can't be null.");
+        if (null == choices) throw new IllegalArgumentException("choices can't be null.");
+
+        choices_.put(property, choices);
+        return this;
+    }
+
+    Map<String, CrudChoices> choices() {
+        return choices_;
+    }
+
+    /**
      * Adds a custom action that is performed on a single instance.
      * <p>The action shows up as a button in the actions column of the browse
      * table, and it's performed through a POST request, just like the
@@ -761,7 +798,10 @@ public class CrudEntityOptions<T> {
      * whose instances are ordered manually always opens in that order, so
      * registering one with this set throws a
      * {@link rife.crud.exceptions.SortByOrderedEntityException}. The list
-     * opens in one order, so calling this again replaces it.
+     * opens in one order, so calling this again replaces it. Without this,
+     * the list opens in the
+     * {@linkplain rife.validation.ConstrainedBean#defaultOrder(String) default order}
+     * of the bean, if it has one.
      *
      * @param property the property that the table is sorted by
      * @return this options instance
@@ -836,10 +876,12 @@ public class CrudEntityOptions<T> {
      * property, so that the table can show only the hidden instances, for
      * example:
      * <pre>.filterBy("status", "featured")</pre>
-     * <p>Each property has to be a boolean, an enum or have an
-     * {@code inList} constraint, and be stored in the database, but it
+     * <p>Each property has to be a boolean, an enum, have an
+     * {@code inList} constraint, or refer to an instance of another entity of
+     * this administration, and be stored in the database, but it
      * doesn't have to be listed. Its values
-     * read as their labels. A filter works together with the search, the
+     * read as their labels, and a reference offers the names of the
+     * instances in a select. A filter works together with the search, the
      * sorting and the other filters.
      *
      * @param properties the properties that the table can be filtered on

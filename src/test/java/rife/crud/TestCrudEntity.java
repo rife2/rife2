@@ -176,7 +176,7 @@ public class TestCrudEntity {
         var entity = entity(Pictured.class);
         assertTrue(entity.getEditableProperties().contains("image"));
         assertFalse(entity.getEditableProperties().contains("icon"));
-        assertEquals("a file without a column of its own can't be entered", entity.getUndisplayableProperties().get("icon"), entity.getUndisplayableProperties().toString());
+        assertEquals("the content of a property with a mimeType is kept by the content management framework", entity.getUndisplayableProperties().get("icon"), entity.getUndisplayableProperties().toString());
     }
 
     @Test
@@ -900,9 +900,8 @@ public class TestCrudEntity {
         assertTrue(fields.contains("name=\"publishAt\" type=\"datetime-local\" value=\"2026-08-23T14:30\""), fields);
         // any other format keeps the text field that shows it
         assertTrue(fields.contains("name=\"longForm\" type=\"text\" value=\"23/08/2026\""), fields);
-        // and so does a date without a format of its own, since the default
-        // differs from every control's by its separator
-        assertTrue(fields.contains("name=\"plainDay\" type=\"text\""), fields);
+        // while a day fits the date control without one
+        assertTrue(fields.contains("name=\"plainDay\" type=\"date\""), fields);
     }
 
     public static class Summarized extends MetaData {

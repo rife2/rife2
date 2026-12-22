@@ -7,6 +7,7 @@ package rife.crud;
 import rife.crud.exceptions.*;
 import rife.cmf.dam.OrdinalSequence;
 import rife.database.exceptions.DatabaseException;
+import rife.database.querymanagers.generic.CountQuery;
 import rife.database.querymanagers.generic.GenericQueryManager;
 import rife.engine.Context;
 import rife.engine.RequestMethod;
@@ -18,7 +19,9 @@ import rife.validation.Validated;
 import java.util.Locale;
 import rife.validation.ValidationError;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 
 /**
  * Adds a new instance of an entity.
@@ -60,7 +63,7 @@ public class CrudAdd<T> extends CrudElement<T> {
             resetValidation(instance);
             // only the properties that the form actually shows are filled in,
             // so that a forged request can't reach the ones that it hides
-            fillFromForm(c, instance, entity_.getAddableProperties());
+            fillFromForm(c, instance, entity_.getAddableProperties(), false);
             normalizeLineEndings(instance, entity_.getAddableProperties());
             // a hook can tell an addition by its identifier, which it
             // can't change
@@ -88,13 +91,15 @@ public class CrudAdd<T> extends CrudElement<T> {
             undoPrepare(instance, unprepared);
         } else {
             instance = newInstance();
+            chooseFiltered(c, instance);
         }
 
         var t = page(c);
         t.setValueEncoded(FORM_TITLE_VALUE, entityText(c, "crud.add.title"));
         pageTitle(c, t, entityText(c, "crud.add.title"));
-        t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.add));
-        t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse));
+        var filtering = filterParameters(referenceFilters(c));
+        t.setValueEncoded(FORM_URL_VALUE, c.urlFor(routes.add).params(filtering));
+        t.setValueEncoded(CANCEL_URL_VALUE, c.urlFor(routes.browse).params(filtering));
         t.setValueEncoded(SUBMIT_LABEL_VALUE, text(c, "crud.add.submit"));
         var form = new CrudFormBuilder(entity_, c.template("crud.fields"), true, c.method() == RequestMethod.POST ? c : null, admin_.textsFor(c));
         form.choices(property -> choices(c, property));
@@ -125,6 +130,31 @@ public class CrudAdd<T> extends CrudElement<T> {
         }
         validated.replaceValidationErrors(remaining);
         return remaining.isEmpty();
+    }
+
+    private int countWithin(GenericQueryManager<T> manager, java.util.Map<String, String> filters, CountQuery query) {
+        narrowByReferences(query, manager, filters);
+        return manager.count(query);
+    }
+
+    // an addition from a list of the instances that refer to another one
+    // starts out referring to it too
+    private void chooseFiltered(Context c, T instance) {
+        for (var filter : referenceFilters(c).entrySet()) {
+            var property = filter.getKey();
+            var choices = entity_.getAddableProperties().contains(property) ? choices(c, property) : null;
+            if (null == choices || choices.stream().noneMatch(choice -> choice.value().equals(filter.getValue()))) {
+                continue;
+            }
+            try {
+                var identifier = Integer.parseInt(filter.getValue());
+                BeanUtils.setPropertyValue(instance, property, entity_.isInstanceReference(property) ?
+                    restoreLinked(entity_.referencedClass(property), identifier) :
+                    rife.tools.Convert.toType(identifier, BeanUtils.getPropertyType(entity_.getBeanClass(), property)));
+            } catch (BeanUtilsException | rife.tools.exceptions.ConversionException e) {
+                throw new PropertyAccessException(entity_.getBeanClass(), property, e);
+            }
+        }
     }
 
     private T newInstance() {
@@ -233,39 +263,54 @@ public class CrudAdd<T> extends CrudElement<T> {
     private void redirectToAdded(Context c, T instance) {
         var manager = entity_.createManager(admin_.datasource());
         var id = entity_.identifierValue(instance);
-        var url = c.urlFor(admin_.routes(entity_).browse);
-        int before;
-        var sort = entity_.getOptions().sortBy();
-        if (sort != null) {
-            // databases put empty values at different ends, so the page is
-            // only known when the sorted column has none
-            var column = entity_.getColumnName(sort);
-            var value = entity_.rawValue(instance, sort);
-            if (null == value || manager.count(manager.getCountQuery().where(column + " IS NULL")) > 0) {
-                c.redirect(url);
-                return;
+        // the list stays filtered on what the new instance refers to, which
+        // the form can have changed
+        var filters = referenceFilters(c);
+        for (var property : List.copyOf(filters.keySet())) {
+            var referred = entity_.referenceValue(instance, property);
+            if (null == referred) {
+                filters.remove(property);
+            } else {
+                filters.put(property, String.valueOf(referred));
             }
+        }
+        var url = c.urlFor(admin_.routes(entity_).browse).params(filterParameters(filters));
+        int before;
+        if (!entity_.openingOrder().isEmpty()) {
             // ties are ordered by their identifier, like on the browse page
-            before = manager.count(manager.getCountQuery()
-                    .where(column, entity_.getOptions().isSortDescending() ? ">" : "<", value)) +
-                     manager.count(manager.getCountQuery()
-                    .where(column, "=", value)
-                    .whereAnd(entity_.getIdentifierColumn(), "<", id));
+            var orders = new ArrayList<>(entity_.openingOrder());
+            orders.add(new CrudEntity.Order(entity_.getIdentifier(), false));
+            before = 0;
+            for (var i = 0; i < orders.size(); ++i) {
+                var column = entity_.getColumnName(orders.get(i).property());
+                var value = entity_.rawValue(instance, orders.get(i).property());
+                // databases put empty values at different ends, so the page
+                // is only known when the sorted columns have none
+                if (null == value || manager.count(manager.getCountQuery().where(column + " IS NULL")) > 0) {
+                    c.redirect(url);
+                    return;
+                }
+                var query = manager.getCountQuery().where(column, orders.get(i).descending() ? ">" : "<", value);
+                for (var tied : orders.subList(0, i)) {
+                    query.whereAnd(entity_.getColumnName(tied.property()), "=", entity_.rawValue(instance, tied.property()));
+                }
+                before += countWithin(manager, filters, query);
+            }
         } else if (entity_.isOrdered()) {
             var ordinal = entity_.ordinalValue(instance);
             if (entity_.getOrdinalRestriction() != null) {
                 var restriction = entity_.ordinalRestrictionValue(instance);
-                before = manager.count(manager.getCountQuery()
+                before = countWithin(manager, filters, manager.getCountQuery()
                         .where(entity_.getOrdinalRestrictionColumn(), "<", restriction)) +
-                         manager.count(manager.getCountQuery()
+                         countWithin(manager, filters, manager.getCountQuery()
                         .where(entity_.getOrdinalRestrictionColumn(), "=", restriction)
                         .whereAnd(entity_.getOrdinalColumn(), "<", ordinal));
             } else {
-                before = manager.count(manager.getCountQuery()
+                before = countWithin(manager, filters, manager.getCountQuery()
                     .where(entity_.getOrdinalColumn(), "<", ordinal));
             }
         } else {
-            before = manager.count(manager.getCountQuery()
+            before = countWithin(manager, filters, manager.getCountQuery()
                 .where(entity_.getIdentifierColumn(), "<", id));
         }
 

@@ -21,6 +21,11 @@ import rife.engine.RequestMethod;
  * the instance that decides whether it can be deleted and that the hooks
  * receive, so a change that finished in the meantime is taken into account
  * and one that arrives meanwhile waits for the deletion.
+ * <p>What the content management framework stores for the properties with a
+ * {@code mimeType} is deleted with the instance, from the datasource of the
+ * administration and the repository of each property. An entity with a
+ * {@linkplain CrudEntityOptions#table table} of its own can share the
+ * location of that content with another one, so its content is left alone.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @since 1.11.0
@@ -123,7 +128,7 @@ public class CrudDelete<T> extends CrudElement<T> {
             }
         }
         appendDetails(c, t, instance, details);
-        appendPointingBack(c, t, instance);
+        appendPointingBack(c, t, instance, false);
 
         t.setBlock(CONTENT_VALUE, "crud:delete");
         c.print(t);
@@ -164,7 +169,7 @@ public class CrudDelete<T> extends CrudElement<T> {
                 }
                 result[0] = deleteOnce(c, manager, current, id);
             });
-            return result[0];
+            return resultOf(result[0]);
         }
 
         // the gap that this leaves behind doesn't have to be closed, since
@@ -213,13 +218,19 @@ public class CrudDelete<T> extends CrudElement<T> {
             }
             result[0] = deleteOnce(c, manager, held, id);
         });
-        return result[0];
+        return resultOf(result[0]);
+    }
+
+    // a transaction that's rolled back from inside ends without a result
+    private static Result resultOf(Result result) {
+        return null == result ? new Result(Outcome.NOT_DELETED, null) : result;
     }
 
     private Result deleteOnce(Context c, GenericQueryManager<T> manager, T instance, int id) {
         if (!manager.delete(id)) {
             return new Result(manager.restore(id) == null ? Outcome.MISSING : Outcome.NOT_DELETED, null);
         }
+        admin_.deleteContent(entity_, id);
         performHooks(c, "afterDelete", entity_.getOptions().getAfterDeleteHooks(), instance);
         return new Result(Outcome.DELETED, null, instance);
     }

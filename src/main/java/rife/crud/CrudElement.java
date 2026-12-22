@@ -293,7 +293,7 @@ public abstract class CrudElement<T> implements Element {
 
     // the classes of a column, by property and by the kind of value it holds
     String columnClass(String property) {
-        return "crud-col-" + property + " crud-type-" + (null == referenced(property) ? entity_.valueKind(property) : "reference");
+        return "crud-col-" + property + " crud-type-" + (null == referenced(property) && !entity_.getOptions().choices().containsKey(property) ? entity_.valueKind(property) : "reference");
     }
 
     // what a page shows for the value of a property, as markup, with the text
@@ -326,7 +326,7 @@ public abstract class CrudElement<T> implements Element {
             picked = picked.subList(0, RELATED_SHOWN);
         }
         var referenced = null == picked ? referencedInstance(c, instance, property) : null;
-        var displayed = picked != null ? andMore(c, namesOf(c, picked), more) : null == referenced ? entity_.displayedValue(instance, property, admin_.textsFor(c)) : referenced.name();
+        var displayed = picked != null ? andMore(c, namesOf(c, picked), more) : null == referenced || givenLabel(c, entity_, instance, property) != null ? displayed(c, entity_, instance, property) : referenced.name();
         var renderer = entity_.getOptions().column(property);
         var cell = renderer == null ? null : renderer.render(c, instance, displayed);
         if (null == cell) {
@@ -412,7 +412,7 @@ public abstract class CrudElement<T> implements Element {
     }
 
     <R> String shownText(Context c, CrudEntity<R> entity, R instance, String property) {
-        var displayed = entity.displayedValue(instance, property, admin_.textsFor(c));
+        var displayed = displayed(c, entity, instance, property);
         var renderer = entity.getOptions().column(property);
         var cell = renderer == null ? null : renderer.render(c, instance, displayed);
         if (null == cell) {
@@ -826,9 +826,64 @@ public abstract class CrudElement<T> implements Element {
         return new Referenced(nameOf(c, related, found), url);
     }
 
+    private static final String GIVEN_CHOICES_ATTRIBUTE = "rife.crud.givenChoices";
+
+    // the values that the options provide for a property, by their labels,
+    // or null when they don't
+    java.util.Map<String, String> givenChoices(Context c, CrudEntity<?> entity, String property) {
+        var choices = entity.getOptions().choices().get(property);
+        if (null == choices) {
+            return null;
+        }
+        @SuppressWarnings("unchecked")
+        var cache = (java.util.Map<String, java.util.Map<String, String>>) c.attribute(GIVEN_CHOICES_ATTRIBUTE);
+        if (null == cache) {
+            cache = new java.util.HashMap<>();
+            c.setAttribute(GIVEN_CHOICES_ATTRIBUTE, cache);
+        }
+        var key = entity.getSlug() + "\n" + property;
+        var result = cache.get(key);
+        if (null == result) {
+            result = new LinkedHashMap<>();
+            var given = choices.choices(c);
+            if (given != null) {
+                for (var choice : given.entrySet()) {
+                    if (null == choice.getKey()) {
+                        throw new IllegalArgumentException("The choices of the '" + property + "' property can't have a null value.");
+                    }
+                    result.put(choice.getKey(), null == choice.getValue() || choice.getValue().isBlank() ? choice.getKey() : choice.getValue());
+                }
+            }
+            cache.put(key, result);
+        }
+        return result;
+    }
+
+    // the label of the choice that an instance holds, or null
+    <R> String givenLabel(Context c, CrudEntity<R> entity, R instance, String property) {
+        var given = givenChoices(c, entity, property);
+        var value = null == given ? null : entity.rawValue(instance, property);
+        return null == value ? null : given.get(String.valueOf(value));
+    }
+
+    private <R> String displayed(Context c, CrudEntity<R> entity, R instance, String property) {
+        var label = givenLabel(c, entity, instance, property);
+        return label != null ? label : entity.displayedValue(instance, property, admin_.textsFor(c));
+    }
+
     // the instances that a property can refer to, by their names, in the
-    // order of those names
+    // order of those names, or the values that the options provide
     List<Choice> choices(Context c, String property) {
+        var given = givenChoices(c, entity_, property);
+        if (given != null) {
+            var result = new ArrayList<Choice>();
+            given.forEach((value, label) -> result.add(new Choice(value, label, false)));
+            return result;
+        }
+        return referredChoices(c, property);
+    }
+
+    List<Choice> referredChoices(Context c, String property) {
         var related = referenced(property);
         if (null == related) {
             return null;
@@ -868,11 +923,13 @@ public abstract class CrudElement<T> implements Element {
     static final int RELATED_SHOWN = 20;
 
     // the instances that point at one, under what they point with, with how
-    // many more there are than the ones that are named
-    record Related(String title, List<Referenced> items, long rest) {
+    // many more there are than the ones that are named, and the addresses of
+    // all of them and of the form that adds one, when there's one to offer
+    record Related(String title, List<Referenced> items, long rest, String allUrl, String addUrl, String addText) {
     }
 
-    List<Related> pointingBack(Context c, T instance) {
+    // the links lead away from the page, which only the edit page offers
+    private List<Related> pointingBack(Context c, T instance, boolean linked) {
         var identifier = entity_.identifierValue(instance);
         var result = new ArrayList<Related>();
         var covered = new java.util.HashSet<String>();
@@ -883,7 +940,7 @@ public abstract class CrudElement<T> implements Element {
                 }
                 covered.add(other.getBeanClass().getName() + "#" + property);
                 if (isVisible(c, other)) {
-                    var related = pointingBack(c, other, property, identifier);
+                    var related = pointingBack(c, other, property, identifier, linked);
                     if (related != null) {
                         result.add(related);
                     }
@@ -925,14 +982,19 @@ public abstract class CrudElement<T> implements Element {
         for (var found : manager.restore(CrudEntity.restoreQueryWithoutFiles(manager, main_class).where(column, "=", identifier).orderBy(manager.getIdentifierColumn()).limit(RELATED_SHOWN))) {
             items.add(new Referenced(String.valueOf(CrudEntity.identifierOf(found)), null));
         }
-        return new Related(title, items, count - items.size());
+        return new Related(title, items, count - items.size(), null, null, null);
     }
 
-    private <R> Related pointingBack(Context c, CrudEntity<R> other, String property, int identifier) {
+    private <R> Related pointingBack(Context c, CrudEntity<R> other, String property, int identifier, boolean linked) {
         var manager = other.createManager(admin_.datasource());
         var column = other.referenceColumn(property, manager);
         var count = manager.count(manager.getCountQuery().where(column, "=", identifier));
-        if (0 == count) {
+        var filter = java.util.Map.of(FILTER_PREFIX + property, new String[]{String.valueOf(identifier)});
+        String add_url = null;
+        if (linked && other.getOptions().isAddable() && other.getAddableProperties().contains(property)) {
+            add_url = c.urlFor(admin_.routes(other).add).params(filter).toString();
+        }
+        if (0 == count && null == add_url) {
             return null;
         }
         var query = other.restoreQueryWithoutFiles(manager).where(column, "=", identifier).limit(RELATED_SHOWN);
@@ -953,12 +1015,14 @@ public abstract class CrudElement<T> implements Element {
             items.add(new Referenced(nameOf(c, other, found), url));
         }
         return new Related(text(c, "crud.related.title", other.getLabelPlural(), other.getPropertyLabel(property),
-            lowered(c, "crud.related.title", other.getLabelPlural()), lowered(c, "crud.related.title", other.getPropertyLabel(property))), items, count - items.size());
+            lowered(c, "crud.related.title", other.getLabelPlural()), lowered(c, "crud.related.title", other.getPropertyLabel(property))), items, count - items.size(),
+            linked && count > 0 ? c.urlFor(admin_.routes(other).browse).params(filter).toString() : null, add_url,
+            text(c, "crud.browse.add", other.getLabel(), lowered(c, "crud.browse.add", other.getLabel())));
     }
 
     // lists them below what a page shows of an instance
-    void appendPointingBack(Context c, Template t, T instance) {
-        for (var related : pointingBack(c, instance)) {
+    void appendPointingBack(Context c, Template t, T instance, boolean linked) {
+        for (var related : pointingBack(c, instance, linked)) {
             var items = new StringBuilder();
             for (var item : related.items()) {
                 t.setValueEncoded("crud:shownText", item.name());
@@ -972,6 +1036,22 @@ public abstract class CrudElement<T> implements Element {
             }
             t.setValueEncoded("crud:relatedTitle", related.title());
             t.setValue("crud:relatedItems", items.toString());
+            if (items.isEmpty()) {
+                t.setBlock("crud:relatedBody", "crud:relatedNone");
+            } else {
+                t.setBlock("crud:relatedBody", "crud:relatedSome");
+            }
+            t.blankValue("crud:relatedLinks");
+            if (related.allUrl() != null) {
+                t.setValueEncoded("crud:relatedAllUrl", related.allUrl());
+                t.setValueEncoded("crud:relatedAllLabel", text(c, "crud.details.showAllLabel", related.title()));
+                t.appendBlock("crud:relatedLinks", "crud:relatedAll");
+            }
+            if (related.addUrl() != null) {
+                t.setValueEncoded("crud:relatedAddUrl", related.addUrl());
+                t.setValueEncoded("crud:relatedAddText", related.addText());
+                t.appendBlock("crud:relatedLinks", "crud:relatedAdd");
+            }
             if (related.rest() > 0) {
                 t.setValueEncoded("crud:relatedMoreText", text(c, "crud.related.more", related.rest()));
                 t.setBlock("crud:relatedMore", "crud:relatedMore:present");
@@ -985,14 +1065,22 @@ public abstract class CrudElement<T> implements Element {
     // a reference that holds the other instance is submitted as its
     // identifier, which is looked up instead of converted; one that names
     // no instance is reported the way a value that can't be converted is
-    void fillFromForm(Context c, T instance, List<String> properties) {
+    void fillFromForm(Context c, T instance, List<String> properties, boolean stored) {
         var plain = new ArrayList<String>();
         for (var property : properties) {
             if (!entity_.isInstanceReference(property) && !entity_.isPicking(property) && !entity_.hasFileStore(property)) {
                 plain.add(property);
             }
         }
+        fillPlainDays(c, instance, plain);
+        var before = new java.util.HashMap<String, Object>();
+        for (var property : plain) {
+            if (entity_.getOptions().choices().containsKey(property) && c.parameter(property) != null) {
+                before.put(property, stored ? entity_.rawValue(instance, property) : null);
+            }
+        }
         c.parametersBean(instance, null, plain);
+        checkChosen(c, instance, before);
         fillPicked(c, instance, properties);
         for (var property : properties) {
             if (!entity_.isInstanceReference(property) || null == c.parameter(property)) {
@@ -1024,6 +1112,50 @@ public abstract class CrudElement<T> implements Element {
         }
         // last, so that a file store sees the instance as it was submitted
         fillFiles(c, instance, properties);
+    }
+
+    // only a value that's offered can be chosen, apart from the one that's
+    // stored already
+    private void checkChosen(Context c, T instance, java.util.Map<String, Object> before) {
+        for (var entry : before.entrySet()) {
+            var property = entry.getKey();
+            var submitted = c.parameter(property);
+            if (givenChoices(c, entity_, property).containsKey(submitted) ||
+                (!submitted.isEmpty() && entry.getValue() != null && submitted.equals(String.valueOf(entry.getValue())))) {
+                continue;
+            }
+            if (submitted.isEmpty() && !propertyType(property).isPrimitive()) {
+                try {
+                    BeanUtils.setPropertyValue(instance, property, null);
+                } catch (BeanUtilsException e) {
+                    throw new PropertyAccessException(entity_.getBeanClass(), property, e);
+                }
+                continue;
+            }
+            if (instance instanceof Validated validated) {
+                validated.addValidationError(new ValidationError.INVALID(entity_.subjectOfProperty(property)));
+            }
+        }
+    }
+
+    // a day without a format is submitted the way the date control writes it,
+    // which isn't how RIFE reads one; anything else is left to be read and
+    // reported like the other properties
+    private void fillPlainDays(Context c, T instance, List<String> properties) {
+        for (var it = properties.iterator(); it.hasNext(); ) {
+            var property = it.next();
+            if (!entity_.isPlainDay(property) || null == c.parameter(property)) {
+                continue;
+            }
+            try {
+                BeanUtils.setPropertyValue(instance, property, java.time.LocalDate.parse(c.parameter(property)));
+                it.remove();
+            } catch (java.time.format.DateTimeParseException e) {
+                // read below
+            } catch (BeanUtilsException e) {
+                throw new PropertyAccessException(entity_.getBeanClass(), property, e);
+            }
+        }
     }
 
     // a file that's chosen replaces the one that's stored, while choosing
@@ -1308,7 +1440,7 @@ public abstract class CrudElement<T> implements Element {
 
     // restored whole, files included, since the hooks get it and can save
     // it
-    private <R> R restoreLinked(Class<R> beanClass, int identifier) {
+    <R> R restoreLinked(Class<R> beanClass, int identifier) {
         return GenericQueryManagerFactory.instance(admin_.datasource(), beanClass).restore(identifier);
     }
 
@@ -1469,6 +1601,67 @@ public abstract class CrudElement<T> implements Element {
 
     static final String FILTER_PREFIX = "crudFilter.";
 
+    // a list can be filtered on what any of its references refer to, which
+    // the lists on the edit page of the other instance link to; one that
+    // isn't offered would give away names to a user who can't see that entity
+    boolean isReferenceFilter(Context c, String property) {
+        if (!entity_.referenceProperties().contains(property) || isValueFilter(property)) {
+            return false;
+        }
+        var related = referenced(property);
+        return related != null && (entity_.getOptions().filters().contains(property) || isVisible(c, related));
+    }
+
+    private boolean isValueFilter(String property) {
+        return entity_.getOptions().filters().contains(property) && entity_.filterValues(property) != null;
+    }
+
+    // the filters of the request; a value that the property can't hold is
+    // left out, like a sort that was typed into the URL
+    java.util.Map<String, String> activeFilters(Context c) {
+        var result = new LinkedHashMap<String, String>();
+        for (var property : entity_.getOptions().filters()) {
+            var value = c.parameter(FILTER_PREFIX + property);
+            if (value != null && isValueFilter(property) && entity_.filterValues(property).contains(value)) {
+                result.put(property, value);
+            }
+        }
+        result.putAll(referenceFilters(c));
+        return result;
+    }
+
+    java.util.Map<String, String> referenceFilters(Context c) {
+        var result = new LinkedHashMap<String, String>();
+        for (var property : entity_.referenceProperties()) {
+            var value = c.parameter(FILTER_PREFIX + property);
+            if (value != null && isReferenceFilter(c, property)) {
+                try {
+                    result.put(property, String.valueOf(Integer.parseInt(value)));
+                } catch (NumberFormatException e) {
+                    // not an identifier
+                }
+            }
+        }
+        return result;
+    }
+
+    static java.util.Map<String, String[]> filterParameters(java.util.Map<String, String> filters) {
+        var result = new LinkedHashMap<String, String[]>();
+        filters.forEach((property, value) -> result.put(FILTER_PREFIX + property, new String[]{value}));
+        return result;
+    }
+
+    // the name of the instance that a reference filter goes by
+    String filteredName(Context c, String property, String value) {
+        return describe(c, referenced(property), Long.parseLong(value)).name();
+    }
+
+    void narrowByReferences(rife.database.queries.AbstractWhereDelegateQuery<?, ?> query, GenericQueryManager<T> manager, java.util.Map<String, String> filters) {
+        for (var filter : filters.entrySet()) {
+            query.where(entity_.referenceColumn(filter.getKey(), manager), "=", Integer.parseInt(filter.getValue()));
+        }
+    }
+
     // what the details of an instance show: its row, then the properties
     // that are asked for on top of it
     List<String> detailProperties() {
@@ -1559,12 +1752,7 @@ public abstract class CrudElement<T> implements Element {
                 state.put("crudDir", new String[]{"desc"});
             }
         }
-        for (var property : entity_.getOptions().filters()) {
-            var value = c.parameter(FILTER_PREFIX + property);
-            if (value != null && entity_.filterValues(property).contains(value)) {
-                state.put(FILTER_PREFIX + property, new String[]{value});
-            }
-        }
+        state.putAll(filterParameters(activeFilters(c)));
         var offset = c.parameterInt("crudOffset", 0);
         if (offset > 0) {
             state.put("crudOffset", new String[]{String.valueOf(offset)});
