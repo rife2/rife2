@@ -20,6 +20,7 @@ import java.util.Calendar;
 import java.util.HashSet;
 import java.util.List;
 import java.util.TimeZone;
+import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -1059,5 +1060,30 @@ public class TestMocksEngine {
         var conversation = new MockConversation(new Site());
         // the file is in META-INF/resources of the test classpath
         assertEquals(404, conversation.doRequest("/site-runner-webjar.txt").getStatus());
+    }
+
+    @Test
+    void testAFormWithoutAnActionGoesToItsPage() {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                route("/form", c -> c.print("<html><body>" + c.method() + " " + new TreeSet<>(c.parameterNames()) +
+                                            "<form name='post' method='post'><input type='text' name='a' value='1'></form>" +
+                                            "<form name='get' action=''><input type='text' name='b' value='2'></form></body></html>"));
+            }
+        });
+
+        for (var url : List.of("/form?page=3", "http://localhost/form?page=3")) {
+            var html = conversation.doRequest(url).getParsedHtml();
+            var post = html.getFormWithName("post");
+            assertNull(post.getAction());
+            assertTrue(post.submit().getText().contains("POST [a, page]"));
+            // the form that comes back is on the same page
+            assertTrue(post.submit().getParsedHtml().getFormWithName("post").submit().getText().contains("POST [a, page]"));
+
+            // GET is what a form uses without a method, and its parameters replace the query
+            var get = html.getFormWithName("get");
+            assertNull(get.getMethod());
+            assertTrue(get.submit().getText().contains("GET [b]"));
+        }
     }
 }

@@ -215,7 +215,9 @@ public class MockConversation implements AutoCloseable {
             url = url.substring(length);
         }
 
-        return (MockResponse) runner_.handle(url, request);
+        var response = (MockResponse) runner_.handle(url, request);
+        response.setUrl(url);
+        return response;
     }
 
     // like the site runner, an address in the query or the fragment doesn't

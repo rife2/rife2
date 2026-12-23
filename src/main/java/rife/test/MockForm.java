@@ -160,7 +160,7 @@ public class MockForm {
      */
     public MockRequest getRequest() {
         return new MockRequest()
-            .method(RequestMethod.valueOf(getMethod()))
+            .method(null == getMethod() ? RequestMethod.GET : RequestMethod.valueOf(getMethod()))
             .parameters(parameters_)
             .files(files_);
     }
@@ -168,12 +168,25 @@ public class MockForm {
     /**
      * Submit this form with its current parameters and files; and returns the
      * response.
+     * <p>Like in a browser, a form without an action goes to the page that
+     * it's on.
      *
      * @return the resulting {@link MockResponse}
      * @since 1.0
      */
     public MockResponse submit() {
-        return response_.getMockConversation().doRequest(getAction(), getRequest());
+        var action = getAction();
+        if (null == action) {
+            action = pageUrl();
+        }
+        return response_.getMockConversation().doRequest(action, getRequest());
+    }
+
+    // the parameters of a form that uses GET replace the query
+    private String pageUrl() {
+        var url = response_.getUrl();
+        var query = url.indexOf('?');
+        return query != -1 && getRequest().getMethod() == RequestMethod.GET ? url.substring(0, query) : url;
     }
 
     private void addParameterValue(String name, String value) {
@@ -492,7 +505,8 @@ public class MockForm {
      * @since 1.0
      */
     public String getMethod() {
-        return getAttribute("method").toUpperCase();
+        var method = getAttribute("method");
+        return null == method ? null : method.toUpperCase();
     }
 
     /**

@@ -33,6 +33,7 @@ public class MockResponse extends SiteResponse {
 
     private final MockConversation mockConversation_;
     private Template template_;
+    private String url_ = null;
     private final List<Template> eventTemplates_ = Collections.synchronizedList(new ArrayList<>());
 
     MockResponse(MockConversation conversation, MockRequest request) {
@@ -43,6 +44,15 @@ public class MockResponse extends SiteResponse {
 
     MockConversation getMockConversation() {
         return mockConversation_;
+    }
+
+    void setUrl(String url) {
+        url_ = url;
+    }
+
+    // the path and the query that were requested
+    String getUrl() {
+        return url_;
     }
 
     /**
