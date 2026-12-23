@@ -143,6 +143,11 @@ public class Login extends Identified implements SessionAttributes {
      * simply adds a validation error to the credentials object. If you want to
      * preserve this when you implement your own hook method, you need to call the
      * super class's method in your implementation.
+     * <p>
+     * When the user was refused by the session validator, the session is erased
+     * after this method returns, unless only the role is missing. It stays when
+     * the request ends here, like when you redirect a user who still has to
+     * provide information to another page.
      *
      * @param template    this authentication element's template
      * @param credentials the credentials object that was used when creating the
@@ -186,7 +191,10 @@ public class Login extends Identified implements SessionAttributes {
             if (userid != -1) {
                 // try to start a new session, if it hasn't succeeded,
                 // regular authentication will kick in
-                startNewSession(c, userid, auth_data, true, true);
+                var refused = startNewSession(c, userid, auth_data, true, true);
+                if (refused != null) {
+                    auth_config.eraseRefusedSession(c, refused, auth_data);
+                }
             }
         }
 
@@ -219,7 +227,8 @@ public class Login extends Identified implements SessionAttributes {
                     }
 
                     // start a new session
-                    if (!startNewSession(c, userid, auth_data, remember, false)) {
+                    var refused = startNewSession(c, userid, auth_data, remember, false);
+                    if (refused != null) {
                         // errors occurred, notify user
                         sessionCreationError(template, credentials);
                         // without an error, this would remove a message that
@@ -227,6 +236,9 @@ public class Login extends Identified implements SessionAttributes {
                         if (!credentials.getValidationErrors().isEmpty()) {
                             c.generateForm(template, credentials);
                         }
+                        // only here, since the hook can also redirect to a page
+                        // that needs the session, like for a first login
+                        auth_config.eraseRefusedSession(c, refused, auth_data);
                     }
                 }
             }
@@ -235,10 +247,12 @@ public class Login extends Identified implements SessionAttributes {
         c.print(template);
     }
 
-    private boolean startNewSession(Context c, long userid, String authData, boolean remember, boolean remembered) {
+    // null when the user is let in, otherwise what was started for them
+    private AuthConfig.StartedSession startNewSession(Context c, long userid, String authData, boolean remember, boolean remembered) {
         final var auth_config = getAuthConfig();
 
-        var authid = auth_config.startSession(c, userid, authData, remember, remembered);
+        var session = auth_config.startSession(c, userid, authData, remember, remembered);
+        var authid = session.authId();
 
         if (null != authid) {
             authenticated(userid);
@@ -257,11 +271,11 @@ public class Login extends Identified implements SessionAttributes {
 
                 // successful login
                 c.redirect(auth_config.landingRoute());
-                return true;
+                return null;
             }
         }
 
-        return false;
+        return session;
     }
 
     public boolean hasAttribute(String key) {

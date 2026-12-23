@@ -5,6 +5,7 @@
 package rife.authentication.elements;
 
 import rife.authentication.Credentials;
+import rife.authentication.SessionAttributes;
 import rife.authentication.SessionValidator;
 import rife.authentication.credentials.RoleUser;
 import rife.authentication.credentials.RoleUserCredentials;
@@ -426,42 +427,111 @@ public class AuthConfig {
      * @param remember whether the session is remembered with a cookie of its
      *                 own, which needs a remember manager
      * @return the identifier of the new session; or
-     * <p>{@code null} when it couldn't be started
+     * <p>{@code null} when it couldn't be started, also when the session
+     * validator refuses the user or the user doesn't have the required role, an
+     * earlier login of the browser then stays as it is
      * @throws UndefinedAuthenticationRememberManagerException when the
      *                                                         session is remembered without a remember manager
      * @since 1.11.0
      */
     public String startSession(Context c, long userId, boolean remember) {
-        return startSession(c, userId, generateAuthData(c), remember, false);
+        var auth_data = generateAuthData(c);
+        var session = createSession(userId, auth_data, remember, false);
+        var accepted = false;
+        try {
+            accepted = session.authId() != null && isAccepted(session, auth_data, role());
+        } finally {
+            if (!accepted) {
+                eraseSession(session);
+            }
+        }
+        if (!accepted) {
+            return null;
+        }
+
+        addCookies(c, session);
+        return session.authId();
     }
 
-    String startSession(Context c, long userId, String authData, boolean remember, boolean remembered) {
+    private boolean isAccepted(StartedSession session, String authData, String role) {
+        var validator = sessionValidator();
+        return validator.isAccessAuthorized(validator.validateSession(session.authId(), authData, new SessionAttributes() {
+            public boolean hasAttribute(String key) {
+                return key.equals("role") && role != null;
+            }
+
+            public String getAttribute(String key) {
+                return key.equals("role") ? role : null;
+            }
+        }));
+    }
+
+    // the identifiers are null for what wasn't made
+    record StartedSession(String authId, String rememberId) {
+    }
+
+    // Identified only looks at whether there's a session, so a user who's
+    // refused can't keep it. Someone who only lacks the role does, since the
+    // same session can be used where that role isn't needed.
+    void eraseRefusedSession(Context c, StartedSession session, String authData) {
+        if (session.authId() != null && role() != null && isAccepted(session, authData, null)) {
+            return;
+        }
+
+        eraseSession(session);
+        if (session.authId() != null) {
+            c.removeCookie("/", authCookieName());
+        }
+        if (session.rememberId() != null) {
+            c.removeCookie("/", rememberCookieName());
+        }
+    }
+
+    private void eraseSession(StartedSession session) {
+        if (session.rememberId() != null) {
+            sessionValidator().getRememberManager().eraseRememberId(session.rememberId());
+        }
+        if (session.authId() != null) {
+            sessionValidator().getSessionManager().eraseSession(session.authId());
+        }
+    }
+
+    StartedSession startSession(Context c, long userId, String authData, boolean remember, boolean remembered) {
+        var session = createSession(userId, authData, remember, remembered);
+        addCookies(c, session);
+        return session;
+    }
+
+    private StartedSession createSession(long userId, String authData, boolean remember, boolean remembered) {
+        String remember_id = null;
         if (remember) {
             var remember_manager = sessionValidator().getRememberManager();
             if (null == remember_manager) {
                 throw new UndefinedAuthenticationRememberManagerException();
             }
 
-            var remember_id = remember_manager.createRememberId(userId);
-            if (remember_id != null) {
-                c.addCookie(new CookieBuilder(rememberCookieName(), remember_id)
-                    .path("/")
-                    .maxAge(rememberMaxAge())
-                    .secure(c.secure())
-                    .httpOnly(true)
-                    .sameSite(cookieSameSite()));
-            }
+            remember_id = remember_manager.createRememberId(userId);
         }
 
-        var authid = sessionValidator().getSessionManager().startSession(userId, authData, remembered);
-        if (authid != null) {
-            c.addCookie(new CookieBuilder(authCookieName(), authid)
+        return new StartedSession(sessionValidator().getSessionManager().startSession(userId, authData, remembered), remember_id);
+    }
+
+    private void addCookies(Context c, StartedSession session) {
+        if (session.rememberId() != null) {
+            c.addCookie(new CookieBuilder(rememberCookieName(), session.rememberId())
+                .path("/")
+                .maxAge(rememberMaxAge())
+                .secure(c.secure())
+                .httpOnly(true)
+                .sameSite(cookieSameSite()));
+        }
+        if (session.authId() != null) {
+            c.addCookie(new CookieBuilder(authCookieName(), session.authId())
                 .path("/")
                 .secure(c.secure())
                 .httpOnly(true)
                 .sameSite(cookieSameSite()));
         }
-        return authid;
     }
 
     /**

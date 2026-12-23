@@ -7,11 +7,16 @@ package rife.authentication.elements;
 import org.junit.jupiter.api.Test;
 import rife.authentication.Credentials;
 import rife.authentication.credentialsmanagers.RoleUserAttributes;
+import rife.authentication.exceptions.RememberManagerException;
+import rife.authentication.remembermanagers.MemoryRemember;
+import rife.authentication.sessionmanagers.MemorySessions;
 import rife.authentication.sessionvalidators.MemorySessionValidator;
 import rife.engine.Site;
+import rife.engine.exceptions.RedirectException;
 import rife.template.Template;
 import rife.template.TemplateFactory;
 import rife.test.MockConversation;
+import rife.test.MockResponse;
 
 import java.util.List;
 
@@ -835,5 +840,165 @@ public class TestMemoryAuthenticated {
                 template.setValue("errors:*", "Blocked");
             }
         }));
+    }
+
+    private static class BlockingSite extends Site {
+        boolean blocked = false;
+        boolean redirecting = false;
+        final MemorySessions sessions = new MemorySessions();
+        String rememberId = null;
+        final MemoryRemember remember = new MemoryRemember() {
+            @Override
+            public String createRememberId(long userId)
+            throws RememberManagerException {
+                return rememberId = super.createRememberId(userId);
+            }
+        };
+        final AuthConfig config;
+        final AuthConfig adminConfig;
+
+        BlockingSite() {
+            var validator = new MemorySessionValidator() {
+                @Override
+                public boolean isAccessAuthorized(int id) {
+                    return super.isAccessAuthorized(id) && !blocked;
+                }
+            };
+            validator.setSessionManager(sessions);
+            validator.setRememberManager(remember);
+            validator.getCredentialsManager().addRole("admin");
+            validator.getCredentialsManager().addUser("guest", new RoleUserAttributes("guestpass"));
+            config = new AuthConfig(validator);
+            adminConfig = new AuthConfig(validator).role("admin");
+        }
+
+        public void setup() {
+            var login = route("/login", new Login(config, TemplateFactory.HTML.get("authentication.loginRemember")) {
+                @Override
+                protected void sessionCreationError(Template template, Credentials credentials) {
+                    if (redirecting) {
+                        throw new RedirectException("/details");
+                    }
+                    super.sessionCreationError(template, credentials);
+                }
+            });
+            before(new Identified(config));
+            var who = get("/who", c -> c.print(config.identityAttribute(c) == null ? "nobody" : config.identityAttribute(c).getLogin()));
+            get("/start", c -> c.print(config.startSession(c, 0, true) != null));
+            config.loginRoute(login).landingRoute(who);
+            adminConfig.loginRoute(route("/adminLogin", new Login(adminConfig, TemplateFactory.HTML.get("authentication.loginRemember")))).landingRoute(who);
+            get("/adminStart", c -> c.print(adminConfig.startSession(c, 0, true) != null));
+        }
+
+        MockResponse login(MockConversation conversation) {
+            var form = conversation.doRequest("/login").getParsedHtml().getFormWithName("credentials");
+            form.setParameter("login", "guest");
+            form.setParameter("password", "guestpass");
+            form.setParameter("remember", "true");
+            return form.submit();
+        }
+    }
+
+    private static void assertNothingStays(BlockingSite site, MockConversation conversation) {
+        assertEquals(0, site.sessions.countSessions());
+        assertNotNull(site.rememberId);
+        assertEquals(-1, site.remember.getRememberedUserId(site.rememberId));
+        assertEquals("nobody", conversation.doRequest("/who").getText());
+        assertTrue(conversation.getCookieValue("authId") == null || conversation.getCookieValue("authId").isEmpty());
+        assertTrue(conversation.getCookieValue("rememberId") == null || conversation.getCookieValue("rememberId").isEmpty());
+    }
+
+    @Test
+    void testARefusedUserKeepsNoSession() {
+        var site = new BlockingSite();
+        site.blocked = true;
+        var conversation = new MockConversation(site);
+        var response = site.login(conversation);
+        assertEquals(200, response.getStatus());
+        assertNothingStays(site, conversation);
+
+        // a page for a first login needs the session
+        site.redirecting = true;
+        assertEquals(302, site.login(conversation).getStatus());
+        assertEquals(1, site.sessions.countSessions());
+        assertEquals("guest", conversation.doRequest("/who").getText());
+    }
+
+    @Test
+    void testARefusedUserIsNoLongerRemembered() {
+        var site = new BlockingSite();
+        var conversation = new MockConversation(site);
+        assertEquals(302, site.login(conversation).getStatus());
+        assertEquals("guest", conversation.doRequest("/who").getText());
+        site.sessions.eraseAllSessions();
+
+        site.blocked = true;
+        var response = conversation.doRequest("/login");
+        assertEquals(200, response.getStatus());
+        assertNothingStays(site, conversation);
+    }
+
+    @Test
+    void testARefusedUserCantBeLoggedInFromCode() {
+        var site = new BlockingSite();
+        var conversation = new MockConversation(site);
+        site.blocked = true;
+        var response = conversation.doRequest("/start");
+        assertEquals("false", response.getText());
+        assertNothingStays(site, conversation);
+
+        // nor without the role
+        site.blocked = false;
+        assertEquals("false", conversation.doRequest("/adminStart").getText());
+        assertNothingStays(site, conversation);
+
+        assertEquals("true", conversation.doRequest("/start").getText());
+        assertEquals(1, site.sessions.countSessions());
+        assertEquals("guest", conversation.doRequest("/who").getText());
+
+        // the earlier login stays
+        var auth_id = conversation.getCookieValue("authId");
+        assertEquals("false", conversation.doRequest("/adminStart").getText());
+        assertEquals(auth_id, conversation.getCookieValue("authId"));
+        assertEquals(1, site.sessions.countSessions());
+        assertEquals("guest", conversation.doRequest("/who").getText());
+    }
+
+    @Test
+    void testAUserWithoutTheRoleStaysLoggedInElsewhere() {
+        var site = new BlockingSite();
+        var conversation = new MockConversation(site);
+        site.login(conversation);
+        assertEquals(200, conversation.doRequest("/adminLogin").getStatus());
+        assertEquals("guest", conversation.doRequest("/who").getText());
+        assertEquals(0, site.remember.getRememberedUserId(conversation.getCookieValue("rememberId")));
+
+        site.sessions.eraseAllSessions();
+        site.blocked = true;
+        assertEquals(200, conversation.doRequest("/adminLogin").getStatus());
+        assertNothingStays(site, conversation);
+    }
+
+    @Test
+    void testAValidatorThatFailsLeavesNoSession() {
+        var sessions = new MemorySessions();
+        var validator = new MemorySessionValidator() {
+            @Override
+            public boolean isAccessAuthorized(int id) {
+                throw new IllegalStateException();
+            }
+        };
+        validator.setSessionManager(sessions);
+        var config = new AuthConfig(validator);
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/start", c -> {
+                    assertThrows(IllegalStateException.class, () -> config.startSession(c, 0, false));
+                    c.print("done");
+                });
+            }
+        });
+        assertEquals("done", conversation.doRequest("/start").getText());
+        assertEquals(0, sessions.countSessions());
     }
 }
