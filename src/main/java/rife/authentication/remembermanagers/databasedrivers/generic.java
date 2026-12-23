@@ -61,7 +61,8 @@ public class generic extends DatabaseRemember {
         getRememberedUserId_ = new Select(getDatasource())
             .field("userId")
             .from(createRemember_.getTable())
-            .whereParameter("rememberId", "=");
+            .whereParameter("rememberId", "=")
+            .whereParameterAnd("moment", ">");
 
         purgeRememberIds_ = new Delete(getDatasource())
             .from(createRemember_.getTable())

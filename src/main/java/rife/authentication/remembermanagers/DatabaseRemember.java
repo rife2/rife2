@@ -18,9 +18,19 @@ import rife.tools.ExceptionUtils;
 import rife.tools.StringEncryptor;
 import rife.tools.UniqueIDGenerator;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
 public abstract class DatabaseRemember extends DbQueryManager implements RememberManager {
+    private static final Pattern UNHASHED_ID = Pattern.compile("[A-Za-z0-9_-]{36}");
+
+    private final AtomicBoolean missingAgeCheckLogged_ = new AtomicBoolean();
     private long rememberDuration_ = RifeConfig.authentication().getRememberDuration();
     private int rememberPurgeFrequency_ = RifeConfig.authentication().getRememberPurgeFrequency();
     private int rememberPurgeScale_ = RifeConfig.authentication().getRememberPurgeScale();
@@ -93,10 +103,11 @@ public abstract class DatabaseRemember extends DbQueryManager implements Remembe
         }
 
         final String remember_id_string = UniqueIDGenerator.generate().toString();
+        final String hashed_remember_id = hash(remember_id_string);
 
         try {
             if (0 == executeUpdate(createRememberId, s ->
-                s.setString("rememberId", remember_id_string)
+                s.setString("rememberId", hashed_remember_id)
                     .setLong("userId", userId)
                     .setLong("moment", System.currentTimeMillis()))) {
                 throw new CreateRememberIdErrorException(userId);
@@ -126,21 +137,18 @@ public abstract class DatabaseRemember extends DbQueryManager implements Remembe
             return false;
         }
 
-        boolean result = false;
+        final String real_rememberid = rememberId.substring(remember_id_slash + 1);
+
         try {
-            if (0 != executeUpdate(eraseRememberId, new DbPreparedStatementHandler<>() {
-                public void setParameters(DbPreparedStatement statement) {
-                    statement
-                        .setString("rememberId", rememberId.substring(remember_id_slash + 1));
-                }
-            })) {
-                result = true;
-            }
+            return executeErase(eraseRememberId, hash(real_rememberid)) ||
+                isUnhashedId(real_rememberid) && executeErase(eraseRememberId, real_rememberid);
         } catch (DatabaseException e) {
             throw new EraseRememberIdErrorException(rememberId, e);
         }
+    }
 
-        return result;
+    private boolean executeErase(Delete eraseRememberId, String storedId) {
+        return 0 != executeUpdate(eraseRememberId, s -> s.setString("rememberId", storedId));
     }
 
     protected boolean _eraseUserRememberIds(Delete eraseUserRememberIds, final long userId)
@@ -199,12 +207,10 @@ public abstract class DatabaseRemember extends DbQueryManager implements Remembe
         long result = -1;
 
         try {
-            result = executeGetFirstLong(getRememberedUserId, new DbPreparedStatementHandler<>() {
-                public void setParameters(DbPreparedStatement statement) {
-                    statement
-                        .setString("rememberId", real_rememberid);
-                }
-            });
+            result = executeGetUserId(getRememberedUserId, hash(real_rememberid));
+            if (-1 == result && isUnhashedId(real_rememberid)) {
+                result = executeGetUserId(getRememberedUserId, real_rememberid);
+            }
         } catch (DatabaseException e) {
             throw new GetRememberedUserIdErrorException(rememberId, e);
         }
@@ -218,6 +224,37 @@ public abstract class DatabaseRemember extends DbQueryManager implements Remembe
         }
 
         return result;
+    }
+
+    private long executeGetUserId(Select getRememberedUserId, String storedId) {
+        final var parameters = getRememberedUserId.getParameters();
+        final boolean checks_age = parameters != null && parameters.getOrderedNames().contains("moment");
+        if (!checks_age && !missingAgeCheckLogged_.getAndSet(true)) {
+            Logger.getLogger("rife.authentication").warning("The query of " + getClass().getName() + " that finds the user of a remember id has no 'moment' parameter, so RIFE2 can't refuse the expired ones before they're purged.");
+        }
+
+        return executeGetFirstLong(getRememberedUserId, s -> {
+            s.setString("rememberId", storedId);
+            if (checks_age) {
+                s.setLong("moment", System.currentTimeMillis() - getRememberDuration());
+            }
+        });
+    }
+
+    // 30 bytes are exactly the 40 characters of the column
+    private static String hash(String rememberId) {
+        try {
+            var digest = MessageDigest.getInstance("SHA-256").digest(rememberId.getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().encodeToString(Arrays.copyOf(digest, 30));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // Before 1.11 ids were stored as they are. Only what the generator makes is
+    // accepted, otherwise a hash that was read from the table could be used too.
+    private static boolean isUnhashedId(String rememberId) {
+        return UNHASHED_ID.matcher(rememberId).matches();
     }
 
     protected void _purgeRememberIds(Delete purgeRememberIds)

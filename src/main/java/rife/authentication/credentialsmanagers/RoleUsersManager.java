@@ -46,15 +46,36 @@ public interface RoleUsersManager extends IdentifiableUsersManager {
     boolean updateUser(String login, RoleUserAttributes attributes)
     throws CredentialsManagerException;
 
+    /**
+     * Removes a user.
+     * <p>The id of a removed user can be given to the next one that's added,
+     * so erase the stored logins of the user too, with
+     * {@link rife.authentication.SessionManager#eraseUserSessions} and
+     * {@link rife.authentication.RememberManager#eraseUserRememberIds}.
+     */
     boolean removeUser(String login)
     throws CredentialsManagerException;
 
+    /**
+     * Removes a user.
+     * <p>The id of a removed user can be given to the next one that's added,
+     * so erase the stored logins of the user too, with
+     * {@link rife.authentication.SessionManager#eraseUserSessions} and
+     * {@link rife.authentication.RememberManager#eraseUserRememberIds}.
+     */
     boolean removeUser(long userId)
     throws CredentialsManagerException;
 
     boolean removeRole(String name)
     throws CredentialsManagerException;
 
+    /**
+     * Removes all the users.
+     * <p>Their ids are given to other users afterwards, so erase all the
+     * stored logins too, with
+     * {@link rife.authentication.SessionManager#eraseAllSessions} and
+     * {@link rife.authentication.RememberManager#eraseAllRememberIds}.
+     */
     void clearUsers()
     throws CredentialsManagerException;
 

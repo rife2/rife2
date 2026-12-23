@@ -7,11 +7,21 @@ package rife.authentication.remembermanagers;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import rife.authentication.exceptions.RememberManagerException;
+import rife.authentication.remembermanagers.databasedrivers.generic;
+import rife.config.RifeConfig;
 import rife.database.Datasource;
+import rife.database.DbQueryManager;
+import rife.database.RowProcessor;
 import rife.database.TestDatasources;
+import rife.database.queries.Insert;
+import rife.database.queries.Select;
+import rife.database.queries.Update;
 import rife.tools.ExceptionUtils;
+import rife.tools.StringEncryptor;
+import rife.tools.UniqueIDGenerator;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -312,6 +322,147 @@ public class TestDatabaseRemember {
             } catch (RememberManagerException e) {
                 fail(ExceptionUtils.getExceptionStackTrace(e));
             }
+        }
+    }
+
+    private static final long DAY = 24L * 60 * 60 * 1000;
+
+    // like the released version stored it before it was hashed
+    private static String storeAsItIs(Datasource datasource, String id, long userId, long moment)
+    throws Exception {
+        new DbQueryManager(datasource).executeUpdate(new Insert(datasource)
+            .into(RifeConfig.authentication().getTableRemember())
+            .field("rememberId", id)
+            .field("userId", userId)
+            .field("moment", moment));
+        return cookie(userId, id);
+    }
+
+    private static String cookie(long userId, String id)
+    throws Exception {
+        return StringEncryptor.SHA.encrypt(String.valueOf(userId)) + "|" + id;
+    }
+
+    private static List<String> storedIds(Datasource datasource) {
+        var ids = new ArrayList<String>();
+        new DbQueryManager(datasource).executeFetchAll(new Select(datasource)
+            .from(RifeConfig.authentication().getTableRemember())
+            .field("rememberId"), (RowProcessor) rs -> ids.add(rs.getString("rememberId")));
+        return ids;
+    }
+
+    private static DatabaseRemember installed(Datasource datasource) {
+        var remember = DatabaseRememberFactory.instance(datasource);
+        remember.setRememberDuration(90 * DAY);
+        // so that only the lookup itself can refuse an old id
+        remember.setRememberPurgeFrequency(0);
+        remember.install();
+        remember.eraseAllRememberIds();
+        return remember;
+    }
+
+    private static void restore(DatabaseRemember remember) {
+        remember.setRememberDuration(RifeConfig.authentication().getRememberDuration());
+        remember.setRememberPurgeFrequency(RifeConfig.authentication().getRememberPurgeFrequency());
+        remember.remove();
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAnOldRememberIdIsRefusedWithoutAPurge(Datasource datasource)
+    throws Exception {
+        var remember = installed(datasource);
+        try {
+            var id = remember.createRememberId(12);
+            assertEquals(12, remember.getRememberedUserId(id));
+
+            new DbQueryManager(datasource).executeUpdate(new Update(datasource)
+                .table(RifeConfig.authentication().getTableRemember())
+                .field("moment", System.currentTimeMillis() - 91 * DAY));
+            assertEquals(-1, remember.getRememberedUserId(id));
+
+            var now = System.currentTimeMillis();
+            assertEquals(13, remember.getRememberedUserId(storeAsItIs(datasource, UniqueIDGenerator.generate().toString(), 13, now - 89 * DAY)));
+            assertEquals(-1, remember.getRememberedUserId(storeAsItIs(datasource, UniqueIDGenerator.generate().toString(), 13, now - 91 * DAY)));
+        } finally {
+            restore(remember);
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAQueryWithoutAnAgeKeepsWorking(Datasource datasource)
+    throws Exception {
+        var remember = installed(datasource);
+        try {
+            var custom = new generic(datasource) {
+                {
+                    getRememberedUserId_ = new Select(datasource)
+                        .field("userId")
+                        .from(createRemember_.getTable())
+                        .whereParameter("rememberId", "=");
+                }
+            };
+            var id = custom.createRememberId(12);
+            assertEquals(12, custom.getRememberedUserId(id));
+            assertEquals(12, remember.getRememberedUserId(id));
+            assertTrue(custom.eraseRememberId(id));
+            assertEquals(-1, custom.getRememberedUserId(id));
+        } finally {
+            restore(remember);
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testWhatsStoredCantBeUsedToLogIn(Datasource datasource)
+    throws Exception {
+        var remember = installed(datasource);
+        try {
+            var id = remember.createRememberId(12);
+            var stored = storedIds(datasource);
+            assertEquals(1, stored.size());
+            var hash = stored.get(0);
+            assertEquals(40, hash.length());
+            assertFalse(id.contains(hash));
+
+            // some databases ignore the case, or spaces at the end
+            for (var tried : List.of(hash, hash + " ", " " + hash, hash.toLowerCase(), hash + "\t", hash.substring(0, 39), "%", "")) {
+                assertEquals(-1, remember.getRememberedUserId(cookie(12, tried)), "'" + tried + "'");
+                assertFalse(remember.eraseRememberId(cookie(12, tried)), "'" + tried + "'");
+            }
+            assertEquals(12, remember.getRememberedUserId(id));
+
+            // some collations see one character as two others, which makes a hash look shorter
+            storeAsItIs(datasource, "ssss" + "ssss" + "A".repeat(32), 14, System.currentTimeMillis());
+            assertEquals(-1, remember.getRememberedUserId(cookie(14, "\u00df".repeat(4) + "A".repeat(32))));
+            assertFalse(remember.eraseRememberId(cookie(14, "\u00df".repeat(4) + "A".repeat(32))));
+        } finally {
+            restore(remember);
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAnIdThatWasStoredAsItIsStillWorks(Datasource datasource)
+    throws Exception {
+        var remember = installed(datasource);
+        try {
+            var now = System.currentTimeMillis();
+            var released = storeAsItIs(datasource, UniqueIDGenerator.generate().toString(), 12, now);
+            var other = storeAsItIs(datasource, UniqueIDGenerator.generate().toString(), 13, now);
+            assertEquals(12, remember.getRememberedUserId(released));
+            assertEquals(13, remember.getRememberedUserId(other));
+
+            assertTrue(remember.eraseRememberId(released));
+            assertFalse(remember.eraseRememberId(released));
+            assertEquals(-1, remember.getRememberedUserId(released));
+            assertEquals(13, remember.getRememberedUserId(other));
+
+            assertTrue(remember.eraseUserRememberIds(13));
+            assertEquals(-1, remember.getRememberedUserId(other));
+        } finally {
+            restore(remember);
         }
     }
 }

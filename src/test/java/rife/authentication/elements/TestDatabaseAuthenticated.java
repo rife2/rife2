@@ -7,8 +7,17 @@ package rife.authentication.elements;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import rife.database.Datasource;
+import rife.tools.UniqueIDGenerator;
+import rife.tools.StringEncryptor;
+import rife.database.queries.Select;
+import rife.database.queries.Insert;
+import rife.database.DbQueryManager;
+import rife.database.RowProcessor;
+import rife.config.RifeConfig;
 import rife.database.TestDatasources;
 import rife.test.MockConversation;
+
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -773,6 +782,38 @@ public class TestDatabaseAuthenticated {
 
             response = conversation.doRequest("http://localhost/loginRemember");
             assertEquals(response.getStatus(), 200);
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testARememberIdThatWasStoredAsItIsLogsInOnce(Datasource datasource)
+    throws Exception {
+        try (final var site = new DatabaseAuthenticatedSite(datasource)) {
+            var manager = new DbQueryManager(datasource);
+            var table = RifeConfig.authentication().getTableRemember();
+            var user = site.validator.getCredentialsManager().getUserId("guest");
+            var id = UniqueIDGenerator.generate().toString();
+            manager.executeUpdate(new Insert(datasource).into(table)
+                .field("rememberId", id).field("userId", user).field("moment", System.currentTimeMillis()));
+            var cookie = StringEncryptor.SHA.encrypt(String.valueOf(user)) + "|" + id;
+
+            var conversation = new MockConversation(site);
+            conversation.addCookie("rememberId", cookie);
+            var response = conversation.doRequest("http://localhost/loginRemember");
+            assertEquals(302, response.getStatus());
+            assertTrue(response.getNewCookieNames().contains("authId"));
+            assertTrue(response.getNewCookieNames().contains("rememberId"));
+            assertNotEquals(cookie, conversation.getCookieValue("rememberId"));
+
+            var stored = new ArrayList<String>();
+            manager.executeFetchAll(new Select(datasource).from(table).field("rememberId"), (RowProcessor) rs -> stored.add(rs.getString("rememberId")));
+            assertEquals(1, stored.size());
+            assertFalse(conversation.getCookieValue("rememberId").contains(stored.get(0)));
+
+            var stolen = new MockConversation(site);
+            stolen.addCookie("rememberId", cookie);
+            assertEquals(200, stolen.doRequest("http://localhost/loginRemember").getStatus());
         }
     }
 
