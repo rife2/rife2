@@ -24,11 +24,13 @@ import rife.test.MockRequest;
 import rife.test.MockResponse;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -351,8 +353,18 @@ public class TestMcpElement {
         var body = callBody("greet", "{\"name\": \"a\"}");
         for (var padding : new int[]{0, 2000}) {
             var bytes = (body + " ".repeat(padding)).getBytes(StandardCharsets.UTF_8);
-            var chunked = client.send(real(port, "greet", "{}").POST(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(bytes))).build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(padding == 0 ? 200 : 413, chunked.statusCode());
+            try {
+                var chunked = client.send(real(port, "greet", "{}").POST(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(bytes))).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(padding == 0 ? 200 : 413, chunked.statusCode());
+            } catch (HttpTimeoutException e) {
+                throw e;
+            } catch (IOException e) {
+                // the rest isn't read, so the connection can be gone before
+                // the client has the answer
+                if (padding == 0) {
+                    throw e;
+                }
+            }
         }
 
         // the client leaves
@@ -392,7 +404,8 @@ public class TestMcpElement {
     @Test
     void testJetty()
     throws Exception {
-        try (var runner = new TestServerRunner(site(new McpElement(server()).maxRequestLength(1500)))) {
+        // a call that runs and its cancellation each need a thread, besides the ones of Jetty
+        try (var runner = new TestServerRunner(site(new McpElement(server()).maxRequestLength(1500)), 16)) {
             checkRealServer(8181);
 
             // RIFE2 checks the connection of a handler that waits

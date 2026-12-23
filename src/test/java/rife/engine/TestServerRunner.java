@@ -10,10 +10,14 @@ public class TestServerRunner implements AutoCloseable {
     final Server server_ = new Server()
         .port(8181)
         .host("localhost")
-        .minThreads(1)
-        .maxThreads(4);
+        .minThreads(1);
 
     public TestServerRunner(Site site) {
+        this(site, 4);
+    }
+
+    public TestServerRunner(Site site, int maxThreads) {
+        server_.maxThreads(maxThreads);
         System.setProperty("org.slf4j.simpleLogger.log.org.eclipse.jetty", "warn");
 
         server_.start(site);
