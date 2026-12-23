@@ -136,6 +136,17 @@ public interface CrudFileStore<T> {
      * taken back anymore at that point, so a remove that throws is logged
      * and the user is told that the operation succeeded but that the work
      * after it failed.
+     * <p>After an edit, the row is held while this runs, in a transaction
+     * that starts for it. Another edit that stores a file for the same
+     * instance waits until this is done, so a store that uses the same name
+     * again doesn't lose the new file. Everything else that changes the row
+     * waits too, and so do changes to its list when the entity is ordered. A
+     * database only waits for so long before it refuses the other change, so
+     * leave slow work to something that runs later, and don't wait here for
+     * anything that needs the same row on another connection.
+     * <p>When another edit already stored a file by then, this isn't
+     * executed. {@link #replaced replaced} is executed instead when the row
+     * keeps something else of that new file.
      * <p>When your own code opened a transaction around the request, this
      * runs before that transaction commits, which can still take the row
      * back.
@@ -153,7 +164,9 @@ public interface CrudFileStore<T> {
      * Lets go of the file that an edit replaced, once that's certain.
      * <p>It runs after the transaction has committed, when an edit stored a
      * new file for an instance that had one already, and the row keeps
-     * something else of it than before. A store that gives
+     * something else of it than before. It also runs when an edit removed the
+     * file and another edit stored a new one before {@link #remove remove}
+     * could run. A store that gives
      * every file a new name removes the previous file here, while one that
      * replaces a file in place leaves this as it is, since the previous file
      * is the one it just wrote. Nothing can be taken back anymore at that
@@ -164,10 +177,11 @@ public interface CrudFileStore<T> {
      * back.
      * <p>This does nothing by default.
      *
-     * @param context  the context of the request that replaced the file
+     * @param context  the context of the request that replaced the file, or
+     *                 that removed it when another edit stored the new one
      * @param previous the instance as it was stored before, which still says
      *                 what the row kept of the previous file
-     * @param instance the instance as its row was written, with the new file
+     * @param instance the instance as its row is stored, with the new file
      * @throws Exception when the previous file couldn't be let go of
      * @since 1.11.0
      */

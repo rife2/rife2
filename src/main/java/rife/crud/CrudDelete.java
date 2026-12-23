@@ -90,7 +90,7 @@ public class CrudDelete<T> extends CrudElement<T> {
                     // the commit hooks get the row that was deleted, which can differ
                     // from the one this request read before it was held
                     @SuppressWarnings("unchecked") var deleted = (T) result.deleted();
-                    var removal_failed = removeFiles(c, deleted, storedFiles(deleted));
+                    var removal_failed = removeFiles(c, deleted);
                     committed(c, "afterDeleteCommit", entity_.getOptions().getAfterDeleteCommitHooks(), deleted, "crud.delete.done", removal_failed);
                     redirectToBrowseWithoutRow(c);
                     return;

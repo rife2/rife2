@@ -20,6 +20,7 @@ import rife.engine.Element;
 import rife.template.Template;
 import rife.tools.BeanUtils;
 import rife.tools.Convert;
+import rife.tools.InnerClassException;
 import rife.tools.exceptions.BeanUtilsException;
 import rife.tools.exceptions.ControlFlowRuntimeException;
 import rife.validation.Validated;
@@ -1354,7 +1355,7 @@ public abstract class CrudElement<T> implements Element {
     // the files of a file store that the row doesn't keep anymore, whether
     // the form removed them or a check or a hook cleared the property,
     // which are removed from the store once that's certain
-    List<String> removedFiles(T previous, T written) {
+    private List<String> removedFiles(T previous, T written) {
         var removed = new ArrayList<String>();
         if (null == previous) {
             return removed;
@@ -1368,7 +1369,7 @@ public abstract class CrudElement<T> implements Element {
     }
 
     // every file that a file store keeps for an instance that was deleted
-    List<String> storedFiles(T instance) {
+    private List<String> storedFiles(T instance) {
         var stored = new ArrayList<String>();
         for (var property : entity_.getOptions().fileStores().keySet()) {
             if (entity_.rawValue(instance, property) != null) {
@@ -1378,49 +1379,86 @@ public abstract class CrudElement<T> implements Element {
         return stored;
     }
 
-    // the operation can't be taken back anymore, so a removal that fails is
-    // logged and the other removals still happen
-    boolean removeFiles(Context c, T previous, List<String> properties) {
+    private interface FileStoreCall {
+        void perform()
+        throws Exception;
+    }
+
+    // the operation can't be taken back anymore, so a call that fails is
+    // logged and the other files are still handled
+    private boolean fileStoreFailed(String property, String failure, FileStoreCall call) {
+        try {
+            call.perform();
+            return false;
+        } catch (Exception e) {
+            if (e instanceof ControlFlowRuntimeException && e instanceof RuntimeException control) {
+                throw control;
+            }
+            var cause = e instanceof InnerClassException inner ? inner.getCause() : e;
+            Logger.getLogger("rife.crud").log(Level.SEVERE, "The file store of " + entity_.getBeanClass().getName() + " couldn't " + failure + " of '" + property + "'.", cause);
+            return true;
+        }
+    }
+
+    // the files of an instance that was deleted
+    boolean removeFiles(Context c, T deleted) {
         var failed = false;
-        for (var property : properties) {
-            if (null == previous || null == entity_.rawValue(previous, property)) {
-                continue;
-            }
-            try {
-                entity_.getOptions().fileStores().get(property).remove(c, previous);
-            } catch (Exception e) {
-                if (e instanceof ControlFlowRuntimeException && e instanceof RuntimeException control) {
-                    throw control;
-                }
-                Logger.getLogger("rife.crud").log(Level.SEVERE, "The file store of " + entity_.getBeanClass().getName() + " couldn't remove the file of '" + property + "'.", e);
-                failed = true;
-            }
+        for (var property : storedFiles(deleted)) {
+            failed |= fileStoreFailed(property, "remove the file", () ->
+                entity_.getOptions().fileStores().get(property).remove(c, deleted));
         }
         return failed;
     }
 
+    // the files that an edit removed; another edit can have stored a file
+    // since this one committed, which a store that reuses the name would
+    // remove instead, so the row is held while that's decided and done
+    boolean removeFiles(Context c, T previous, T written, int id) {
+        var failed = false;
+        for (var property : removedFiles(previous, written)) {
+            failed |= fileStoreFailed(property, "let go of the removed file", () -> inTransaction(() -> {
+                var manager = entity_.createManager(admin_.datasource());
+                lockRow(manager, id);
+                var current = manager.restore(id);
+                var store = entity_.getOptions().fileStores().get(property);
+                try {
+                    if (null == current || null == entity_.rawValue(current, property)) {
+                        store.remove(c, previous);
+                    } else if (isFileReplaced(previous, current, property)) {
+                        store.replaced(c, previous, current);
+                    }
+                } catch (RollbackException e) {
+                    // the transaction would end quietly, without a failure
+                    throw new InnerClassException(e);
+                } catch (RuntimeException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new InnerClassException(e);
+                }
+            }));
+        }
+        return failed;
+    }
+
+    // a file that the row keeps under the same value was written over the
+    // previous one, so there's nothing to let go of
+    private boolean isFileReplaced(T previous, T current, String property) {
+        var before = entity_.rawValue(previous, property);
+        var after = entity_.rawValue(current, property);
+        return before != null && after != null && !java.util.Objects.deepEquals(before, after);
+    }
+
     // the files of a file store that an edit stored in the place of
-    // another one; one that the row keeps under the same value was written
-    // over the previous file, so that's left alone
+    // another one
     boolean replaceFiles(Context c, T previous, T written) {
         var failed = false;
         if (null == c || null == previous) {
             return false;
         }
         for (var property : acceptedFiles(c).keySet()) {
-            var before = entity_.rawValue(previous, property);
-            var after = entity_.rawValue(written, property);
-            if (null == before || null == after || java.util.Objects.deepEquals(before, after)) {
-                continue;
-            }
-            try {
-                entity_.getOptions().fileStores().get(property).replaced(c, previous, written);
-            } catch (Exception e) {
-                if (e instanceof ControlFlowRuntimeException && e instanceof RuntimeException control) {
-                    throw control;
-                }
-                Logger.getLogger("rife.crud").log(Level.SEVERE, "The file store of " + entity_.getBeanClass().getName() + " couldn't let go of the replaced file of '" + property + "'.", e);
-                failed = true;
+            if (isFileReplaced(previous, written, property)) {
+                failed |= fileStoreFailed(property, "let go of the replaced file", () ->
+                    entity_.getOptions().fileStores().get(property).replaced(c, previous, written));
             }
         }
         return failed;

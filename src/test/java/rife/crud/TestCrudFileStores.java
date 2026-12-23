@@ -12,6 +12,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ArgumentsSource;
 import rife.database.Datasource;
 import rife.database.TestDatasources;
+import rife.database.exceptions.RollbackException;
 import rife.database.querymanagers.generic.GenericQueryManager;
 import rife.database.querymanagers.generic.GenericQueryManagerFactory;
 import rife.engine.Context;
@@ -34,6 +35,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -251,6 +254,46 @@ public class TestCrudFileStores {
         public void replaced(Context c, Paper previous, Paper paper)
         throws IOException {
             bucket_.delete(previous.getScan());
+        }
+    }
+
+    public static class OrderedPaper extends Paper {
+        private int place_ = -1;
+
+        public void activateMetaData() {
+            super.activateMetaData();
+            addConstraint(new ConstrainedProperty("place").ordinal(true));
+        }
+
+        public void setPlace(int place) { place_ = place; }
+        public int getPlace() { return place_; }
+    }
+
+    // keeps each file under the identifier, and gives another edit the time
+    // to store one while a file is being removed
+    static class SlowToRemove<P extends Paper> implements CrudFileStore<P> {
+        final Map<Integer, byte[]> files = new java.util.concurrent.ConcurrentHashMap<>();
+        final CountDownLatch removing = new CountDownLatch(1);
+        final CountDownLatch edited = new CountDownLatch(1);
+
+        public String check(Context c, P paper, UploadedFile file) {
+            paper.setScan(file.getContentType());
+            return null;
+        }
+
+        public void store(Context c, P paper, UploadedFile file)
+        throws IOException {
+            files.put(paper.getId(), Files.readAllBytes(file.getFile().toPath()));
+        }
+
+        public void download(Context c, P paper) {
+        }
+
+        public void remove(Context c, P paper)
+        throws InterruptedException {
+            removing.countDown();
+            edited.await(300, TimeUnit.MILLISECONDS);
+            files.remove(paper.getId());
         }
     }
 
@@ -613,5 +656,160 @@ public class TestCrudFileStores {
         var flash = conversation.doRequest(deleted.getHeader("Location")).getText();
         assertTrue(flash.contains("but the work that follows it failed."), flash);
         assertEquals(1, bucket.files.size());
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAFileStoredWhileTheOldOneIsRemovedIsKept(Datasource datasource)
+    throws Exception {
+        storeWhileRemoving(datasource, Paper.class);
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAFileOfAnOrderedEntityStoredWhileTheOldOneIsRemovedIsKept(Datasource datasource)
+    throws Exception {
+        storeWhileRemoving(datasource, OrderedPaper.class);
+    }
+
+    private <P extends Paper> void storeWhileRemoving(Datasource datasource, Class<P> type)
+    throws Exception {
+        var papers = GenericQueryManagerFactory.instance(datasource, type);
+        try {
+            papers.remove();
+        } catch (Exception e) {
+            // nothing to remove
+        }
+        papers.install();
+        try {
+            var store = new SlowToRemove<P>();
+            var admin = new CrudAdmin(datasource).entity(type, e -> e.slug("paper").fileStore("scan", store));
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    group("/admin", admin);
+                }
+            });
+            conversation.doRequest("/admin/paper/add", post()
+                .parameter("title", "Lease")
+                .file("scan", upload("old.png", "image/png", new byte[]{1})));
+            var id = papers.restore().get(0).getId();
+            assertArrayEquals(new byte[]{1}, store.files.get(id));
+
+            var statuses = new java.util.concurrent.ConcurrentHashMap<String, Integer>();
+            var removing = new Thread(() -> statuses.put("remove", conversation.doRequest("/admin/paper/edit/" + id, post()
+                .parameter("title", "Lease")
+                .parameter("crudRemove", "scan")).getStatus()));
+            var storing = new Thread(() -> {
+                statuses.put("store", conversation.doRequest("/admin/paper/edit/" + id, post()
+                    .parameter("title", "Lease")
+                    .file("scan", upload("new.png", "image/png", new byte[]{2}))).getStatus());
+                store.edited.countDown();
+            });
+            removing.start();
+            assertTrue(store.removing.await(10, TimeUnit.SECONDS));
+            storing.start();
+            removing.join(30_000);
+            storing.join(30_000);
+
+            assertEquals(Map.of("remove", 302, "store", 302), statuses);
+            assertEquals("image/png", papers.restore(id).getScan());
+            assertArrayEquals(new byte[]{2}, store.files.get(id));
+        } finally {
+            papers.remove();
+        }
+    }
+
+    // removes the signature and the scan in one edit, while another edit
+    // stores a scan after that was committed and before the old scan is removed
+    private int storeBeforeRemoving(CrudFileStore<Paper> scans, MockFileUpload stored) {
+        var conversation = new MockConversation[1];
+        var signatures = new Unreachable() {
+            public void remove(Context c, Paper paper) {
+                assertNull(papers_.restore(paper.getId()).getScan());
+                assertEquals(302, conversation[0].doRequest("/admin/paper/edit/" + paper.getId(), post()
+                    .parameter("title", "Lease")
+                    .file("scan", stored)).getStatus());
+            }
+        };
+        conversation[0] = admin(e -> e.fileStore("signature", signatures).fileStore("scan", scans));
+        var id = add(conversation[0], "Lease", upload("old.png", "image/png", new byte[]{1}));
+        var paper = papers_.restore(id);
+        paper.setSignature("signed.png");
+        papers_.save(paper);
+
+        var removed = conversation[0].doRequest("/admin/paper/edit/" + id, post()
+            .parameter("title", "Lease")
+            .parameter("crudRemove", "signature", "scan"));
+        assertEquals(302, removed.getStatus(), removed.getText());
+        var flashed = conversation[0].doRequest(removed.getHeader("Location")).getText();
+        assertFalse(flashed.contains("work that follows it failed"), flashed);
+        return id;
+    }
+
+    @Test
+    void testARemovalThatRollsBackIsReported() {
+        var conversation = admin(e -> e.fileStore("scan", new IdentifiedOnDisk(directory_) {
+            public void remove(Context c, Paper paper) {
+                throw new RollbackException();
+            }
+        }));
+        var id = add(conversation, "Lease", upload("lease.png", "image/png", new byte[]{1}));
+        var removed = conversation.doRequest("/admin/paper/edit/" + id, post()
+            .parameter("title", "Lease")
+            .parameter("crudRemove", "scan"));
+        assertEquals(302, removed.getStatus(), removed.getText());
+        var flashed = conversation.doRequest(removed.getHeader("Location")).getText();
+        assertTrue(flashed.contains("has been updated, but the work that follows it failed."), flashed);
+        assertNull(papers_.restore(id).getScan());
+    }
+
+    @Test
+    void testAFileStoredUnderTheSameNameBeforeTheOldOneIsRemoved()
+    throws IOException {
+        for (var type : List.of("image/png", "image/jpeg")) {
+            var id = storeBeforeRemoving(new IdentifiedOnDisk(directory_), upload("new", type, new byte[]{2}));
+            assertEquals(type, papers_.restore(id).getScan());
+            assertArrayEquals(new byte[]{2}, Files.readAllBytes(directory_.resolve(String.valueOf(id))));
+            papers_.delete(id);
+        }
+    }
+
+    @Test
+    void testAFileStoredUnderANewNameBeforeTheOldOneIsRemoved()
+    throws IOException {
+        var id = storeBeforeRemoving(new NamedOnDisk(directory_), upload("new.png", "image/png", new byte[]{2}));
+        assertEquals(List.of(papers_.restore(id).getScan()), filesOnDisk());
+    }
+
+    @Test
+    void testAFileStoredAgainUnderItsOwnNameBeforeItIsRemoved()
+    throws IOException {
+        var id = storeBeforeRemoving(new NamedOnDisk(directory_) {
+            public String check(Context c, Paper paper, UploadedFile file) {
+                paper.setScan("contents-" + file.getFile().length());
+                return null;
+            }
+
+            public void store(Context c, Paper paper, UploadedFile file)
+            throws IOException {
+                Files.copy(file.getFile().toPath(), directory_.resolve(paper.getScan()), StandardCopyOption.REPLACE_EXISTING);
+            }
+        }, upload("new.png", "image/png", new byte[]{2}));
+        assertEquals(List.of(papers_.restore(id).getScan()), filesOnDisk());
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAFileInAnotherTableThatAnEditRemoves(Datasource datasource) {
+        install(datasource);
+        var conversation = admin(e -> e.fileStore("scan", new InATable(files_)));
+        var id = add(conversation, "Lease", upload("lease.pdf", "application/pdf", new byte[]{1}));
+        assertEquals(1, files_.count());
+        var removed = conversation.doRequest("/admin/paper/edit/" + id, post()
+            .parameter("title", "Lease")
+            .parameter("crudRemove", "scan"));
+        assertEquals(302, removed.getStatus(), removed.getText());
+        assertNull(papers_.restore(id).getScan());
+        assertEquals(0, files_.count());
     }
 }

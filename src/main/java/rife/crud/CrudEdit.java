@@ -163,7 +163,7 @@ public class CrudEdit<T> extends CrudElement<T> {
                         case MISSING -> missingInstance(c);
                         case UPDATED -> {
                             var written = writtenRow(c, instance);
-                            var removal_failed = removeFiles(c, previous.get(), removedFiles(previous.get(), written))
+                            var removal_failed = removeFiles(c, previous.get(), written, id)
                                                  | replaceFiles(c, previous.get(), written);
                             committed(c, "afterUpdateCommit", entity_.getOptions().getAfterUpdateCommitHooks(), instance, "crud.edit.done", removal_failed);
                             redirectToBrowse(c);
