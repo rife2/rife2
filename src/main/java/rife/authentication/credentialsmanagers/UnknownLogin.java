@@ -45,16 +45,24 @@ final class UnknownLogin {
     }
 
     static boolean isAdaptive(String stored) {
+        return isAdaptive(encryptorOf(stored));
+    }
+
+    // The hash of another encryptor comes back unchanged with the attributes of
+    // a user. Anything else that looks like one can be a password.
+    static boolean isStoredHash(String password, String stored) {
+        return password.equals(stored) && encryptorOf(stored) != null;
+    }
+
+    // null when the password is stored as it is
+    static StringEncryptor encryptorOf(String stored) {
         if (null == stored) {
-            return false;
+            return null;
         }
         if (stored.startsWith(StringEncryptor.DRUPAL.prefix())) {
-            return true;
+            return StringEncryptor.DRUPAL;
         }
         var separator = stored.indexOf(':');
-        if (separator < 1) {
-            return false;
-        }
-        return isAdaptive(StringEncryptor.getEncryptor(stored.substring(0, separator)));
+        return separator < 1 ? null : StringEncryptor.getEncryptor(stored.substring(0, separator));
     }
 }

@@ -222,6 +222,11 @@ public class Login extends Identified implements SessionAttributes {
                     if (!startNewSession(c, userid, auth_data, remember, false)) {
                         // errors occurred, notify user
                         sessionCreationError(template, credentials);
+                        // without an error, this would remove a message that
+                        // the hook put in the template itself
+                        if (!credentials.getValidationErrors().isEmpty()) {
+                            c.generateForm(template, credentials);
+                        }
                     }
                 }
             }

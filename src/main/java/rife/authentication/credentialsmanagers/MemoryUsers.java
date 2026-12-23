@@ -15,18 +15,21 @@ import rife.authentication.exceptions.CredentialsManagerException;
 import rife.tools.StringEncryptor;
 
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 public class MemoryUsers implements CredentialsManager, RoleUsersManager, PasswordEncrypting {
     private final Map<Long, String> userIdMapping_ = new HashMap<>();
+    // getAttributes gives out the stored object, whose password can be changed
+    private final Map<String, String> storedPasswords_ = new HashMap<>();
     private final Map<String, RoleUserAttributes> users_ = new TreeMap<>();
-    private final Map<String, ArrayList<String>> roles_ = new TreeMap<>();
+    private final Set<String> roles_ = new TreeSet<>();
     private long userIdSequence_ = 0;
 
     private final ReadWriteLock lock_ = new ReentrantReadWriteLock();
@@ -112,11 +115,11 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
 
         readLock_.lock();
         try {
-            if (roles_.containsKey(role)) {
+            if (roles_.contains(role)) {
                 throw new DuplicateRoleException(role);
             }
 
-            roles_.put(role, new ArrayList<>());
+            roles_.add(role);
         } finally {
             readLock_.unlock();
         }
@@ -141,7 +144,7 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
 
         readLock_.lock();
         try {
-            return roles_.containsKey(role);
+            return roles_.contains(role);
         } finally {
             readLock_.unlock();
         }
@@ -157,6 +160,7 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
             if (users_.containsKey(login)) {
                 throw new DuplicateLoginException(login);
             }
+            checkRoles(login, attributes);
 
             // correctly handle implicit and specific user ids
             if (-1 == attributes.getUserId()) {
@@ -189,9 +193,7 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
             }
 
             users_.put(login, attributes_clone);
-
-            // create reverse links from the roles to the logins
-            createRoleLinks(login, attributes_clone);
+            storedPasswords_.put(login, attributes_clone.getPassword());
         } finally {
             writeLock_.unlock();
         }
@@ -199,29 +201,14 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
         return this;
     }
 
-    private void createRoleLinks(String login, RoleUserAttributes attributes)
+    private void checkRoles(String login, RoleUserAttributes attributes)
     throws CredentialsManagerException {
-        assert login != null;
-        assert !login.isEmpty();
-
-        if (attributes.getRoles() != null &&
-            !attributes.getRoles().isEmpty()) {
-            ArrayList<String> logins = null;
-            readLock_.lock();
-            try {
-                for (var role : attributes.getRoles()) {
-                    if (!roles_.containsKey(role)) {
-                        throw new UnknownRoleErrorException(role, login, attributes);
-                    } else {
-                        logins = roles_.get(role);
-
-                        if (!logins.contains(login)) {
-                            logins.add(login);
-                        }
-                    }
-                }
-            } finally {
-                readLock_.unlock();
+        if (attributes.getRoles() == null) {
+            return;
+        }
+        for (var role : attributes.getRoles()) {
+            if (!roles_.contains(role)) {
+                throw new UnknownRoleErrorException(role, login, attributes);
             }
         }
     }
@@ -262,7 +249,7 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
 
             var result = false;
 
-            for (var role : roles_.keySet()) {
+            for (var role : roles_) {
                 result = true;
 
                 if (!processor.foundRole(role)) {
@@ -476,6 +463,7 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
             if (!users_.containsKey(login)) {
                 return false;
             }
+            checkRoles(login, attributes);
 
             // get the current attributes
             var current_attributes = users_.get(login);
@@ -487,7 +475,8 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
             } else {
                 // correctly handle password encoding
                 if (passwordEncryptor_ != null &&
-                    !attributes_clone.getPassword().startsWith(passwordEncryptor_.prefix())) {
+                    !attributes_clone.getPassword().startsWith(passwordEncryptor_.prefix()) &&
+                    !UnknownLogin.isStoredHash(attributes_clone.getPassword(), storedPasswords_.get(login))) {
                     try {
                         attributes_clone.setPassword(passwordEncryptor_.encrypt(attributes_clone.getPassword()));
                     } catch (NoSuchAlgorithmException e) {
@@ -499,14 +488,9 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
             // ensure that the user id remains the same
             attributes_clone.setUserId(current_attributes.getUserId());
 
-            // update the reverse link from the roles collection
-            removeRoleLinks(login);
-
             // store the new user attributes
             users_.put(login, attributes_clone);
-
-            // create reverse links from the roles to the logins
-            createRoleLinks(login, attributes_clone);
+            storedPasswords_.put(login, attributes_clone.getPassword());
         } finally {
             writeLock_.unlock();
         }
@@ -522,11 +506,13 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
 
         writeLock_.lock();
         try {
-            // update the reverse link from the roles collection
-            removeRoleLinks(login);
+            var attributes = users_.get(login);
+            if (null == attributes) {
+                return false;
+            }
 
-            // remove the user
-            return null != users_.remove(login);
+            removeUser(login, attributes.getUserId());
+            return true;
         } finally {
             writeLock_.unlock();
         }
@@ -541,20 +527,25 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
 
         writeLock_.lock();
         try {
-            if (null == userIdMapping_.get(userId)) {
+            login = userIdMapping_.get(userId);
+            if (null == login) {
                 return false;
-            } else {
-                login = userIdMapping_.get(userId);
-
-                // update the reverse link from the roles collection
-                removeRoleLinks(login);
-
-                // remove the user
-                return null != users_.remove(login);
-
             }
+
+            removeUser(login, userId);
+            return true;
         } finally {
             writeLock_.unlock();
+        }
+    }
+
+    private void removeUser(String login, long userId) {
+        users_.remove(login);
+        storedPasswords_.remove(login);
+        userIdMapping_.remove(userId, login);
+        // what still refers to the id can't become somebody else's
+        if (userId >= userIdSequence_ && userId < Long.MAX_VALUE) {
+            userIdSequence_ = userId + 1;
         }
     }
 
@@ -566,7 +557,7 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
 
         writeLock_.lock();
         try {
-            if (roles_.remove(name) == null) {
+            if (!roles_.remove(name)) {
                 return false;
             }
 
@@ -583,44 +574,13 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
         return true;
     }
 
-    private void removeRoleLinks(String login) {
-        assert login != null;
-        assert !login.isEmpty();
-
-        var attributes = users_.get(login);
-        if (attributes != null &&
-            attributes.getRoles() != null &&
-            !attributes.getRoles().isEmpty()) {
-            // remove the login from the roles it's registered for
-            ArrayList<String> logins = null;
-            ArrayList<String> roles_to_delete = null;
-            for (var role : attributes.getRoles()) {
-                logins = roles_.get(role);
-                logins.remove(login);
-                if (logins.isEmpty()) {
-                    if (null == roles_to_delete) {
-                        roles_to_delete = new ArrayList<>();
-                    }
-
-                    roles_to_delete.add(role);
-                }
-            }
-
-            // remove the roles that now don't have any logins anymore
-            if (roles_to_delete != null) {
-                for (var role : roles_to_delete) {
-                    roles_.remove(role);
-                }
-            }
-        }
-    }
-
     public void clearUsers() {
         writeLock_.lock();
         try {
             userIdSequence_ = 0;
             userIdMapping_.clear();
             users_.clear();
+            storedPasswords_.clear();
             roles_.clear();
         } finally {
             writeLock_.unlock();
@@ -645,7 +605,7 @@ public class MemoryUsers implements CredentialsManager, RoleUsersManager, Passwo
 
             var result = false;
 
-            for (var role : roles_.keySet()) {
+            for (var role : roles_) {
                 var attributes = users_.get(login);
 
                 if (attributes.isInRole(role)) {

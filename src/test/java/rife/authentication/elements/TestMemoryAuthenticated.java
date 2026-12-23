@@ -5,6 +5,12 @@
 package rife.authentication.elements;
 
 import org.junit.jupiter.api.Test;
+import rife.authentication.Credentials;
+import rife.authentication.credentialsmanagers.RoleUserAttributes;
+import rife.authentication.sessionvalidators.MemorySessionValidator;
+import rife.engine.Site;
+import rife.template.Template;
+import rife.template.TemplateFactory;
 import rife.test.MockConversation;
 
 import java.util.List;
@@ -791,5 +797,43 @@ public class TestMemoryAuthenticated {
         assertEquals("Landing", conversation.doRequest("http://localhost/landing").getText());
         assertEquals("guest", conversation.doRequest("http://localhost/username").getText());
         assertTrue(response.getNewCookies().get(0).isHttpOnly());
+    }
+
+    // like for a user who's blocked
+    private static AuthConfig refusingConfig() {
+        var validator = new MemorySessionValidator() {
+            @Override
+            public boolean isAccessAuthorized(int id) {
+                return false;
+            }
+        };
+        validator.getCredentialsManager().addUser("guest", new RoleUserAttributes("guestpass"));
+        return new AuthConfig(validator);
+    }
+
+    private static String loginErrors(Login login) {
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                route("/login", login);
+            }
+        });
+        var form = conversation.doRequest("/login").getParsedHtml().getFormWithName("credentials");
+        form.setParameter("login", "guest");
+        form.setParameter("password", "guestpass");
+        var response = form.submit();
+        assertEquals(200, response.getStatus());
+        return response.getTemplate().getValue("errors:*");
+    }
+
+    @Test
+    void testAUserWithoutASessionIsToldAtTheLogin() {
+        assertFalse(loginErrors(new Login(refusingConfig(), TemplateFactory.HTML.get("authentication.login"))).isBlank());
+        // a login element can have its own message
+        assertEquals("Blocked", loginErrors(new Login(refusingConfig(), TemplateFactory.HTML.get("authentication.login")) {
+            @Override
+            protected void sessionCreationError(Template template, Credentials credentials) {
+                template.setValue("errors:*", "Blocked");
+            }
+        }));
     }
 }

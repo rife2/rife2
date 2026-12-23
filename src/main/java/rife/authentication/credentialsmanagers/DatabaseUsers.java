@@ -679,7 +679,8 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
                                 // ensure that the password is encoded if an encoder has been set
                                 String password = null;
                                 if (null == passwordEncryptor_ ||
-                                    attributes.getPassword().startsWith(passwordEncryptor_.prefix())) {
+                                    attributes.getPassword().startsWith(passwordEncryptor_.prefix()) ||
+                                    isStoredHash(login, attributes.getPassword())) {
                                     password = attributes.getPassword();
                                 } else {
                                     try {
@@ -933,6 +934,27 @@ public abstract class DatabaseUsers extends DbQueryManager implements Credential
      */
     protected void forgetStoredAdaptive() {
         storedAdaptive_ = null;
+    }
+
+    /**
+     * Indicates whether a password is the hash that's already stored for a
+     * user. It isn't hashed again then, also when it was made by another
+     * encryptor than the current one.
+     *
+     * @param login    the login of the user
+     * @param password the password to check
+     * @return {@code true} when it's the hash that's stored; or
+     * <p>{@code false} otherwise
+     * @throws CredentialsManagerException when an error occurred
+     * @since 1.11.0
+     */
+    protected boolean isStoredHash(String login, String password)
+    throws CredentialsManagerException {
+        if (null == UnknownLogin.encryptorOf(password)) {
+            return false;
+        }
+        var stored = getAttributes(login);
+        return stored != null && UnknownLogin.isStoredHash(password, stored.getPassword());
     }
 
     private void hashInVain(String password) {

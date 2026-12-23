@@ -22,6 +22,8 @@ import rife.tools.StringEncryptor;
 
 import java.util.ArrayList;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 public class TestDatabaseUsers {
@@ -1128,6 +1130,51 @@ public class TestDatabaseUsers {
             assertEquals(1, users.verifyCredentials(new RoleUser("login1", "SHAPELY")));
         } finally {
             users.remove();
+        }
+    }
+
+    @ParameterizedTest
+    @ArgumentsSource(TestDatasources.class)
+    void testAnUnchangedHashIsNotHashedAgain(Datasource datasource)
+    throws Exception {
+        var users = DatabaseUsersFactory.instance(datasource);
+        users.setPasswordEncryptor(null);
+        try {
+            users.install();
+            users.addRole("role1");
+            users.addRole("role2");
+            var pbkdf2 = "PBKDF2:1000:c2FsdHNhbHRzYWx0c2FsdA==:2k+fJxLYpLu+IByXYf6Z317gg556PB9HYErpvyzp18w=";
+            users.addUser("clear", new RoleUserAttributes(1, "MD5"));
+            users.addUser("older", new RoleUserAttributes(2, pbkdf2, new String[]{"role1"}));
+
+            // the hashes stay when the encryptor changes
+            users.setPasswordEncryptor(StringEncryptor.DRUPAL);
+            var attributes = users.getAttributes("older");
+            attributes.setRoles(List.of("role2"));
+            assertTrue(users.updateUser("older", attributes));
+            assertEquals(pbkdf2, users.getAttributes("older").getPassword());
+            assertEquals(2, users.verifyCredentials(new RoleUser("older", "thepassword2", "role2")));
+
+            // what a user can type is hashed, also when it looks like a hash
+            for (var password : List.of("MD5:abc", "PBKDF2:1000:a:b", "new")) {
+                assertTrue(users.updateUser("older", new RoleUserAttributes(password)));
+                assertTrue(users.getAttributes("older").getPassword().startsWith("$S$"), password);
+                assertEquals(2, users.verifyCredentials(new RoleUser("older", password)));
+            }
+
+            // also when it's set on the attributes that were read
+            attributes = users.getAttributes("older");
+            attributes.setPassword("MD5:def");
+            assertTrue(users.updateUser("older", attributes));
+            assertEquals(2, users.verifyCredentials(new RoleUser("older", "MD5:def")));
+
+            // so is a password that was stored as it is
+            assertTrue(users.updateUser("clear", users.getAttributes("clear")));
+            assertTrue(users.getAttributes("clear").getPassword().startsWith("$S$"));
+            assertEquals(1, users.verifyCredentials(new RoleUser("clear", "MD5")));
+        } finally {
+            users.remove();
+            users.setPasswordEncryptor(null);
         }
     }
 }

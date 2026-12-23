@@ -10,11 +10,14 @@ import rife.authentication.credentialsmanagers.exceptions.AddUserErrorException;
 import rife.authentication.credentialsmanagers.exceptions.DuplicateLoginException;
 import rife.authentication.credentialsmanagers.exceptions.DuplicateRoleException;
 import rife.authentication.credentialsmanagers.exceptions.DuplicateUserIdException;
+import rife.authentication.credentialsmanagers.exceptions.UnknownRoleErrorException;
 import rife.authentication.exceptions.CredentialsManagerException;
 import rife.tools.ExceptionUtils;
 import rife.tools.StringEncryptor;
 
 import java.util.ArrayList;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -189,11 +192,11 @@ public class TestMemoryUsers {
             assertEquals(users.getAttributes("login4").getUserId(), user4_attributes.getUserId());
             assertEquals(0, users.getAttributes("login4").getRoles().size());
 
-            assertEquals(2, users.countRoles());
+            assertEquals(3, users.countRoles());
 
             assertTrue(users.containsRole("role1"));
             assertTrue(users.containsRole("role2"));
-            assertFalse(users.containsRole("role3"));
+            assertTrue(users.containsRole("role3"));
         } catch (CredentialsManagerException e) {
             fail(ExceptionUtils.getExceptionStackTrace(e));
         }
@@ -241,9 +244,10 @@ public class TestMemoryUsers {
 
             listroles = new ListMemoryRoles();
             assertTrue(users.listRoles(listroles));
-            assertEquals(2, listroles.getRoles().size());
+            assertEquals(3, listroles.getRoles().size());
             assertTrue(listroles.getRoles().contains("role1"));
             assertTrue(listroles.getRoles().contains("role2"));
+            assertTrue(listroles.getRoles().contains("role3"));
         } catch (CredentialsManagerException e) {
             fail(ExceptionUtils.getExceptionStackTrace(e));
         }
@@ -919,5 +923,109 @@ public class TestMemoryUsers {
         users.updateUser("login1", new RoleUserAttributes("SHAPELY"));
         assertTrue(users.getAttributes("login1").getPassword().startsWith("SHA:"));
         assertEquals(0, users.verifyCredentials(new RoleUser("login1", "SHAPELY")));
+    }
+
+    @Test
+    void testAnUnchangedHashIsNotHashedAgain()
+    throws Exception {
+        var users = new MemoryUsers();
+        users.addRole("role1");
+        users.addRole("role2");
+        var pbkdf2 = "PBKDF2:1000:c2FsdHNhbHRzYWx0c2FsdA==:2k+fJxLYpLu+IByXYf6Z317gg556PB9HYErpvyzp18w=";
+        users.addUser("clear", new RoleUserAttributes(1, "MD5"));
+        users.addUser("older", new RoleUserAttributes(2, pbkdf2, new String[]{"role1"}));
+
+        // the hashes stay when the encryptor changes
+        users.setPasswordEncryptor(StringEncryptor.DRUPAL);
+        var attributes = users.getAttributes("older");
+        attributes.setRoles(List.of("role2"));
+        assertTrue(users.updateUser("older", attributes));
+        assertEquals(pbkdf2, users.getAttributes("older").getPassword());
+        assertEquals(2, users.verifyCredentials(new RoleUser("older", "thepassword2", "role2")));
+
+        // what a user can type is hashed, also when it looks like a hash
+        for (var password : List.of("MD5:abc", "PBKDF2:1000:a:b", "new")) {
+            assertTrue(users.updateUser("older", new RoleUserAttributes(password)));
+            assertTrue(users.getAttributes("older").getPassword().startsWith("$S$"), password);
+            assertEquals(2, users.verifyCredentials(new RoleUser("older", password)));
+        }
+
+        // also when it's set on the attributes that were read
+        attributes = users.getAttributes("older");
+        attributes.setPassword("MD5:def");
+        assertTrue(users.updateUser("older", attributes));
+        assertEquals(2, users.verifyCredentials(new RoleUser("older", "MD5:def")));
+
+        // so is a password that was stored as it is
+        assertTrue(users.updateUser("clear", users.getAttributes("clear")));
+        assertTrue(users.getAttributes("clear").getPassword().startsWith("$S$"));
+        assertEquals(1, users.verifyCredentials(new RoleUser("clear", "MD5")));
+    }
+
+    @Test
+    void testTheIdOfARemovedUserIsFreeButNotGivenAway()
+    throws Exception {
+        var users = new MemoryUsers();
+        users.addUser("anna1", new RoleUserAttributes("a"));
+        users.addUser("bert1", new RoleUserAttributes("b"));
+        users.addUser("carl1", new RoleUserAttributes(20, "c"));
+        assertEquals("bert1", users.getLogin(1));
+
+        assertTrue(users.removeUser("bert1"));
+        assertTrue(users.removeUser(20));
+        assertNull(users.getLogin(1));
+        assertNull(users.getLogin(20));
+        assertFalse(users.removeUser("bert1"));
+        assertFalse(users.removeUser(1));
+
+        // sessions and remember ids of the removed users can still be around
+        var dora = new RoleUserAttributes("d");
+        users.addUser("dora1", dora);
+        assertEquals(21, dora.getUserId());
+
+        // the same user can come back
+        users.addUser("bert1", new RoleUserAttributes(1, "b"));
+        assertEquals("bert1", users.getLogin(1));
+
+        users.addUser("last1", new RoleUserAttributes(Long.MAX_VALUE, "l"));
+        assertTrue(users.removeUser("last1"));
+        var emma = new RoleUserAttributes("e");
+        users.addUser("emma1", emma);
+        assertEquals(22, emma.getUserId());
+    }
+
+    @Test
+    void testARoleStaysWithoutUsers()
+    throws Exception {
+        var users = new MemoryUsers();
+        users.addRole("admin");
+        users.addUser("login1", new RoleUserAttributes("secret").role("admin"));
+
+        assertTrue(users.updateUser("login1", new RoleUserAttributes("secret2").role("admin")));
+        assertEquals(0, users.verifyCredentials(new RoleUser("login1", "secret2", "admin")));
+
+        assertTrue(users.updateUser("login1", new RoleUserAttributes("secret2")));
+        assertFalse(users.isUserInRole(0, "admin"));
+        assertFalse(users.listUsersInRole((id, login, password) -> fail(login), "admin"));
+
+        assertTrue(users.updateUser("login1", new RoleUserAttributes("secret2").role("admin")));
+        assertTrue(users.removeUser("login1"));
+        assertTrue(users.containsRole("admin"));
+        users.addUser("login2", new RoleUserAttributes("secret").role("admin"));
+        assertTrue(users.removeRole("admin"));
+        assertFalse(users.containsRole("admin"));
+    }
+
+    @Test
+    void testAnUnknownRoleChangesNothing()
+    throws Exception {
+        var users = new MemoryUsers();
+        assertThrows(UnknownRoleErrorException.class, () -> users.addUser("login1", new RoleUserAttributes("secret").role("admin")));
+        assertFalse(users.containsUser("login1"));
+        assertNull(users.getLogin(0));
+
+        users.addUser("login1", new RoleUserAttributes("secret"));
+        assertThrows(UnknownRoleErrorException.class, () -> users.updateUser("login1", new RoleUserAttributes("other").role("admin")));
+        assertEquals(0, users.verifyCredentials(new RoleUser("login1", "secret")));
     }
 }
