@@ -13,19 +13,23 @@ import rife.tools.StringUtils;
 
 import java.io.*;
 import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * Parses a {@code multipart/form-data} request body into parameters and
  * uploaded files, with the upload limits and the upload path of the
  * {@linkplain RifeConfig.EngineConfig engine configuration}.
+ * <p>The files are temporary, {@link #close()} deletes them. When the body
+ * can't be parsed, none are left behind.
  *
  * @author Geert Bevin (gbevin[remove] at uwyn dot com)
  * @since 1.11.0
  */
-public class MultipartRequest {
+public class MultipartRequest implements AutoCloseable {
     private static final String CONTENT_TYPE_HEADER = "content-type";
     private static final String MULTIPART_CONTENT_TYPE = "multipart/form-data";
     private static final String BOUNDARY_PREFIX = "boundary=";
@@ -51,6 +55,14 @@ public class MultipartRequest {
 
     private final Map<String, String[]> parameters_;
     private final Map<String, UploadedFile[]> files_;
+
+    // the maps are handed out, and an element can change them
+    private final List<UploadedFile> savedFiles_ = new ArrayList<>();
+
+    private boolean closingBoundary_ = false;
+    private int partCount_ = 0;
+    private long textSize_ = 0;
+    private long filesSize_ = 0;
 
     MultipartRequest(HttpServletRequest request) throws MultipartRequestException {
         // Servlet 6.1 containers (Jakarta EE 11) process the multipart body themselves
@@ -110,10 +122,25 @@ public class MultipartRequest {
         parameterBuffer_ = new byte[8 * 1024];
         fileBuffer_ = new byte[100 * 1024];
 
-        checkUploadDirectory();
+        uploadDirectory_ = createUploadDirectory();
         initialize();
-        checkInputStart();
-        readParts();
+        try {
+            checkInputStart();
+            readParts();
+        } catch (Throwable e) {
+            close();
+            throw e;
+        }
+    }
+
+    /**
+     * Deletes the uploaded files that weren't moved somewhere else.
+     *
+     * @since 1.11.0
+     */
+    @Override
+    public void close() {
+        savedFiles_.forEach(UploadedFile::close);
     }
 
     /**
@@ -192,15 +219,39 @@ public class MultipartRequest {
         encoding_ = encoding;
     }
 
-    private void checkUploadDirectory() throws MultipartRequestException {
-        uploadDirectory_ = new File(RifeConfig.engine().getFileUploadPath());
-        uploadDirectory_.mkdirs();
-
-        if (!uploadDirectory_.exists() ||
-            !uploadDirectory_.isDirectory() ||
-            !uploadDirectory_.canWrite()) {
-            throw new MultipartInvalidUploadDirectoryException(uploadDirectory_);
+    /**
+     * Creates the upload directory when it doesn't exist yet, in a way that
+     * only the user that runs the application can use it.
+     * <p>This is an internal method, not intended to be used outside RIFE2.
+     *
+     * @return the upload directory
+     * @throws MultipartInvalidUploadDirectoryException when it can't be used
+     * @since 1.11.0
+     */
+    public static File createUploadDirectory() throws MultipartRequestException {
+        var directory = new File(RifeConfig.engine().getFileUploadPath());
+        if (!directory.exists()) {
+            var parent = directory.getAbsoluteFile().getParentFile();
+            if (parent != null) {
+                parent.mkdirs();
+            }
+            // the files keep their usual permissions, since those stay with
+            // a file that the application moves or copies
+            try {
+                Files.createDirectory(directory.toPath(), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            } catch (UnsupportedOperationException e) {
+                directory.mkdir();
+            } catch (IOException e) {
+                // another request can have created it, which is checked below
+            }
         }
+
+        if (!directory.exists() ||
+            !directory.isDirectory() ||
+            !directory.canWrite()) {
+            throw new MultipartInvalidUploadDirectoryException(directory);
+        }
+        return directory;
     }
 
     private void initialize() throws MultipartRequestException {
@@ -242,15 +293,24 @@ public class MultipartRequest {
         }
 
         // Verify that the line is the boundary
-        if (!line.startsWith(boundary_)) {
+        if (!isBoundary(line)) {
             throw new MultipartInvalidBoundaryException(boundary_, line);
         }
+    }
+
+    // anything that follows the closing boundary isn't part of the form
+    private boolean isBoundary(String line) {
+        if (!line.startsWith(boundary_)) {
+            return false;
+        }
+        closingBoundary_ = line.startsWith("--", boundary_.length());
+        return true;
     }
 
     private void readParts() throws MultipartRequestException {
         var more_parts = true;
 
-        while (more_parts) {
+        while (more_parts && !closingBoundary_) {
             more_parts = readNextPart();
         }
     }
@@ -266,10 +326,13 @@ public class MultipartRequest {
 
         // start from after the boundary prefix
         var boundary = line.substring(index + BOUNDARY_PREFIX_LENGTH);
-        if ('"' == boundary.charAt(0)) {
+        if (boundary.startsWith("\"")) {
             // The boundary is enclosed in quotes, strip them
             index = boundary.lastIndexOf('"');
-            boundary = boundary.substring(1, index);
+            boundary = boundary.substring(1, Math.max(1, index));
+        }
+        if (boundary.isEmpty()) {
+            return null;
         }
 
         // The real boundary is always preceeded by an extra "--"
@@ -292,6 +355,11 @@ public class MultipartRequest {
             }
 
             if (result != -1) {
+                textSize_ += result;
+                var text_limit = RifeConfig.engine().getMultipartTextSizeLimit();
+                if (text_limit >= 0 && textSize_ > text_limit) {
+                    throw new MultipartFormLimitException("The multipart request has more than " + text_limit + " bytes outside its files.");
+                }
                 line_bytes.write(parameterBuffer_, 0, result);
             }
         }
@@ -347,6 +415,7 @@ public class MultipartRequest {
         while (null != line &&
             (!line.isEmpty())) {
             String next_line = null;
+            var header = new StringBuilder(line);
             var obtain_next_line = true;
             while (obtain_next_line) {
                 next_line = readLine();
@@ -354,19 +423,23 @@ public class MultipartRequest {
                 if (next_line != null &&
                     (next_line.startsWith(" ") ||
                         next_line.startsWith("\t"))) {
-                    line = line + next_line;
+                    header.append(next_line);
                 } else {
                     obtain_next_line = false;
                 }
             }
             // Add the line to the header list
-            headers.add(line);
+            headers.add(header.toString());
             line = next_line;
         }
 
-        // If we got a null above, it's the end
         if (line == null) {
-            return false;
+            throw new MultipartUnexpectedEndingException();
+        }
+
+        var part_limit = RifeConfig.engine().getMultipartPartLimit();
+        if (part_limit >= 0 && ++partCount_ > part_limit) {
+            throw new MultipartFormLimitException("The multipart request has more than " + part_limit + " parts.");
         }
 
         String field_name = null;
@@ -505,11 +578,14 @@ public class MultipartRequest {
         var result = new StringBuilder();
         String line = null;
         while ((line = readLine()) != null) {
-            if (line.startsWith(boundary_)) {
+            if (isBoundary(line)) {
                 break;
             }
             // add the \r\n in case there are many lines
             result.append(line).append("\r\n");
+        }
+        if (null == line) {
+            throw new MultipartUnexpectedEndingException();
         }
 
         // nothing read
@@ -526,21 +602,35 @@ public class MultipartRequest {
     private void readAndSaveFile(UploadedFile file, String name) throws MultipartRequestException {
         assert file != null;
 
-        File tmp_file = null;
-        OutputStream output_stream = null;
-        BufferedOutputStream output = null;
-
+        File tmp_file;
         try {
             tmp_file = File.createTempFile("upl", ".tmp", uploadDirectory_);
         } catch (IOException e) {
             throw new MultipartFileErrorException(name, e);
         }
+
+        var saved = false;
         try {
-            output_stream = Files.newOutputStream(tmp_file.toPath());
+            saved = saveFile(file, name, tmp_file);
+        } finally {
+            if (!saved && !tmp_file.delete()) {
+                tmp_file.deleteOnExit();
+            }
+        }
+        if (saved) {
+            file.setTempFile(tmp_file);
+            savedFiles_.add(file);
+        }
+    }
+
+    // returns false when the file is too large, and reads the rest of it anyway
+    private boolean saveFile(UploadedFile file, String name, File tempFile) throws MultipartRequestException {
+        BufferedOutputStream output = null;
+        try {
+            output = new BufferedOutputStream(Files.newOutputStream(tempFile.toPath()), 8 * 1024); // 8K
         } catch (IOException e) {
             throw new MultipartFileErrorException(name, e);
         }
-        output = new BufferedOutputStream(output_stream, 8 * 1024); // 8K
 
         long downloaded_size = 0;
         var result = -1;
@@ -553,7 +643,8 @@ public class MultipartRequest {
         var rnflag = false;
         var crflag = false;
         try {
-            while ((result = readLine(fileBuffer_, 0, fileBuffer_.length)) != -1) {
+            var boundary_found = false;
+            while ((result = readFileLine()) != -1) {
                 // Check for boundary
                 if (result > 2 &&
                     '-' == fileBuffer_[0] &&
@@ -565,7 +656,8 @@ public class MultipartRequest {
                         throw new MultipartFileErrorException(name, e);
                     }
 
-                    if (line.startsWith(boundary_)) {
+                    if (isBoundary(line)) {
+                        boundary_found = true;
                         break;
                     }
                 }
@@ -618,11 +710,15 @@ public class MultipartRequest {
                         file.setSizeExceeded(true);
                         output.close();
                         output = null;
-                        tmp_file.delete();
-                        tmp_file = null;
                         if (RifeConfig.engine().getFileUploadSizeException()) {
                             throw new MultipartFileTooBigException(name, RifeConfig.engine().getFileUploadSizeLimit());
                         }
+                        // the rest is only read, so what was written makes place
+                        try (var emptied = Files.newOutputStream(tempFile.toPath())) {
+                            downloaded_size = 0;
+                        }
+                    } else if (filesSize_ + downloaded_size > RifeConfig.engine().getFileUploadTotalSizeLimit()) {
+                        throw new MultipartFilesTooBigException(RifeConfig.engine().getFileUploadTotalSizeLimit());
                     }
                 }
 
@@ -631,22 +727,31 @@ public class MultipartRequest {
                     output.write(fileBuffer_, 0, line_length);
                 }
             }
+            if (!boundary_found) {
+                throw new MultipartUnexpectedEndingException();
+            }
         } catch (IOException e) {
             throw new MultipartFileErrorException(name, e);
         } finally {
             try {
                 if (output != null) {
-                    output.flush();
                     output.close();
-                    output_stream.close();
                 }
             } catch (IOException e) {
                 throw new MultipartFileErrorException(name, e);
             }
         }
 
-        if (tmp_file != null) {
-            file.setTempFile(tmp_file);
+        filesSize_ += downloaded_size;
+        return output != null;
+    }
+
+    // a client that stops sending isn't a file that can't be saved
+    private int readFileLine() throws MultipartRequestException {
+        try {
+            return readLine(fileBuffer_, 0, fileBuffer_.length);
+        } catch (IOException e) {
+            throw new MultipartInputErrorException(e);
         }
     }
 }

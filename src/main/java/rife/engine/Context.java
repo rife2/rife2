@@ -2239,6 +2239,7 @@ public class Context {
 
     /**
      * Retrieves the files that were uploaded in this context.
+     * <p>Temporary files are deleted when the request ends.
      *
      * @return a {@code Map} with all the uploaded files
      * @see #hasFile(String)
@@ -2271,6 +2272,7 @@ public class Context {
 
     /**
      * Retrieves an uploaded file.
+     * <p>Temporary files are deleted when the request ends.
      *
      * @param name the name of the file
      * @return the uploaded file; or
@@ -2286,6 +2288,7 @@ public class Context {
 
     /**
      * Retrieves all files that have been uploaded for a particular name.
+     * <p>Temporary files are deleted when the request ends.
      *
      * @param name the name of the file
      * @return the uploaded files; or

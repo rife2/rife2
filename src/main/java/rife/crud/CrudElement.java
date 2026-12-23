@@ -78,22 +78,11 @@ public abstract class CrudElement<T> implements Element {
      */
     public final void process(Context c)
     throws Exception {
-        try {
-            if (entity_ != null && !isVisible(c, entity_)) {
-                forbidden(c);
-                return;
-            }
-            perform(c);
-        } finally {
-            // the engine only removes an uploaded file when the server stops
-            for (var files : c.files().values()) {
-                for (var file : files) {
-                    if (file != null) {
-                        file.close();
-                    }
-                }
-            }
+        if (entity_ != null && !isVisible(c, entity_)) {
+            forbidden(c);
+            return;
         }
+        perform(c);
     }
 
     /**

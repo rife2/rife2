@@ -14,6 +14,7 @@ import rife.engine.Site;
 import rife.engine.exceptions.InvalidFormException;
 import rife.engine.exceptions.MultipartFileErrorException;
 import rife.engine.exceptions.MultipartFileTooBigException;
+import rife.engine.exceptions.MultipartFilesTooBigException;
 import rife.engine.exceptions.MultipartInvalidUploadDirectoryException;
 import rife.engine.exceptions.MultipartRequestException;
 import rife.ioc.HierarchicalProperties;
@@ -142,9 +143,11 @@ public class RifeFilter implements Filter {
                             throw e;
                         }
                         // the parameters are read before anything is written
-                        http_servlet_response.sendError(e instanceof MultipartFileTooBigException ?
+                        http_servlet_response.sendError(e instanceof MultipartFileTooBigException || e instanceof MultipartFilesTooBigException ?
                             HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE : HttpServletResponse.SC_BAD_REQUEST);
                         return;
+                    } finally {
+                        http_request.closeFiles();
                     }
                 }
             } catch (Throwable e) {

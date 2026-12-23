@@ -9,6 +9,7 @@ import rife.config.RifeConfig;
 import rife.engine.exceptions.InvalidFormException;
 import rife.engine.exceptions.MultipartFileErrorException;
 import rife.engine.exceptions.MultipartFileTooBigException;
+import rife.engine.exceptions.MultipartFilesTooBigException;
 import rife.engine.exceptions.MultipartInvalidUploadDirectoryException;
 import rife.engine.exceptions.MultipartRequestException;
 import rife.ioc.HierarchicalProperties;
@@ -378,7 +379,9 @@ public class SiteRunner implements AutoCloseable {
 
     /**
      * Configures the maximum size of a urlencoded form body. A request with
-     * a larger body will be answered with {@code 400}, like with Jetty.
+     * a larger body will be answered with {@code 400}, like with Jetty. The
+     * limits of multipart bodies are part of the
+     * {@linkplain RifeConfig.EngineConfig#setMultipartTextSizeLimit(long) engine configuration}.
      *
      * @param size the maximum size in bytes, or a negative number for no
      *             limit (defaults to {@code 200000})
@@ -398,7 +401,8 @@ public class SiteRunner implements AutoCloseable {
      * Configures the maximum number of parameters in a urlencoded form body,
      * where all the values of one name count as one parameter. A request
      * with more parameters will be answered with {@code 400}, like with
-     * Jetty.
+     * Jetty. The limits of multipart bodies are part of the
+     * {@linkplain RifeConfig.EngineConfig#setMultipartPartLimit(int) engine configuration}.
      *
      * @param parameters the maximum number of parameters, or a negative
      *                   number for no limit (defaults to {@code 1000})
@@ -461,8 +465,7 @@ public class SiteRunner implements AutoCloseable {
      * are disabled.
      * <p>When you set a {@linkplain RifeConfig.EngineConfig#setFileUploadPath(String) file upload path}
      * of your own, the uploads that an earlier run of your application left
-     * there are removed, since they're otherwise only deleted when the JVM
-     * exits.
+     * there when it was killed during a request are removed.
      *
      * @param site the site to run
      * @return the instance of the site runner that's being started
@@ -484,10 +487,9 @@ public class SiteRunner implements AutoCloseable {
         return this;
     }
 
-    // uploads are only deleted when the JVM exits, which an app on a phone
-    // rarely does, so the ones that an earlier process left in the upload
-    // directory of the application are removed, but never in the shared
-    // default one
+    // uploads are deleted when their request ends, so the ones that an earlier
+    // process left when it was killed during a request are removed from the upload
+    // directory of the application, but never from the shared default one
     private static void removeEarlierUploads() {
         var path = RifeConfig.engine().getFileUploadPath();
         if (path.equals(RifeConfig.global().getTempPath() + File.separator + RifeConfig.EngineConfig.DEFAULT_FILE_UPLOAD_RIFE_FOLDER)) {
@@ -704,6 +706,7 @@ public class SiteRunner implements AutoCloseable {
         // which a listener can be told about like any other failure
         if (isRefusingRequests()) {
             request.closeBody();
+            request.closeFiles();
             if (request.isCancelled()) {
                 response.cancel();
             } else {
@@ -743,12 +746,13 @@ public class SiteRunner implements AutoCloseable {
 
         if (request.isCancelled()) {
             request.closeBody();
+            request.closeFiles();
             response.cancel();
             return;
         }
 
         // a request for another origin or outside the context path is left
-        // to the application, with its body untouched
+        // to the application, with its body and files untouched
         if (null == target.elementUrl()) {
             response.markUnhandled();
             response.finish();
@@ -761,19 +765,7 @@ public class SiteRunner implements AutoCloseable {
                 jar.apply(request, target.path());
             }
 
-            try {
-                request.parse(target.query(), target.sessionId());
-            } catch (InvalidFormException | MultipartRequestException e) {
-                // the upload directory and its files are the site's own
-                // problem, the rest is what the request sent
-                if (e instanceof MultipartInvalidUploadDirectoryException ||
-                    e instanceof MultipartFileErrorException) {
-                    throw e;
-                }
-                response.setStatus(e instanceof MultipartFileTooBigException ? 413 : 400);
-                response.finish();
-                return;
-            }
+            request.parse(target.query(), target.sessionId());
 
             if (request.isCancelled()) {
                 response.cancel();
@@ -792,8 +784,19 @@ public class SiteRunner implements AutoCloseable {
                     response.markUnhandled();
                 }
             }
+        } catch (InvalidFormException | MultipartRequestException e) {
+            // the upload directory and its files are the site's own
+            // problem, the rest is what the request sent
+            if (e instanceof MultipartInvalidUploadDirectoryException ||
+                e instanceof MultipartFileErrorException) {
+                throw e;
+            }
+            response.setStatus(e instanceof MultipartFileTooBigException || e instanceof MultipartFilesTooBigException ? 413 : 400);
+            response.finish();
+            return;
         } finally {
             request.closeBody();
+            request.closeFiles();
         }
 
         if (response.isDetached()) {

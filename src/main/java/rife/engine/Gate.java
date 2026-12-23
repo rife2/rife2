@@ -167,6 +167,10 @@ public class Gate {
         }
 
         var context = new Context(gateUrl, site_, request, response, match);
+        // the context reads the body, during which the request can be cancelled
+        if (response instanceof SiteResponse site_response && site_response.isCancelled()) {
+            return true;
+        }
         try {
             context.process();
             if (!isDetached(response)) {

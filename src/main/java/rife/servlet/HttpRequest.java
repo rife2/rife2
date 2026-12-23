@@ -39,6 +39,8 @@ public class HttpRequest implements Request {
     private String body_ = null;
     private byte[] bodyAsBytes_ = null;
     private boolean formBodyPending_ = false;
+    private boolean multipartPending_ = false;
+    private MultipartRequest multipart_ = null;
 
     public HttpRequest(HttpServletRequest request)
     throws EngineException {
@@ -48,9 +50,10 @@ public class HttpRequest implements Request {
 
     public void init() {
         if (MultipartRequest.isValidContentType(request_.getContentType())) {
-            var multipart_request = new MultipartRequest(request_);
-            parameters_ = multipart_request.getParameterMap();
-            files_ = multipart_request.getFileMap();
+            // like the form of a PATCH request below, the body is read once
+            // a route needs the parameters
+            parameters_ = MultipartRequest.extractQueryParameters(request_.getQueryString());
+            multipartPending_ = true;
         } else {
             parameters_ = new LinkedHashMap<>();
 
@@ -76,6 +79,21 @@ public class HttpRequest implements Request {
             // that's passed on stays untouched
             formBodyPending_ = RequestMethod.PATCH.name().equals(request_.getMethod()) &&
                 isFormContentType(request_.getContentType());
+        }
+    }
+
+    private void readMultipart() {
+        if (multipartPending_) {
+            multipartPending_ = false;
+            multipart_ = new MultipartRequest(request_);
+            parameters_ = multipart_.getParameterMap();
+            files_ = multipart_.getFileMap();
+        }
+    }
+
+    void closeFiles() {
+        if (multipart_ != null) {
+            multipart_.close();
         }
     }
 
@@ -154,6 +172,7 @@ public class HttpRequest implements Request {
 
     @Override
     public Map<String, String[]> getParameters() {
+        readMultipart();
         if (formBodyPending_) {
             formBodyPending_ = false;
             addFormBody();
@@ -185,6 +204,7 @@ public class HttpRequest implements Request {
 
     @Override
     public Map<String, UploadedFile[]> getFiles() {
+        readMultipart();
         return files_;
     }
 

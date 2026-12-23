@@ -47,6 +47,9 @@ public class SiteRequest implements Request {
 
     private final Map<String, String[]> parameters_ = new LinkedHashMap<>();
     private Map<String, UploadedFile[]> files_;
+    private boolean multipartPending_ = false;
+    private MultipartRequest multipart_ = null;
+    private final Set<UploadedFile> providedFiles_ = new LinkedHashSet<>();
     private final SiteHeaders headers_ = new SiteHeaders();
     private RequestMethod method_ = RequestMethod.GET;
     private String body_ = null;
@@ -94,6 +97,7 @@ public class SiteRequest implements Request {
             cancelled_ = false;
         }
         runner_ = runner;
+        rememberFiles();
     }
 
     SiteRunner getRunner() {
@@ -106,7 +110,11 @@ public class SiteRequest implements Request {
     }
 
     void parse(String queryString, String urlSessionId) {
-        parseParameters(queryString);
+        try {
+            parseParameters(queryString);
+        } finally {
+            rememberFiles();
+        }
         determineRequestedSessionId(urlSessionId);
     }
 
@@ -126,7 +134,8 @@ public class SiteRequest implements Request {
      * the body.
      * <p>The values of the query string come first. Urlencoded bodies are
      * read for {@code POST}, {@code PUT} and {@code PATCH}, while multipart
-     * bodies are read for any method. A request with a malformed
+     * bodies are read for any method, once a route needs the parameters or
+     * the files. A request with a malformed
      * escape, or with a form beyond the limits of the runner, is answered
      * with {@code 400}.
      *
@@ -140,16 +149,7 @@ public class SiteRequest implements Request {
 
         var content_type = getContentType();
         if (MultipartRequest.isValidContentType(content_type)) {
-            try (var body = bodyInputStream()) {
-                var multipart_request = new MultipartRequest(content_type, body);
-                for (var entry : multipart_request.getParameterMap().entrySet()) {
-                    var values = parameters_.get(entry.getKey());
-                    parameters_.put(entry.getKey(), null == values ? entry.getValue() : ArrayUtils.join(values, entry.getValue()));
-                }
-                files_ = multipart_request.getFileMap();
-            } catch (IOException e) {
-                throw new EngineException(e);
-            }
+            multipartPending_ = true;
             return;
         }
 
@@ -172,6 +172,46 @@ public class SiteRequest implements Request {
                 }
             }
         }
+    }
+
+    private void readMultipart() {
+        if (!multipartPending_) {
+            return;
+        }
+        multipartPending_ = false;
+
+        try (var body = bodyInputStream()) {
+            multipart_ = new MultipartRequest(getContentType(), body);
+            for (var entry : multipart_.getParameterMap().entrySet()) {
+                var values = parameters_.get(entry.getKey());
+                parameters_.put(entry.getKey(), null == values ? entry.getValue() : ArrayUtils.join(values, entry.getValue()));
+            }
+            files_ = multipart_.getFileMap();
+        } catch (IOException e) {
+            throw new EngineException(e);
+        }
+    }
+
+    // an element can take files out of the map
+    private void rememberFiles() {
+        if (files_ != null) {
+            files_.values().stream()
+                .filter(Objects::nonNull)
+                .forEach(files -> providedFiles_.addAll(Arrays.asList(files)));
+        }
+    }
+
+    void closeFiles() {
+        if (multipart_ != null) {
+            multipart_.close();
+            multipart_ = null;
+        }
+        for (var file : providedFiles_) {
+            if (file != null) {
+                file.close();
+            }
+        }
+        providedFiles_.clear();
     }
 
     // reads at most one byte more than the limit, so that a large body isn't kept
@@ -202,6 +242,7 @@ public class SiteRequest implements Request {
 
     // closes a body that was provided as a stream and that wasn't read
     void closeBody() {
+        multipartPending_ = false;
         var stream = bodyAsStream_;
         if (stream != null) {
             bodyAsStream_ = null;
@@ -393,12 +434,17 @@ public class SiteRequest implements Request {
     }
 
     public Map<String, String[]> getParameters() {
+        readMultipart();
         return parameters_;
     }
 
     /**
      * Sets the uploaded files of this request, for extending classes that
      * provide them themselves.
+     * <p>The files are deleted when the request ends, also when it was
+     * cancelled before it started. A request for another origin or outside
+     * the context path is left to the application, together with its files.
+     * Files that are still there when the JVM exits are deleted then.
      *
      * @param files the uploaded files by parameter name, or {@code null}
      *              when there are none
@@ -527,6 +573,7 @@ public class SiteRequest implements Request {
     }
 
     public Map<String, UploadedFile[]> getFiles() {
+        readMultipart();
         return files_;
     }
 

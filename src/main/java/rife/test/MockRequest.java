@@ -12,10 +12,10 @@ import rife.engine.SiteRequest;
 import rife.engine.SiteResponse;
 import rife.engine.UploadedFile;
 import rife.engine.exceptions.MultipartFileTooBigException;
-import rife.engine.exceptions.MultipartInvalidUploadDirectoryException;
+import rife.engine.exceptions.MultipartFilesTooBigException;
 import rife.engine.exceptions.MultipartRequestException;
+import rife.servlet.MultipartRequest;
 
-import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,7 +30,7 @@ import java.util.*;
  * @since 1.0
  */
 public class MockRequest extends SiteRequest {
-    private File uploadDirectory_;
+    private final Map<UploadedFile, byte[]> contents_ = new IdentityHashMap<>();
 
     private MockConversation mockConversation_;
 
@@ -66,10 +66,61 @@ public class MockRequest extends SiteRequest {
         return new MockResponse(mockConversation_, this);
     }
 
+    private static void writeFile(UploadedFile file, byte[] content) {
+        try {
+            var temp_file = File.createTempFile("upl", ".tmp", MultipartRequest.createUploadDirectory());
+            Files.write(temp_file.toPath(), content);
+            file.setTempFile(temp_file);
+        } catch (IOException e) {
+            throw new MultipartRequestException(e);
+        }
+    }
+
+    private void forgetFiles(UploadedFile[] files) {
+        if (files != null) {
+            for (var file : files) {
+                file.close();
+                contents_.remove(file);
+            }
+        }
+    }
+
+    // the files were deleted at the end of the request when it was sent before
+    private void prepareFiles() {
+        if (null == getFiles()) {
+            return;
+        }
+
+        // an element can have taken files out of the map
+        var files = getFiles().values().stream()
+            .flatMap(Arrays::stream)
+            .filter(contents_::containsKey)
+            .toList();
+
+        if (RifeConfig.engine().getFileUploadSizeCheck()) {
+            var limit = RifeConfig.engine().getFileUploadTotalSizeLimit();
+            var size = 0L;
+            for (var file : files) {
+                size += contents_.get(file).length;
+            }
+            if (size > limit) {
+                throw new MultipartFilesTooBigException(limit);
+            }
+        }
+
+        for (var file : files) {
+            if (!file.getFile().exists()) {
+                writeFile(file, contents_.get(file));
+            }
+        }
+    }
+
     // the body isn't parsed, and the parameters of the query string are only
     // added when the request doesn't have them yet
     @Override
     protected void parseParameters(String queryString) {
+        prepareFiles();
+
         if (null == queryString) {
             return;
         }
@@ -180,7 +231,7 @@ public class MockRequest extends SiteRequest {
 
         getParameters().put(name, values);
         if (getFiles() != null) {
-            getFiles().remove(name);
+            forgetFiles(getFiles().remove(name));
         }
     }
 
@@ -208,7 +259,7 @@ public class MockRequest extends SiteRequest {
 
         getParameters().put(name, strings);
         if (getFiles() != null) {
-            getFiles().remove(name);
+            forgetFiles(getFiles().remove(name));
         }
     }
 
@@ -299,17 +350,6 @@ public class MockRequest extends SiteRequest {
         return this;
     }
 
-    private void checkUploadDirectory() {
-        uploadDirectory_ = new File(RifeConfig.engine().getFileUploadPath());
-        uploadDirectory_.mkdirs();
-
-        if (!uploadDirectory_.exists() ||
-            !uploadDirectory_.isDirectory() ||
-            !uploadDirectory_.canWrite()) {
-            throw new MultipartInvalidUploadDirectoryException(uploadDirectory_);
-        }
-    }
-
     /**
      * Sets a file in this request.
      *
@@ -370,8 +410,6 @@ public class MockRequest extends SiteRequest {
         if (name.isEmpty()) throw new IllegalArgumentException("name can't be empty");
         if (null == files) throw new IllegalArgumentException("files can't be null");
 
-        checkUploadDirectory();
-
         if (null == getFiles()) {
             setUploadedFiles(new LinkedHashMap<>());
         }
@@ -385,59 +423,28 @@ public class MockRequest extends SiteRequest {
             }
             var uploaded_file = new UploadedFile(file_name, files[i].getContentType());
 
+            byte[] content;
             try {
-                var tmp_file = File.createTempFile("upl", ".tmp", uploadDirectory_);
-                var output_stream = Files.newOutputStream(tmp_file.toPath());
-                var output = new BufferedOutputStream(output_stream, 8 * 1024); // 8K
-
-                var input_stream = files[i].getInputStream();
-                long downloaded_size = 0;
-
-                var buffer = new byte[1024];
-                var return_value = -1;
-
-                return_value = input_stream.read(buffer);
-                while (-1 != return_value) {
-                    if (output != null) {
-                        output.write(buffer, 0, return_value);
-                    }
-
-                    // increase size count
-                    if (output != null &&
-                        RifeConfig.engine().getFileUploadSizeCheck()) {
-                        downloaded_size += return_value;
-
-                        if (downloaded_size > RifeConfig.engine().getFileUploadSizeLimit()) {
-                            uploaded_file.setSizeExceeded(true);
-                            output.close();
-                            output = null;
-                            tmp_file.delete();
-                            tmp_file = null;
-                            if (RifeConfig.engine().getFileUploadSizeException()) {
-                                throw new MultipartFileTooBigException(name, RifeConfig.engine().getFileUploadSizeLimit());
-                            }
-                        }
-                    }
-
-                    return_value = input_stream.read(buffer);
-                }
-
-                if (output != null) {
-                    output.flush();
-                    output.close();
-                    output_stream.close();
-                }
-
-                if (tmp_file != null) {
-                    uploaded_file.setTempFile(tmp_file);
-                }
-
-                uploaded_files[i] = uploaded_file;
+                content = files[i].getInputStream().readAllBytes();
             } catch (IOException e) {
                 throw new MultipartRequestException(e);
             }
+
+            var limit = RifeConfig.engine().getFileUploadSizeLimit();
+            if (RifeConfig.engine().getFileUploadSizeCheck() && content.length > limit) {
+                uploaded_file.setSizeExceeded(true);
+                if (RifeConfig.engine().getFileUploadSizeException()) {
+                    throw new MultipartFileTooBigException(name, limit);
+                }
+            } else {
+                writeFile(uploaded_file, content);
+                contents_.put(uploaded_file, content);
+            }
+
+            uploaded_files[i] = uploaded_file;
         }
 
+        forgetFiles(getFiles().get(name));
         getFiles().put(name, uploaded_files);
         getParameters().remove(name);
     }
