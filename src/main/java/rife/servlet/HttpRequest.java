@@ -203,6 +203,28 @@ public class HttpRequest implements Request {
     }
 
     @Override
+    public byte[] getBodyAsBytes(int maxLength) {
+        if (bodyAsBytes_ == null) {
+            if (request_.getContentLengthLong() > maxLength) {
+                return null;
+            }
+            try {
+                // one byte more shows that there's too much, a chunked
+                // request doesn't tell its length
+                var body = request_.getInputStream().readNBytes(maxLength == Integer.MAX_VALUE ? maxLength : maxLength + 1);
+                if (body.length > maxLength) {
+                    return null;
+                }
+                bodyAsBytes_ = body;
+            } catch (IOException e) {
+                throw new EngineException(e);
+            }
+        }
+
+        return bodyAsBytes_.length <= maxLength ? bodyAsBytes_ : null;
+    }
+
+    @Override
     public Map<String, UploadedFile[]> getFiles() {
         readMultipart();
         return files_;

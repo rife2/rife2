@@ -70,6 +70,14 @@ public class Context {
 
 
     /**
+     * Status code (401) indicating that the request needs authentication.
+     *
+     * @since 1.11.0
+     */
+    public static final int SC_UNAUTHORIZED = 401;
+
+
+    /**
      * Status code (403) indicating the server understood the request but refused to fulfill it.
      */
     public static final int SC_FORBIDDEN = 403;

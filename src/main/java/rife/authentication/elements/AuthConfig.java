@@ -398,7 +398,7 @@ public class AuthConfig {
      * This data can be used to only allow authentication sessions to be retrieved
      * when the associated data corresponds, for instance to only limit the
      * session to the IP address that it was initiated from. This feature is
-     * by default disabled, but it can be enabled in {@link rife.config.RifeConfig.AuthenticationConfig#setSessionRestrictAuthData}.
+     * enabled by default, and can be disabled with {@link rife.config.RifeConfig.AuthenticationConfig#setSessionRestrictAuthData}.
      *
      * @param c the current element processing context
      * @return the associated data for an authentication session

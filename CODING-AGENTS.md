@@ -177,6 +177,41 @@ assertEquals("Hello John", response.getParsedHtml().getDocument().body()
 - To run a site inside your own application, use `SiteRunner` instead. It's also what a native app uses.
 - `MockConversation` builds absolute URLs from its own scheme, host and port, and doesn't apply `RifeConfig.engine().getProxyRootUrl()` the way a deployed site does.
 
+## MCP servers and tokens
+
+An `McpServer` offers tools to AI models, at a route of the site with `McpElement` or as a separate program with `McpStdio`:
+
+```java
+final McpServer mcp = new McpServer("shop", "1.0")
+    .tool("find_products", t -> t
+        .description("Lists the products whose name contains a text")
+        .input(Json.parseObject("""
+            {"type": "object", "required": ["text"], "additionalProperties": false,
+             "properties": {"text": {"type": "string", "minLength": 1}}}"""))
+        .readOnly(true)
+        .handler(call -> McpResult.json(Map.of("products", products.find(call.arguments().getString("text"))))));
+
+public void setup() {
+    group(new Router() {
+        public void setup() {
+            before(new TokenAuthenticated(auth, tokens));
+            route("/mcp", new McpElement(mcp));
+        }
+    });
+}
+```
+
+- `McpElement` doesn't check who's calling. Without `TokenAuthenticated` in front, everybody who can reach the site can use the tools.
+- Neither element can be behind `Authenticated` or `CsrfProtected`. When `CsrfProtected` is in front of the whole site, use a subclass that skips the route.
+- The arguments are checked against the schema, whose keywords are limited: `$ref`, `$defs` and `allOf` are refused when the tool is added. `default` isn't filled in.
+- Throw an `McpToolException` for what the model can solve, its message is what the model reads. Any other exception is logged, and the client only gets "Internal error".
+- In a handler, `auth.identityAttribute(McpElement.context(call))` is the user. The context is `null` with `McpStdio` and `server.answer(...)`.
+- `call.progress(...)` is also how a client that left is noticed, so call it regularly in long work, and stop when `call.isCancelled()`.
+- `tokens.install()` creates the table of `DatabaseTokens` once. `createToken` is the only moment that a token can be shown.
+- Test tools with `server.answer(json)`, and those that need a user with `MockConversation`, which needs the headers `Content-Type`, `MCP-Protocol-Version` and `Authorization`.
+
+A complete one with tokens: [HelloMcp.java](https://github.com/rife2/rife2/blob/main/examples/main/java/rife/examples/HelloMcp.java). Details: [MCP Server](https://github.com/rife2/rife2/wiki/MCP-Server), [Tokens for programs](https://github.com/rife2/rife2/wiki/Protected-Routes#tokens-for-programs).
+
 ## Native images and apps
 
 A GraalVM native image only contains the elements and precompiled templates that its reachability metadata lists. The tracing agent records what the routes it visits use, so an element or a template that's only reached through a second site, or picked by a name built at run time, has to be added by hand: the template class both as a type and as the resource `rife/template/<type>/<name>.class`. A missing one only fails in the native image, so keep a test that compares the elements and template names your code uses with the metadata. Details: [GraalVM Native Image](https://github.com/rife2/rife2/wiki/GraalVM-Native-Image).

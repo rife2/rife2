@@ -4,6 +4,7 @@
  */
 package rife.authentication;
 
+import rife.authentication.credentialsmanagers.RoleUsersManager;
 import rife.authentication.exceptions.SessionValidatorException;
 
 /**
@@ -149,5 +150,32 @@ public interface SessionValidator<C extends CredentialsManager, S extends Sessio
      * @since 1.0
      */
     R getRememberManager();
-}
 
+    /**
+     * Indicates whether a user is authorized without a session, which is how a
+     * {@link rife.authentication.elements.TokenAuthenticated} element asks it.
+     * <p>The default implementation only checks the role. A validator with its
+     * own rules, for instance one that refuses blocked users, has to apply
+     * them here too.
+     *
+     * @param userId the ID of the user
+     * @param role   the role that the user needs; or
+     *               <p>{@code null} when no role is needed
+     * @return {@code true} when the user is authorized; or
+     * <p>{@code false} otherwise
+     * @throws SessionValidatorException when an unexpected error occurred, or
+     *                                   when a role is needed and the
+     *                                   credentials manager has none
+     * @since 1.11.0
+     */
+    default boolean isUserAuthorized(long userId, String role)
+    throws SessionValidatorException {
+        if (null == role) {
+            return true;
+        }
+        if (getCredentialsManager() instanceof RoleUsersManager users) {
+            return users.isUserInRole(userId, role);
+        }
+        throw new SessionValidatorException("The role '" + role + "' is required, but the credentials manager has no roles.");
+    }
+}

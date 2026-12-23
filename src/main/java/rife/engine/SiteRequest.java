@@ -572,6 +572,25 @@ public class SiteRequest implements Request {
         return bodyAsBytes_;
     }
 
+    @Override
+    public byte[] getBodyAsBytes(int maxLength) {
+        if (null == bodyAsBytes_ && null == body_ && bodyAsStream_ != null) {
+            try (var stream = bodyAsStream_) {
+                bodyAsStream_ = null;
+                var body = stream.readNBytes(maxLength == Integer.MAX_VALUE ? maxLength : maxLength + 1);
+                if (body.length > maxLength) {
+                    return null;
+                }
+                bodyAsBytes_ = body;
+            } catch (IOException e) {
+                throw new EngineException(e);
+            }
+        }
+
+        var body = getBodyAsBytes();
+        return body.length <= maxLength ? body : null;
+    }
+
     public Map<String, UploadedFile[]> getFiles() {
         readMultipart();
         return files_;

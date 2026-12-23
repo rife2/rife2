@@ -50,8 +50,9 @@ public interface RoleUsersManager extends IdentifiableUsersManager {
      * Removes a user.
      * <p>The id of a removed user can be given to the next one that's added,
      * so erase the stored logins of the user too, with
-     * {@link rife.authentication.SessionManager#eraseUserSessions} and
-     * {@link rife.authentication.RememberManager#eraseUserRememberIds}.
+     * {@link rife.authentication.SessionManager#eraseUserSessions},
+     * {@link rife.authentication.RememberManager#eraseUserRememberIds} and
+     * {@link rife.authentication.TokenManager#eraseUserTokens}.
      */
     boolean removeUser(String login)
     throws CredentialsManagerException;
@@ -60,8 +61,9 @@ public interface RoleUsersManager extends IdentifiableUsersManager {
      * Removes a user.
      * <p>The id of a removed user can be given to the next one that's added,
      * so erase the stored logins of the user too, with
-     * {@link rife.authentication.SessionManager#eraseUserSessions} and
-     * {@link rife.authentication.RememberManager#eraseUserRememberIds}.
+     * {@link rife.authentication.SessionManager#eraseUserSessions},
+     * {@link rife.authentication.RememberManager#eraseUserRememberIds} and
+     * {@link rife.authentication.TokenManager#eraseUserTokens}.
      */
     boolean removeUser(long userId)
     throws CredentialsManagerException;
@@ -73,8 +75,9 @@ public interface RoleUsersManager extends IdentifiableUsersManager {
      * Removes all the users.
      * <p>Their ids are given to other users afterwards, so erase all the
      * stored logins too, with
-     * {@link rife.authentication.SessionManager#eraseAllSessions} and
-     * {@link rife.authentication.RememberManager#eraseAllRememberIds}.
+     * {@link rife.authentication.SessionManager#eraseAllSessions},
+     * {@link rife.authentication.RememberManager#eraseAllRememberIds} and
+     * {@link rife.authentication.TokenManager#eraseAllTokens}.
      */
     void clearUsers()
     throws CredentialsManagerException;

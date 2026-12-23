@@ -9,6 +9,7 @@ import rife.bld.dependencies.VersionNumber;
 import rife.bld.extension.JUnitReporterOperation;
 import rife.bld.operations.JarOperation;
 import rife.bld.operations.JavacOptions;
+import rife.bld.operations.exceptions.ExitStatusException;
 import rife.bld.publish.*;
 import rife.tools.FileUtils;
 
@@ -231,6 +232,14 @@ public class Rife2Build extends AbstractRife2Build {
     throws Exception {
         var wiki = arguments().isEmpty() ? new File(workDirectory().getAbsoluteFile().getParentFile(), "rife2.wiki") : new File(arguments().remove(0));
         CrudTextsWiki.update(new File(srcMainResourcesDirectory(), "rife/crud/CrudTexts.properties").toPath(), wiki.toPath());
+    }
+
+    @BuildCommand(value = "mcp-conformance", summary = "Runs the official MCP conformance suite against rife.mcp, this needs npx and compiled tests")
+    public void mcpConformance()
+    throws Exception {
+        if (!McpConformance.run(javaTool(), FileUtils.joinPaths(testClasspath()), new File(srcTestResourcesDirectory(), "rife/mcp"))) {
+            throw new ExitStatusException(ExitStatusException.EXIT_FAILURE);
+        }
     }
 
     // every precompiled template class is instantiated reflectively at

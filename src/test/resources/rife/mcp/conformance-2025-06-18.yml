@@ -1,0 +1,15 @@
+# What rife.mcp leaves out, these scenarios of the conformance suite fail.
+server:
+  - logging-set-level
+  - completion-complete
+  - tools-call-with-logging
+  - tools-call-sampling
+  - tools-call-elicitation
+  - resources-templates-read
+  - resources-subscribe
+  - resources-unsubscribe
+  - prompts-list
+  - prompts-get-simple
+  - prompts-get-with-args
+  - prompts-get-embedded-resource
+  - prompts-get-with-image

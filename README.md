@@ -397,6 +397,11 @@ When you change a text of the CRUD administration in `CrudTexts.properties`,
 [CRUD-Texts](https://github.com/rife2/rife2/wiki/CRUD-Texts) wiki page, in a
 checkout of the wiki at `../rife2.wiki` or at the path that you give it.
 
+When you change something in `rife.mcp`, `./bld compile mcp-conformance` runs
+the official MCP conformance suite against it, for which you need Node.js. The
+files in `src/test/resources/rife/mcp` list the scenarios that fail because RIFE2
+doesn't have what they test.
+
 ## About RIFE2
 
 RIFE2 builds on the foundations of the original RIFE framework that was popular

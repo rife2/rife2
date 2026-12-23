@@ -32,6 +32,8 @@ module rife {
     exports rife.authentication.sessionmanagers.exceptions;
     exports rife.authentication.sessionvalidators;
     exports rife.authentication.sessionvalidators.exceptions;
+    exports rife.authentication.tokenmanagers;
+    exports rife.authentication.tokenmanagers.exceptions;
     exports rife.cmf;
     exports rife.cmf.dam;
     exports rife.cmf.dam.contentmanagers;
@@ -74,6 +76,7 @@ module rife {
     exports rife.ioc;
     exports rife.ioc.exceptions;
     exports rife.json;
+    exports rife.mcp;
     exports rife.nativeapp;
     exports rife.resources;
     exports rife.resources.exceptions;

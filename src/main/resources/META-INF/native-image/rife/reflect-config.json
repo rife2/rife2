@@ -728,6 +728,28 @@
     ]
   },
   {
+    "name": "rife.authentication.tokenmanagers.databasedrivers.com_mysql_cj_jdbc_Driver",
+    "methods": [
+      {
+        "name": "<init>",
+        "parameterTypes": [
+          "rife.database.Datasource"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "rife.authentication.tokenmanagers.databasedrivers.generic",
+    "methods": [
+      {
+        "name": "<init>",
+        "parameterTypes": [
+          "rife.database.Datasource"
+        ]
+      }
+    ]
+  },
+  {
     "name": "rife.cmf.ContentInfo",
     "queryAllPublicMethods": true,
     "methods": [

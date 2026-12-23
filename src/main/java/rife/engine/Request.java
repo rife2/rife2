@@ -55,6 +55,24 @@ public interface Request {
     byte[] getBodyAsBytes();
 
     /**
+     * Retrieves the body of this request as a byte array when it isn't longer
+     * than a limit.
+     * <p>A longer body isn't read any further than the limit, so this
+     * protects against requests that would use a lot of memory. Don't read it
+     * with the other methods afterwards, they can give a part of it.
+     *
+     * @param maxLength the maximum length in bytes
+     * @return the byte array of the request body; or
+     * <p>{@code null} when it's longer than the limit
+     * @see #getBodyAsBytes()
+     * @since 1.11.0
+     */
+    default byte[] getBodyAsBytes(int maxLength) {
+        var body = getBodyAsBytes();
+        return body == null || body.length <= maxLength ? body : null;
+    }
+
+    /**
      * Retrieves the files that were uploaded in this request.
      *
      * @return a {@code Map} with all the uploaded files
