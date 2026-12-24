@@ -359,6 +359,20 @@ public class Rife2Build extends AbstractRife2Build {
                         throw new AssertionError("the error template didn't come out of the module");
                     }
 
+                    if (null == rife.tools.Localization.getResourceBundle("rife.crud.CrudTexts", java.util.Locale.ROOT)) {
+                        throw new AssertionError("the texts of the CRUD administration didn't come out of the module");
+                    }
+
+                    var config_file = java.io.File.createTempFile("config", ".xml");
+                    try {
+                        new rife.config.Config().put("city", "ghent").storeToXml(config_file);
+                        if (!"ghent".equals(rife.config.Config.fromXmlFile(config_file).getString("city"))) {
+                            throw new AssertionError("a stored configuration wasn't read, its DTD didn't come out of the module");
+                        }
+                    } finally {
+                        config_file.delete();
+                    }
+
                     // a site finds it with its own class loader, which only sees what isn't a package of the module
                     if (null == ModularProbe.class.getClassLoader().getResource(rife.nativeapp.NativeApp.SCRIPT_RESOURCE_BASE + "/rife2-native-app.js")) {
                         throw new AssertionError("the script of the pages inside an app didn't come out of the module");
