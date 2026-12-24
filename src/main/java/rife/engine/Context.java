@@ -33,6 +33,10 @@ import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 
 /**
@@ -504,6 +508,34 @@ public class Context {
     throws EngineException {
         ensureNoSseConnection();
         response_.print(object);
+    }
+
+    /**
+     * Prints an object to the response as JSON.
+     * <p>If no response content type was set yet, it will be
+     * {@code application/json}. The status of the response stays what it is,
+     * so an error can have a body too:
+     * <pre>c.setStatus(404);
+     * c.printJson(Map.of("error", "There's no such product"));</pre>
+     *
+     * @param value the object to print, anything that
+     *              {@link Json#toString(Object)} accepts, like beans, records,
+     *              maps and collections of them
+     * @throws EngineException           if an error occurs during the output
+     *                                   of the content
+     * @throws SseOutputRefusedException when an SSE connection has been
+     *                                   established for this request
+     * @see #print(Object)
+     * @since 1.11.0
+     */
+    public void printJson(Object value)
+    throws EngineException {
+        ensureNoSseConnection();
+        var json = Json.toString(value);
+        if (!response_.isContentTypeSet()) {
+            response_.setContentType("application/json");
+        }
+        response_.print(json);
     }
 
     private void ensureNoSseConnection() {
@@ -1742,6 +1774,123 @@ public class Context {
         try {
             return Float.parseFloat(value);
         } catch (NumberFormatException e) {
+            return defaultValue;
+        }
+    }
+
+    /**
+     * Retrieves the value of a parameter and converts it to a date.
+     *
+     * @param name the name of the parameter
+     * @return the converted parameter value; or
+     * <p>{@code null} if no parameter value is present or it isn't a date
+     * @see #parameterLocalDate(String, LocalDate)
+     * @since 1.11.0
+     */
+    public LocalDate parameterLocalDate(String name) {
+        return parameterLocalDate(name, null);
+    }
+
+    /**
+     * Retrieves the value of a parameter and converts it to a date, using a
+     * default value if no parameter value is present.
+     * <p>The value has to be in the ISO format, like {@code 2026-12-24}, which
+     * is what a browser sends for a {@code date} field of a form.
+     *
+     * @param name         the name of the parameter
+     * @param defaultValue the default value that will be used when no
+     *                     parameter value is present or it isn't a date
+     * @return the converted parameter value; or
+     * <p>the default value
+     * @see #parameterLocalDate(String)
+     * @since 1.11.0
+     */
+    public LocalDate parameterLocalDate(String name, LocalDate defaultValue) {
+        var value = parameter(name);
+        if (value == null) {
+            return defaultValue;
+        }
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeParseException e) {
+            return defaultValue;
+        }
+    }
+
+    /**
+     * Retrieves the value of a parameter and converts it to a date with a time.
+     *
+     * @param name the name of the parameter
+     * @return the converted parameter value; or
+     * <p>{@code null} if no parameter value is present or it isn't a date with a time
+     * @see #parameterLocalDateTime(String, LocalDateTime)
+     * @since 1.11.0
+     */
+    public LocalDateTime parameterLocalDateTime(String name) {
+        return parameterLocalDateTime(name, null);
+    }
+
+    /**
+     * Retrieves the value of a parameter and converts it to a date with a time, using a
+     * default value if no parameter value is present.
+     * <p>The value has to be in the ISO format, like {@code 2026-12-24T18:30}, which
+     * is what a browser sends for a {@code datetime-local} field of a form.
+     *
+     * @param name         the name of the parameter
+     * @param defaultValue the default value that will be used when no
+     *                     parameter value is present or it isn't a date with a time
+     * @return the converted parameter value; or
+     * <p>the default value
+     * @see #parameterLocalDateTime(String)
+     * @since 1.11.0
+     */
+    public LocalDateTime parameterLocalDateTime(String name, LocalDateTime defaultValue) {
+        var value = parameter(name);
+        if (value == null) {
+            return defaultValue;
+        }
+        try {
+            return LocalDateTime.parse(value);
+        } catch (DateTimeParseException e) {
+            return defaultValue;
+        }
+    }
+
+    /**
+     * Retrieves the value of a parameter and converts it to a time.
+     *
+     * @param name the name of the parameter
+     * @return the converted parameter value; or
+     * <p>{@code null} if no parameter value is present or it isn't a time
+     * @see #parameterLocalTime(String, LocalTime)
+     * @since 1.11.0
+     */
+    public LocalTime parameterLocalTime(String name) {
+        return parameterLocalTime(name, null);
+    }
+
+    /**
+     * Retrieves the value of a parameter and converts it to a time, using a
+     * default value if no parameter value is present.
+     * <p>The value has to be in the ISO format, like {@code 18:30}, which
+     * is what a browser sends for a {@code time} field of a form.
+     *
+     * @param name         the name of the parameter
+     * @param defaultValue the default value that will be used when no
+     *                     parameter value is present or it isn't a time
+     * @return the converted parameter value; or
+     * <p>the default value
+     * @see #parameterLocalTime(String)
+     * @since 1.11.0
+     */
+    public LocalTime parameterLocalTime(String name, LocalTime defaultValue) {
+        var value = parameter(name);
+        if (value == null) {
+            return defaultValue;
+        }
+        try {
+            return LocalTime.parse(value);
+        } catch (DateTimeParseException e) {
             return defaultValue;
         }
     }

@@ -13,7 +13,6 @@ import rife.database.querymanagers.generic.SseGqmBridge;
 import rife.engine.*;
 import rife.examples.models.Task;
 import rife.resources.DatabaseResourcesFactory;
-import rife.resources.exceptions.ResourceWriterErrorException;
 import rife.template.Template;
 import rife.template.TemplateFactory;
 
@@ -103,17 +102,9 @@ public class HelloSseDatabase extends Site {
 
     public void setup() {
         // the schema is versioned with declarative migrations, whose
-        // current version is stored in the same database; this example
-        // always starts with a fresh in-memory database, so the resource
-        // store is installed unconditionally
-        var migration_state = DatabaseResourcesFactory.instance(datasource);
-        try {
-            migration_state.install();
-        } catch (ResourceWriterErrorException e) {
-            throw new RuntimeException(e);
-        }
+        // current version is stored in the same database
         new DbMigrations(datasource)
-            .state(migration_state)
+            .state(DatabaseResourcesFactory.instance(datasource))
             .add(1, new CreateTaskSchema())
             .add(2, new IndexTaskDone())
             .migrate();

@@ -79,7 +79,15 @@
         window.print = () => android.print();
     }
 
-    if (android) {
+    // the scheme and the host, since an origin of a scheme of an app's own can be null for every address
+    const own = address => {
+        const to = new URL(address, location.href);
+        return to.protocol === location.protocol && to.host === location.host;
+    };
+
+    if (apple) {
+        appleOnly();
+    } else if (android) {
         androidOnly(android);
     }
 
@@ -130,6 +138,68 @@
         }
     });
 
+    // A web view of Apple leaves out what a script posts to the app's own
+    // scheme when there's a file in it that a script made, and a file that's
+    // posted by itself. So these are posted as their bytes. What isn't
+    // covered: a request that a script waits for, navigator.sendBeacon, a
+    // worker, and a form that's submitted with a file that a script put in it.
+    function appleOnly() {
+        const files = body => body instanceof Blob || (body instanceof FormData && Array.from(body.values()).some(value => value instanceof Blob));
+
+        const fetched = window.fetch;
+        window.fetch = async function(input, init) {
+            const given = init && init.body != null;
+            if (given ? !files(init.body) : !(input instanceof Request)) {
+                return fetched.apply(this, arguments);
+            }
+            const asked = new Request(input, init);
+            if (asked.method === 'GET' || asked.method === 'HEAD' || !own(asked.url)) {
+                return fetched.call(this, asked);
+            }
+            const bytes = await asked.clone().arrayBuffer();
+            return fetched.call(this, bytes.byteLength ? new Request(asked, {body: bytes}) : asked);
+        };
+
+        const open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send, header = XMLHttpRequest.prototype.setRequestHeader,
+            abort = XMLHttpRequest.prototype.abort;
+        XMLHttpRequest.prototype.open = function(method, address, later) {
+            this.rife2Reads = (arguments.length < 3 || !!later) && own(address);
+            this.rife2Typed = false;
+            this.rife2Opened = (this.rife2Opened || 0) + 1;
+            return open.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.abort = function() {
+            this.rife2Opened = (this.rife2Opened || 0) + 1;
+            return abort.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.setRequestHeader = function(name) {
+            this.rife2Typed = this.rife2Typed || String(name).toLowerCase() === 'content-type';
+            return header.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.send = function(body) {
+            if (!this.rife2Reads || !files(body)) {
+                return send.apply(this, arguments);
+            }
+            const asked = new Request(location.href, {method: 'POST', body: body});
+            const type = this.rife2Typed ? null : asked.headers.get('content-type');
+            const opened = this.rife2Opened;
+            // unless it was given up or opened again meanwhile
+            const going = () => this.rife2Opened === opened && this.readyState === XMLHttpRequest.OPENED;
+            asked.arrayBuffer().then(bytes => {
+                if (going()) {
+                    if (type) {
+                        header.call(this, 'Content-Type', type);
+                    }
+                    send.call(this, bytes);
+                }
+            }, () => {
+                if (going()) {
+                    send.call(this, body);
+                }
+            });
+        };
+    }
+
     // what a web view of Android lacks beside printing
     function androidOnly(android) {
         navigator.share = shared => {
@@ -174,11 +244,6 @@
             here.searchParams.delete('rife2-body');
             history.replaceState(history.state, '', here.href);
         }
-        // the scheme and the host, since an origin of a scheme of an app's own can be null for every address
-        const own = address => {
-            const to = new URL(address, location.href);
-            return to.protocol === location.protocol && to.host === location.host;
-        };
         // hands the app what a request posts, as what kind when the request
         // itself doesn't say, and answers what names it
         const handed = async (asked, type) => {
