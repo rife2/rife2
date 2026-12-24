@@ -1174,6 +1174,7 @@
       {
         "name": "detectAssociatedClass",
         "parameterTypes": [
+          "java.lang.Class",
           "java.lang.reflect.Method"
         ]
       }

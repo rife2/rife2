@@ -417,6 +417,17 @@ public class Rife2Build extends AbstractRife2Build {
                         }
                     }
 
+                    // what's wrong in XHTML content is told with the messages of the JDK's parser
+                    try {
+                        javax.xml.parsers.SAXParserFactory.newInstance().newSAXParser().parse(
+                            new java.io.ByteArrayInputStream("<a></b>".getBytes()), new org.xml.sax.helpers.DefaultHandler());
+                    } catch (Exception e) {
+                        if (!String.valueOf(e.getMessage()).contains("end-tag")) {
+                            System.out.println("the messages of the XML parser aren't embedded in the native image: " + e.getMessage());
+                            System.exit(3);
+                        }
+                    }
+
                     System.out.println("the native image embeds what the framework ships beside its classes");
                 }
             }
