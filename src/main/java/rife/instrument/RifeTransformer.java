@@ -54,10 +54,13 @@ public abstract class RifeTransformer implements ClassFileTransformer {
              !className.startsWith("rife/examples/") &&
              !className.startsWith("rife/models/") &&
              !className.startsWith("rife/engine/continuations/Test"))) {
-            return classfileBuffer;
+            return null;
         }
 
-        return transformRife(loader, className, classBeingRedefined, protectionDomain, classfileBuffer);
+        // Java treats returned bytes as a change, even when they're the original
+        // ones, and its handling of that can fail while its own classes load
+        var result = transformRife(loader, className, classBeingRedefined, protectionDomain, classfileBuffer);
+        return result == classfileBuffer ? null : result;
     }
 
     /**

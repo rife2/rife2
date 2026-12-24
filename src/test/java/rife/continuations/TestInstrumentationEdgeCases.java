@@ -126,7 +126,7 @@ public class TestInstrumentationEdgeCases {
         try {
             var original = new byte[]{0};
             var transformer = new ContinuationsTransformer(new ContinuationConfigInstrumentTests(), property);
-            assertSame(original, transformer.transform(getClass().getClassLoader(), "example/Broken", null, null, original));
+            assertNull(transformer.transform(getClass().getClassLoader(), "example/Broken", null, null, original));
 
             assertTrue(records.stream().anyMatch(record ->
                 record.getLevel() == Level.SEVERE &&

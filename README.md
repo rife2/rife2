@@ -95,12 +95,12 @@ work without the java agent, also in a
 
 ## Virtual threads by default
 
-On Java 21 and later, RIFE2's embedded server runs every request on its own
-virtual thread, with no configuration. You write ordinary blocking code: a
-database query, an HTTP call or a file read parks only that thread instead of
-tying up a pooled request thread. There is no reactive API and no async plumbing
-to learn, and blocking code can scale to many concurrent I/O-bound requests
-because virtual threads are cheap to create and park. When deployed to an
+On Java 21 and later, RIFE2's embedded Jetty server runs every request on its
+own virtual thread, with no configuration. You write ordinary blocking code: a
+database query or an HTTP call parks only that thread instead of tying up a
+pooled request thread. There is no reactive API and no async plumbing to learn,
+and blocking code can scale to many concurrent I/O-bound requests because
+virtual threads are cheap to create and park. With embedded Tomcat or in an
 external servlet container, RIFE2 leaves request threading to the container.
 Either way, it fits the rest of RIFE2, which offers the same sequential model:
 continuations
