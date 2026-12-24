@@ -11,6 +11,8 @@ import rife.json.JsonObject;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -36,5 +38,35 @@ public class TestNativeImage {
             assertTrue(drivers.contains("rife.authentication.tokenmanagers.databasedrivers.generic"));
             assertEquals("", drivers.stream().filter(d -> !declared.contains(d)).collect(Collectors.joining(", ")));
         }
+    }
+
+    // a native image only has the resources that it's told about
+    @Test
+    void testAllResourcesAreDeclared()
+    throws Exception {
+        JsonObject config;
+        try (var stream = TokenManager.class.getResourceAsStream("/META-INF/native-image/rife/resource-config.json")) {
+            config = Json.parseObject(new String(stream.readAllBytes()));
+        }
+        var patterns = config.getObject("resources").getArray("includes").stream()
+            .map(i -> Pattern.compile(((JsonObject) i).getString("pattern"))).toList();
+
+        var resources = new TreeSet<String>();
+        for (var shipped : new String[]{"/RIFE_VERSION", "/dtd/config.dtd"}) {
+            var root = Path.of(TokenManager.class.getResource(shipped).toURI());
+            for (var i = 1; i < shipped.split("/").length; i++) {
+                root = root.getParent();
+            }
+            var directory = root;
+            try (var files = Files.walk(directory)) {
+                files.filter(Files::isRegularFile).map(f -> directory.relativize(f).toString().replace('\\', '/'))
+                    // the templates are classes in an image
+                    .filter(f -> !f.startsWith("templates/") && !f.startsWith("META-INF/native-image/") && !f.endsWith(".class") && !f.endsWith(".DS_Store"))
+                    .forEach(resources::add);
+            }
+        }
+        assertTrue(resources.contains("rife/crud/style.css"), resources.toString());
+        assertTrue(resources.contains("dtd/config.dtd"), resources.toString());
+        assertEquals("", resources.stream().filter(r -> patterns.stream().noneMatch(p -> p.matcher(r).matches())).collect(Collectors.joining(", ")));
     }
 }

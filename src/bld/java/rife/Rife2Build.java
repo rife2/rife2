@@ -410,9 +410,11 @@ public class Rife2Build extends AbstractRife2Build {
         FileUtils.writeString("""
             public class NativeResourceProbe {
                 public static void main(String[] args) {
-                    if (null == NativeResourceProbe.class.getResourceAsStream("/RIFE_VERSION")) {
-                        System.out.println("the version resource isn't embedded in the native image");
-                        System.exit(3);
+                    for (var resource : new String[]{"/RIFE_VERSION", "/CORE_VERSION", "/rife/crud/CrudTexts.properties", "/dtd/config.dtd", "/dtd/cmf/xhtml1-transitional.dtd"}) {
+                        if (null == NativeResourceProbe.class.getResourceAsStream(resource)) {
+                            System.out.println("the resource " + resource + " isn't embedded in the native image");
+                            System.exit(3);
+                        }
                     }
 
                     System.out.println("the native image embeds what the framework ships beside its classes");
