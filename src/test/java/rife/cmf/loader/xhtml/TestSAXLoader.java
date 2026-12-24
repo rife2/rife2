@@ -89,4 +89,24 @@ public class TestSAXLoader {
 
         assertNull(xhtml);
     }
+
+    @Test
+    void testLoadDocumentOfEachDoctype() {
+        var body = "<body><p>caf&eacute; &euro; &alpha;</p></body>";
+        for (var doctype : new String[][]{
+            {"Transitional", "transitional", body},
+            {"Strict", "strict", body},
+            {"Frameset", "frameset", "<frameset cols=\"50%,50%\"><frame src=\"a\"/><noframes>" + body + "</noframes></frameset>"}}) {
+            var document = "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 " + doctype[0] + "//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-" + doctype[1] + ".dtd\">" +
+                           "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>title</title></head>" + doctype[2] + "</html>";
+
+            var errors = new HashSet<String>();
+            assertNotNull(new SAXLoader().loadFromString(document, false, errors), doctype[1] + " " + errors);
+            assertEquals(Set.of(), errors, doctype[1]);
+            assertNotNull(new SAXLoader().loadFromString(document.replaceFirst("PUBLIC \"[^\"]+\"", "SYSTEM"), false, errors), doctype[1] + " " + errors);
+
+            assertNull(new SAXLoader().loadFromString(document.replace("<p>", "<p><bogus/>"), false, errors), doctype[1]);
+            assertTrue(errors.toString().contains("bogus"), doctype[1] + " " + errors);
+        }
+    }
 }

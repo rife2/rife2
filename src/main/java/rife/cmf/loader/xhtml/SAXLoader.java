@@ -27,6 +27,7 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Map;
 import java.util.Set;
 
 public class SAXLoader extends XhtmlContentLoaderBackend {
@@ -38,6 +39,12 @@ public class SAXLoader extends XhtmlContentLoaderBackend {
     public boolean isBackendPresent() {
         return true;
     }
+
+    // the strict and frameset DTDs refer to these relative to where they are themselves
+    private static final Map<String, String> ENTITIES = Map.of(
+        "-//W3C//ENTITIES Latin 1 for XHTML//EN", "http://www.w3.org/TR/xhtml1/DTD/xhtml-lat1.ent",
+        "-//W3C//ENTITIES Symbols for XHTML//EN", "http://www.w3.org/TR/xhtml1/DTD/xhtml-symbol.ent",
+        "-//W3C//ENTITIES Special for XHTML//EN", "http://www.w3.org/TR/xhtml1/DTD/xhtml-special.ent");
 
     private static class LoaderDelegate extends DefaultHandler {
         private final XmlErrorRedirector errorRedirector_ = new LoggingErrorRedirector();
@@ -51,7 +58,7 @@ public class SAXLoader extends XhtmlContentLoaderBackend {
             .restrictToCatalog(true);
 
         public InputSource resolveEntity(String publicId, String systemId) {
-            return entityResolver_.resolveEntity(publicId, systemId);
+            return entityResolver_.resolveEntity(publicId, null == publicId ? systemId : ENTITIES.getOrDefault(publicId, systemId));
         }
 
         public void warning(SAXParseException e) {
