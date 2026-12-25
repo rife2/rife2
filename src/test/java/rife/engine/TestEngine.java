@@ -4,11 +4,11 @@
  */
 package rife.engine;
 
-import com.gargoylesoftware.htmlunit.FailingHttpStatusCodeException;
-import com.gargoylesoftware.htmlunit.TextPage;
-import com.gargoylesoftware.htmlunit.UnexpectedPage;
-import com.gargoylesoftware.htmlunit.WebClient;
-import com.gargoylesoftware.htmlunit.html.HtmlPage;
+import org.htmlunit.FailingHttpStatusCodeException;
+import org.htmlunit.TextPage;
+import org.htmlunit.UnexpectedPage;
+import org.htmlunit.WebClient;
+import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.Test;
 import rife.config.RifeConfig;
 import rife.engine.annotations.Parameter;
@@ -578,11 +578,11 @@ public class TestEngine {
         })) {
             try (final var webClient = new WebClient()) {
                 var manager = webClient.getCookieManager();
-                manager.addCookie(new com.gargoylesoftware.htmlunit.util.Cookie("localhost", "cookie1",
+                manager.addCookie(new org.htmlunit.http.Cookie("localhost", "cookie1",
                     "firstcookie"));
-                manager.addCookie(new com.gargoylesoftware.htmlunit.util.Cookie("localhost", "cookie2",
+                manager.addCookie(new org.htmlunit.http.Cookie("localhost", "cookie2",
                     "secondcookie"));
-                manager.addCookie(new com.gargoylesoftware.htmlunit.util.Cookie("localhost", "cookie3",
+                manager.addCookie(new org.htmlunit.http.Cookie("localhost", "cookie3",
                     "thirdcookie"));
 
                 final HtmlPage page1 = webClient.getPage("http://localhost:8181/cookies1");
@@ -591,7 +591,7 @@ public class TestEngine {
                 assertEquals(webClient.getCookieManager().getCookie("cookie3").getValue(), "firstcookie");
                 assertEquals(webClient.getCookieManager().getCookie("cookie4").getValue(), "secondcookie");
 
-                manager.addCookie(new com.gargoylesoftware.htmlunit.util.Cookie("localhost", "cookie4",
+                manager.addCookie(new org.htmlunit.http.Cookie("localhost", "cookie4",
                     "fourthcookie"));
 
                 final HtmlPage page2 = webClient.getPage("http://localhost:8181/cookies2");
@@ -628,11 +628,11 @@ public class TestEngine {
         })) {
             try (final var webClient = new WebClient()) {
                 var manager = webClient.getCookieManager();
-                manager.addCookie(new com.gargoylesoftware.htmlunit.util.Cookie("localhost", "cookie1",
+                manager.addCookie(new org.htmlunit.http.Cookie("localhost", "cookie1",
                     "firstcookie"));
-                manager.addCookie(new com.gargoylesoftware.htmlunit.util.Cookie("localhost", "cookie2",
+                manager.addCookie(new org.htmlunit.http.Cookie("localhost", "cookie2",
                     "secondcookie"));
-                manager.addCookie(new com.gargoylesoftware.htmlunit.util.Cookie("localhost", "cookie3",
+                manager.addCookie(new org.htmlunit.http.Cookie("localhost", "cookie3",
                     "thirdcookie"));
 
                 final HtmlPage page1 = webClient.getPage("http://localhost:8282/cookies1");
@@ -641,7 +641,7 @@ public class TestEngine {
                 assertEquals(webClient.getCookieManager().getCookie("cookie3").getValue(), "firstcookie");
                 assertEquals(webClient.getCookieManager().getCookie("cookie4").getValue(), "secondcookie");
 
-                manager.addCookie(new com.gargoylesoftware.htmlunit.util.Cookie("localhost", "cookie4",
+                manager.addCookie(new org.htmlunit.http.Cookie("localhost", "cookie4",
                     "fourthcookie"));
 
                 final HtmlPage page2 = webClient.getPage("http://localhost:8282/cookies2");

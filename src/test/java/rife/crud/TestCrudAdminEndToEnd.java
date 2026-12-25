@@ -4,8 +4,8 @@
  */
 package rife.crud;
 
-import com.gargoylesoftware.htmlunit.WebClient;
-import com.gargoylesoftware.htmlunit.html.HtmlPage;
+import org.htmlunit.WebClient;
+import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -82,10 +82,10 @@ public class TestCrudAdminEndToEnd {
             // URL that the edit form posts to, next to the property of the
             // bean that has a name a browse page could use as well
             HtmlPage page = client.getPage("http://localhost:8181/admin/crudClashing");
-            var search = (com.gargoylesoftware.htmlunit.html.HtmlInput) page.getFirstByXPath("//form[@class='crud-search']//input[@type='search']");
+            var search = (org.htmlunit.html.HtmlInput) page.getFirstByXPath("//form[@class='crud-search']//input[@type='search']");
             search.setValue("alpha");
-            page = ((com.gargoylesoftware.htmlunit.html.HtmlElement) page.getFirstByXPath("//form[@class='crud-search']//button")).click();
-            page = ((com.gargoylesoftware.htmlunit.html.HtmlAnchor) page.getFirstByXPath("//td[@class='crud-actions']/a[starts-with(., 'Edit')]")).click();
+            page = ((org.htmlunit.html.HtmlElement) page.getFirstByXPath("//form[@class='crud-search']//button")).click();
+            page = ((org.htmlunit.html.HtmlAnchor) page.getFirstByXPath("//td[@class='crud-actions']/a[starts-with(., 'Edit')]")).click();
 
             var edit = page.getForms().get(0);
             edit.getInputByName("search").setValue("gamma");
@@ -135,7 +135,7 @@ public class TestCrudAdminEndToEnd {
 
             // edit the article that was added
             page = client.getPage("http://localhost:8181/admin/crudArticle");
-            page = ((com.gargoylesoftware.htmlunit.html.HtmlAnchor) page.getFirstByXPath("//td[@class='crud-actions']/a[starts-with(., 'Edit')]")).click();
+            page = ((org.htmlunit.html.HtmlAnchor) page.getFirstByXPath("//td[@class='crud-actions']/a[starts-with(., 'Edit')]")).click();
             var edit = page.getForms().get(0);
             assertEquals("Hypermedia rediscovered", edit.getInputByName("title").getValue());
             edit.getInputByName("title").setValue("Hypermedia, rediscovered");
@@ -199,7 +199,7 @@ public class TestCrudAdminEndToEnd {
             subscribers_.save(subscriber);
 
             HtmlPage page = client.getPage("http://localhost:8181/admin/subscribers");
-            page = ((com.gargoylesoftware.htmlunit.html.HtmlAnchor) page.getFirstByXPath("//td[@class='crud-actions']/a[starts-with(., 'Delete')]")).click();
+            page = ((org.htmlunit.html.HtmlAnchor) page.getFirstByXPath("//td[@class='crud-actions']/a[starts-with(., 'Delete')]")).click();
 
             var text = page.asNormalizedText();
             assertTrue(text.contains("Delete Subscriber"));

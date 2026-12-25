@@ -4,6 +4,7 @@
  */
 package rife.test;
 
+import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import rife.engine.RequestMethod;
@@ -19,6 +20,11 @@ import java.util.*;
  * @since 1.0
  */
 public class MockForm {
+    // jsoup 1.24 drops the first line break of a textarea itself, older
+    // versions leave it in
+    private static final boolean JSOUP_KEEPS_FIRST_LINE_BREAK =
+        Jsoup.parse("<textarea>\n</textarea>").select("textarea").first().wholeText().length() > 0;
+
     private final MockResponse response_;
     private final Element element_;
     private final Map<String, String[]> parameters_ = new LinkedHashMap<>();
@@ -75,10 +81,12 @@ public class MockForm {
                             // a browser drops the line break that follows the
                             // start tag
                             var value = child_element.wholeText();
-                            if (value.startsWith("\r\n")) {
-                                value = value.substring(2);
-                            } else if (value.startsWith("\n")) {
-                                value = value.substring(1);
+                            if (JSOUP_KEEPS_FIRST_LINE_BREAK) {
+                                if (value.startsWith("\r\n")) {
+                                    value = value.substring(2);
+                                } else if (value.startsWith("\n")) {
+                                    value = value.substring(1);
+                                }
                             }
                             addParameterValue(node_name_attribute, value);
                         }

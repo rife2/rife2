@@ -25,7 +25,7 @@ public class org_h2_Driver extends generic {
             if (null != e.getCause() &&
                 null != e.getCause().getCause()) {
                 String message = String.valueOf(e.getCause().getCause().getMessage()).toUpperCase();
-                if (message.contains("AUTHROLE_NAME_UQ_INDEX")) {
+                if (message.contains("AUTHROLE_NAME_UQ")) {
                     throw new DuplicateRoleException(role, e);
                 }
             }
@@ -44,7 +44,7 @@ public class org_h2_Driver extends generic {
             if (null != e.getCause() &&
                 null != e.getCause().getCause()) {
                 String message = String.valueOf(e.getCause().getCause().getMessage()).toUpperCase();
-                if (message.contains("AUTHUSER_LOGIN_UQ_INDEX")) {
+                if (message.contains("AUTHUSER_LOGIN_UQ")) {
                     throw new DuplicateLoginException(login, e);
                 }
                 if (message.contains("PRIMARY KEY ON")) {

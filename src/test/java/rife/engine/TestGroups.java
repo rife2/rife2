@@ -4,7 +4,7 @@
  */
 package rife.engine;
 
-import com.gargoylesoftware.htmlunit.WebClient;
+import org.htmlunit.WebClient;
 import org.junit.jupiter.api.Test;
 import rife.config.RifeConfig;
 

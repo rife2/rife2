@@ -4,8 +4,8 @@
  */
 package rife.examples.crud;
 
-import com.gargoylesoftware.htmlunit.WebClient;
-import com.gargoylesoftware.htmlunit.html.*;
+import org.htmlunit.WebClient;
+import org.htmlunit.html.*;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;

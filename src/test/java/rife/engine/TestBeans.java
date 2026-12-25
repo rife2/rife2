@@ -4,10 +4,10 @@
  */
 package rife.engine;
 
-import com.gargoylesoftware.htmlunit.WebClient;
-import com.gargoylesoftware.htmlunit.html.HtmlFileInput;
-import com.gargoylesoftware.htmlunit.html.HtmlForm;
-import com.gargoylesoftware.htmlunit.html.HtmlPage;
+import org.htmlunit.WebClient;
+import org.htmlunit.html.HtmlFileInput;
+import org.htmlunit.html.HtmlForm;
+import org.htmlunit.html.HtmlPage;
 import org.junitpioneer.jupiter.RetryingTest;
 import rife.resources.ResourceFinderClasspath;
 import rife.tools.FileUtils;
@@ -16,6 +16,7 @@ import rife.tools.InputStreamUser;
 import rife.tools.SerializationUtils;
 import rife.tools.exceptions.FileUtilsErrorException;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -71,7 +72,7 @@ public class TestBeans {
                 serializable_params_inputs.get(1).setValueAttribute(SerializationUtils.serializeToString(new BeanImpl.SerializableParam(91, "NinetyOne")));
 
                 HtmlFileInput string_file = form.getInputByName("stringFile");
-                string_file.setValueAttribute("somedesign.html");
+                string_file.setFiles(new File("somedesign.html"));
                 string_file.setContentType("text/html");
                 string_file.setData("this is some html content".getBytes(StandardCharsets.UTF_8));
 
@@ -88,12 +89,12 @@ public class TestBeans {
                     }
                 });
                 HtmlFileInput bytesFile = form.getInputByName("bytesFile");
-                bytesFile.setValueAttribute("someimage.png");
+                bytesFile.setFiles(new File("someimage.png"));
                 bytesFile.setContentType("image/png");
                 bytesFile.setData(image_bytes);
 
                 HtmlFileInput streamFile = form.getInputByName("streamFile");
-                streamFile.setValueAttribute("somefile.png");
+                streamFile.setFiles(new File("somefile.png"));
                 streamFile.setData(image_bytes);
 
                 page = page.getHtmlElementById("beanSubmit").click();
@@ -198,7 +199,7 @@ public class TestBeans {
                 serializable_params_inputs.get(1).setValueAttribute(SerializationUtils.serializeToString(new BeanImpl.SerializableParam(91, "NinetyOne")));
 
                 HtmlFileInput string_file = form.getInputByName("prefix_stringFile");
-                string_file.setValueAttribute("somedesign.html");
+                string_file.setFiles(new File("somedesign.html"));
                 string_file.setContentType("text/html");
                 string_file.setData("this is some html content".getBytes(StandardCharsets.UTF_8));
 
@@ -215,12 +216,12 @@ public class TestBeans {
                     }
                 });
                 HtmlFileInput bytesFile = form.getInputByName("prefix_bytesFile");
-                bytesFile.setValueAttribute("someimage.png");
+                bytesFile.setFiles(new File("someimage.png"));
                 bytesFile.setContentType("image/png");
                 bytesFile.setData(image_bytes);
 
                 HtmlFileInput streamFile = form.getInputByName("prefix_streamFile");
-                streamFile.setValueAttribute("somefile.png");
+                streamFile.setFiles(new File("somefile.png"));
                 streamFile.setData(image_bytes);
 
                 page = page.getHtmlElementById("beanSubmit").click();
@@ -341,7 +342,7 @@ public class TestBeans {
                 serializable_params_inputs.get(1).setValueAttribute(SerializationUtils.serializeToString(new BeanImpl.SerializableParam(91, "NinetyOne")));
 
                 HtmlFileInput string_file = form.getInputByName("stringFile");
-                string_file.setValueAttribute("somedesign.html");
+                string_file.setFiles(new File("somedesign.html"));
                 string_file.setContentType("text/html");
                 string_file.setData("this is some html content".getBytes(StandardCharsets.UTF_8));
 
@@ -358,12 +359,12 @@ public class TestBeans {
                     }
                 });
                 HtmlFileInput bytesFile = form.getInputByName("bytesFile");
-                bytesFile.setValueAttribute("someimage.png");
+                bytesFile.setFiles(new File("someimage.png"));
                 bytesFile.setContentType("image/png");
                 bytesFile.setData(image_bytes);
 
                 HtmlFileInput streamFile = form.getInputByName("streamFile");
-                streamFile.setValueAttribute("somefile.png");
+                streamFile.setFiles(new File("somefile.png"));
                 streamFile.setData(image_bytes);
 
                 page = page.getHtmlElementById("beanSubmit").click();
@@ -486,7 +487,7 @@ public class TestBeans {
                 serializable_params_inputs.get(1).setValueAttribute(SerializationUtils.serializeToString(new BeanImpl.SerializableParam(91, "NinetyOne")));
 
                 HtmlFileInput string_file = form.getInputByName("prefix_stringFile");
-                string_file.setValueAttribute("somedesign.html");
+                string_file.setFiles(new File("somedesign.html"));
                 string_file.setContentType("text/html");
                 string_file.setData("this is some html content".getBytes(StandardCharsets.UTF_8));
 
@@ -503,12 +504,12 @@ public class TestBeans {
                     }
                 });
                 HtmlFileInput bytesFile = form.getInputByName("prefix_bytesFile");
-                bytesFile.setValueAttribute("someimage.png");
+                bytesFile.setFiles(new File("someimage.png"));
                 bytesFile.setContentType("image/png");
                 bytesFile.setData(image_bytes);
 
                 HtmlFileInput streamFile = form.getInputByName("prefix_streamFile");
-                streamFile.setValueAttribute("somefile.png");
+                streamFile.setFiles(new File("somefile.png"));
                 streamFile.setData(image_bytes);
 
                 page = page.getHtmlElementById("beanSubmit").click();
