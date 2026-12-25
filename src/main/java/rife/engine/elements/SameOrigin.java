@@ -42,8 +42,9 @@ import java.util.stream.Collectors;
  * <p>When there's only an {@code Origin}, its host and port have to be the
  * ones of the request. The scheme isn't compared, since a proxy that handles
  * HTTPS usually doesn't pass it on.
- * <p>A page with the header {@code Referrer-Policy: no-referrer} sends its
- * own forms with the origin {@code null}, which is refused in those places.
+ * <p>A page with the header {@code Referrer-Policy: no-referrer}, or with a
+ * {@code referrer} meta tag that says the same, sends its own forms with the
+ * origin {@code null}, which is refused in those places.
  * {@code same-origin} doesn't have that problem.
  * <p>A group can only be stricter than the site around it, since the elements
  * of both run. A route that another site has to post to, for instance when

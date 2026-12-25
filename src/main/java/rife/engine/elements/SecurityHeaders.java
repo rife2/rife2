@@ -72,6 +72,8 @@ public class SecurityHeaders implements Element {
      * <li>{@code Cross-Origin-Opener-Policy: same-origin}</li>
      * <li>{@code Referrer-Policy: same-origin}</li>
      * </ul>
+     * <p>A {@code referrer} meta tag in a page overrides the policy of the
+     * header.
      * <p>This doesn't suit a site whose images are used elsewhere, or that
      * lets its users log in through a window of another site.
      *
