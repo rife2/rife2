@@ -21,7 +21,7 @@ with no XML, YAML or reflection magic. The compiler and your IDE understand your
 whole application, giving you completion, refactoring, navigation and type
 checking everywhere.
 
-The whole framework ships as a single 2.5MB jar with zero dependencies, is an
+The whole framework ships as a single 3.1MB jar with zero dependencies, is an
 explicit Java module, and runs on Java 17 and later, tested on Java 17, 21, 25
 and 26.
 
@@ -35,7 +35,7 @@ contains a lot more information.**
 **The [RIFE2 Javadocs](https://rife2.github.io/rife2/) complement the
 documentation with many more details.**
 
-**See RIFE2 in action on [rife2.com](https://rife2.com), where fifteen examples
+**See RIFE2 in action on [rife2.com](https://rife2.com), where nineteen examples
 each run live on the page and link to their own source.**
 
 <a href="https://www.youtube.com/watch?feature=player_embedded&v=AZWzYwAHDIE" target="_blank">
@@ -114,7 +114,7 @@ no XML or YAML, no required annotations, and no reflection magic, so the
 compiler and the agent both read your application's structure straight from the
 source. Nothing is hidden: routes are fields,
 elements are classes, and templates are files, all discoverable by reading the
-code. The framework is a single 2.5MB jar with zero dependencies, built by
+code. The framework is a single 3.1MB jar with zero dependencies, built by
 [bld](https://rife2.com/bld) in plain Java, so there is less machinery to
 reverse engineer, and bld can expose your build commands to agents over the
 [Model Context Protocol](https://modelcontextprotocol.io). Out-of-container
