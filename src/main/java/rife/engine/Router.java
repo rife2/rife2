@@ -13,6 +13,7 @@ import rife.tools.FileUtils;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 
@@ -42,6 +43,7 @@ public class Router {
     Route exceptionRoute_ = null;
     Router parent_ = null;
     boolean deployed_ = false;
+    final UploadSettings uploadSettings_ = new UploadSettings(this);
 
     /**
      * The {@code setup()} method will be called by RIFE2 when the
@@ -112,6 +114,45 @@ public class Router {
         if (deployed_) {
             throw new RouterAlreadyDeployedException(this);
         }
+    }
+
+    /**
+     * Sets where the files that are uploaded to the routes of this router are
+     * stored, and how large they can be.
+     * <p>This applies to the groups of this router too, except for what they
+     * set themselves:
+     * <pre>
+     * uploads(u -&gt; u.directory(data.resolve("uploads")).sizeLimit(5_000_000));
+     * group("/videos", new Router() {
+     *     public void setup() {
+     *         uploads(u -&gt; u.sizeLimit(500_000_000));
+     *         post("/add", AddVideo.class);
+     *     }
+     * });</pre>
+     * <p>A form is read before the first element that was added with
+     * {@code before()} is processed, so a limit also applies to visitors that
+     * such an element refuses.
+     *
+     * @param settings receives the settings of this router to change
+     * @see #uploadSettings()
+     * @since 1.11.0
+     */
+    public final void uploads(Consumer<UploadSettings> settings) {
+        if (null == settings) throw new IllegalArgumentException("settings can't be null");
+        ensurePreDeployment();
+        settings.accept(uploadSettings_);
+    }
+
+    /**
+     * Retrieves the settings for the files that are uploaded to the routes of
+     * this router, for instance to tell a visitor how large a file can be.
+     *
+     * @return the upload settings of this router
+     * @see #uploads(Consumer)
+     * @since 1.11.0
+     */
+    public final UploadSettings uploadSettings() {
+        return uploadSettings_;
     }
 
     /**
@@ -1800,7 +1841,7 @@ public class Router {
             return exceptionRoute_;
         }
         if (parent_ != null) {
-            return parent_.exceptionRoute_;
+            return parent_.getExceptionRoute();
         }
         return null;
     }

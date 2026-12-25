@@ -511,6 +511,23 @@ public class Rife2Build extends AbstractRife2Build {
                         }
                     }
 
+                    // an upload, in a directory with a file that the process keeps locked
+                    var uploads = new java.io.File(args[0]).toPath().toAbsolutePath().resolveSibling("uploads");
+                    try (var runner = new SiteRunner().start(new Site() {
+                        public void setup() {
+                            uploads(u -> u.directory(uploads));
+                            post("/upload", c -> c.print(c.file("doc").getFile().length() + " " +
+                                java.nio.file.Files.exists(c.file("doc").getFile().toPath().resolveSibling("lock"))));
+                        }
+                    })) {
+                        var uploaded = runner.handle("/upload", new SiteRequest(RequestMethod.POST)
+                            .header("Content-Type", "multipart/form-data; boundary=probe")
+                            .bodyAsBytes("--probe\\r\\nContent-Disposition: form-data; name=\\"doc\\"; filename=\\"a\\"\\r\\n\\r\\nabc\\r\\n--probe--\\r\\n".getBytes()));
+                        if (!"3 true".equals(uploaded.getText())) {
+                            fail("the upload failed: " + uploaded.getStatus() + " " + uploaded.getText());
+                        }
+                    }
+
                     System.out.println("the native image runs a site without a servlet container");
                 }
 

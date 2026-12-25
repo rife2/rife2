@@ -360,4 +360,15 @@ public interface Request {
      * @since 1.0
      */
     HttpServletRequest getHttpServletRequest();
+
+    /**
+     * Provides where the files of this request are stored and how large they
+     * can be, once its route is known and before its form is read.
+     * <p>This is an internal method, not intended to be used outside RIFE2.
+     *
+     * @param settings the upload settings of the router of the route
+     * @since 1.11.0
+     */
+    default void setUploadSettings(UploadSettings settings) {
+    }
 }

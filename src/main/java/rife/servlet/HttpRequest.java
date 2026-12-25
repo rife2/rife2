@@ -12,6 +12,7 @@ import rife.config.RifeConfig;
 import rife.engine.Request;
 import rife.engine.RequestMethod;
 import rife.engine.SiteRunner;
+import rife.engine.UploadSettings;
 import rife.engine.UploadedFile;
 import rife.engine.exceptions.EngineException;
 import rife.engine.exceptions.InvalidFormException;
@@ -41,6 +42,7 @@ public class HttpRequest implements Request {
     private boolean formBodyPending_ = false;
     private boolean multipartPending_ = false;
     private MultipartRequest multipart_ = null;
+    private UploadSettings uploadSettings_ = new UploadSettings();
 
     public HttpRequest(HttpServletRequest request)
     throws EngineException {
@@ -85,7 +87,7 @@ public class HttpRequest implements Request {
     private void readMultipart() {
         if (multipartPending_) {
             multipartPending_ = false;
-            multipart_ = new MultipartRequest(request_);
+            multipart_ = new MultipartRequest(request_, uploadSettings_);
             parameters_ = multipart_.getParameterMap();
             files_ = multipart_.getFileMap();
         }
@@ -222,6 +224,11 @@ public class HttpRequest implements Request {
         }
 
         return bodyAsBytes_.length <= maxLength ? bodyAsBytes_ : null;
+    }
+
+    @Override
+    public void setUploadSettings(UploadSettings settings) {
+        uploadSettings_ = settings;
     }
 
     @Override

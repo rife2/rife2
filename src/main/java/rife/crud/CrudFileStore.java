@@ -62,8 +62,8 @@ public interface CrudFileStore<T> {
      * when the form was shown, so a value that changes with each file, like
      * its name, lets that be noticed.
      * <p>It isn't executed when no file was chosen, nor for a file that's
-     * larger than
-     * {@link rife.config.RifeConfig.EngineConfig#getFileUploadSizeLimit},
+     * larger than the
+     * {@linkplain rife.engine.UploadSettings#getSizeLimit() size limit},
      * which the form reports as too large.
      *
      * @param context  the context of the request that submitted the form

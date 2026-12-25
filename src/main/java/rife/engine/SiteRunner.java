@@ -16,7 +16,6 @@ import rife.ioc.HierarchicalProperties;
 import rife.nativeapp.NativeApp;
 import rife.tools.FileUtils;
 
-import java.io.File;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.ArrayList;
@@ -81,7 +80,6 @@ public class SiteRunner implements AutoCloseable {
     public static final int DEFAULT_MAX_FORM_PARAMETERS = 1000;
 
     static final String SESSION_URL_PARAMETER = "jsessionid";
-    private static final long LOADED = System.currentTimeMillis();
     static final String WEBJARS_RESOURCE_BASE = "META-INF/resources";
 
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -381,7 +379,7 @@ public class SiteRunner implements AutoCloseable {
      * Configures the maximum size of a urlencoded form body. A request with
      * a larger body will be answered with {@code 400}, like with Jetty. The
      * limits of multipart bodies are part of the
-     * {@linkplain RifeConfig.EngineConfig#setMultipartTextSizeLimit(long) engine configuration}.
+     * {@linkplain UploadSettings#textSizeLimit(long) upload settings}.
      *
      * @param size the maximum size in bytes, or a negative number for no
      *             limit (defaults to {@code 200000})
@@ -402,7 +400,7 @@ public class SiteRunner implements AutoCloseable {
      * where all the values of one name count as one parameter. A request
      * with more parameters will be answered with {@code 400}, like with
      * Jetty. The limits of multipart bodies are part of the
-     * {@linkplain RifeConfig.EngineConfig#setMultipartPartLimit(int) engine configuration}.
+     * {@linkplain UploadSettings#partLimit(int) upload settings}.
      *
      * @param parameters the maximum number of parameters, or a negative
      *                   number for no limit (defaults to {@code 1000})
@@ -463,9 +461,8 @@ public class SiteRunner implements AutoCloseable {
      * site: the requests will get the error page, or the error is thrown
      * when {@linkplain RifeConfig.EngineConfig#getPrettyEngineExceptions() pretty engine exceptions}
      * are disabled.
-     * <p>When you set a {@linkplain RifeConfig.EngineConfig#setFileUploadPath(String) file upload path}
-     * of your own, the uploads that an earlier run of your application left
-     * there when it was killed during a request are removed.
+     * <p>The uploads that an earlier run of your application left behind when
+     * it was killed during a request are removed.
      *
      * @param site the site to run
      * @return the instance of the site runner that's being started
@@ -483,28 +480,7 @@ public class SiteRunner implements AutoCloseable {
             gate_.setup(properties_, site);
             started_ = true;
         }
-        removeEarlierUploads();
         return this;
-    }
-
-    // uploads are deleted when their request ends, so the ones that an earlier
-    // process left when it was killed during a request are removed from the upload
-    // directory of the application, but never from the shared default one
-    private static void removeEarlierUploads() {
-        var path = RifeConfig.engine().getFileUploadPath();
-        if (path.equals(RifeConfig.global().getTempPath() + File.separator + RifeConfig.EngineConfig.DEFAULT_FILE_UPLOAD_RIFE_FOLDER)) {
-            return;
-        }
-
-        var uploads = new File(path).listFiles((directory, name) -> name.startsWith("upl") && name.endsWith(".tmp"));
-        if (null == uploads) {
-            return;
-        }
-        for (var upload : uploads) {
-            if (upload.isFile() && upload.lastModified() < LOADED) {
-                upload.delete();
-            }
-        }
     }
 
     /**

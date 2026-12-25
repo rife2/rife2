@@ -1023,10 +1023,10 @@ public class TestCrudFiles {
                 .parameter("title", "Refused")
                 .file("content", upload("refused.bin", new byte[]{1})));
             assertEquals(403, refused.getStatus());
-            assertEquals(0, directory.listFiles().length);
+            assertEquals(List.of(), rife.engine.TestUploadLifecycle.uploads(directory));
         } finally {
             RifeConfig.engine().setFileUploadPath(previous);
-            directory.delete();
+            rife.tools.FileUtils.deleteDirectory(directory);
         }
     }
 
@@ -1697,6 +1697,15 @@ public class TestCrudFiles {
             } finally {
                 RifeConfig.engine().setFileUploadSizeLimit(limit);
             }
+
+            // the administration can have its own limit
+            var limited = admin(admin -> {
+                admin.uploads(u -> u.sizeLimit(2));
+                admin.entity(Capped.class);
+            });
+            refused = limited.doRequest("/admin/capped/add", post()
+                .file("content", upload("large.bin", new byte[3]))).getText();
+            assertTrue(refused.contains("Content is larger than the 2 bytes that can be uploaded."), refused);
         } finally {
             manager.remove();
         }

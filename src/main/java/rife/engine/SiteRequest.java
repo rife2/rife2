@@ -49,6 +49,7 @@ public class SiteRequest implements Request {
     private Map<String, UploadedFile[]> files_;
     private boolean multipartPending_ = false;
     private MultipartRequest multipart_ = null;
+    private UploadSettings uploadSettings_ = new UploadSettings();
     private final Set<UploadedFile> providedFiles_ = new LinkedHashSet<>();
     private final SiteHeaders headers_ = new SiteHeaders();
     private RequestMethod method_ = RequestMethod.GET;
@@ -181,7 +182,7 @@ public class SiteRequest implements Request {
         multipartPending_ = false;
 
         try (var body = bodyInputStream()) {
-            multipart_ = new MultipartRequest(getContentType(), body);
+            multipart_ = new MultipartRequest(getContentType(), body, uploadSettings_);
             for (var entry : multipart_.getParameterMap().entrySet()) {
                 var values = parameters_.get(entry.getKey());
                 parameters_.put(entry.getKey(), null == values ? entry.getValue() : ArrayUtils.join(values, entry.getValue()));
@@ -589,6 +590,11 @@ public class SiteRequest implements Request {
 
         var body = getBodyAsBytes();
         return body.length <= maxLength ? body : null;
+    }
+
+    @Override
+    public void setUploadSettings(UploadSettings settings) {
+        uploadSettings_ = settings;
     }
 
     public Map<String, UploadedFile[]> getFiles() {

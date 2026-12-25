@@ -25,6 +25,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -32,6 +33,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.List;
@@ -62,6 +64,18 @@ public class TestUploadLifecycle {
         saved_.close();
     }
 
+    // the files in the directories of the processes, without their locks
+    public static List<File> uploads(File directory) {
+        if (!directory.exists()) {
+            return List.of();
+        }
+        try (var files = Files.walk(directory.toPath())) {
+            return files.filter(Files::isRegularFile).filter(file -> !file.endsWith("lock")).map(Path::toFile).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private interface Sender {
         String send(String path, String contentType, byte[] body)
         throws Exception;
@@ -79,7 +93,7 @@ public class TestUploadLifecycle {
     private Site site() {
         return new Site() {
             public void setup() {
-                post("/upload", c -> c.print(c.parameter("text") + ";" + FileUtils.readString(c.file("doc").getFile()) + ";" + uploads_.list().length));
+                post("/upload", c -> c.print(c.parameter("text") + ";" + FileUtils.readString(c.file("doc").getFile()) + ";" + TestUploadLifecycle.uploads(uploads_).size()));
                 post("/ignored", c -> c.print("ignored"));
                 post("/redirected", c -> c.redirectPermanent("https://example.com/"));
                 post("/responded", c -> {
@@ -150,10 +164,10 @@ public class TestUploadLifecycle {
     // a server answers before the end of the request deletes the files
     private void assertLeft()
     throws InterruptedException {
-        for (var i = 0; i < 500 && uploads_.list().length > 0; i++) {
+        for (var i = 0; i < 500 && !uploads(uploads_).isEmpty(); i++) {
             Thread.sleep(10);
         }
-        assertEquals(List.of(), List.of(uploads_.list()));
+        assertEquals(List.of(), uploads(uploads_));
     }
 
     private static Sender http(int port) {
@@ -230,7 +244,7 @@ public class TestUploadLifecycle {
                 public void setup() {
                     post("/upload", c -> uploaded[0] = c.file("doc").getFile());
                     post("/exit", c -> {
-                        if (new File(arguments[0]).list().length != 5) throw new IllegalStateException("not on disk");
+                        if (TestUploadLifecycle.uploads(new File(arguments[0])).size() != 5) throw new IllegalStateException("not on disk");
                         System.exit(0);
                     });
                 }
@@ -265,9 +279,9 @@ public class TestUploadLifecycle {
             process.destroyForcibly();
         }
         assertEquals(0, process.exitValue(), Files.readString(output.toPath()));
-        var left = uploads_.listFiles();
-        assertEquals(1, left.length);
-        assertEquals("in its place", Files.readString(left[0].toPath()));
+        var left = uploads(uploads_);
+        assertEquals(1, left.size());
+        assertEquals("in its place", Files.readString(left.get(0).toPath()));
     }
 
     @Test
@@ -444,8 +458,9 @@ public class TestUploadLifecycle {
         RifeConfig.engine().setFileUploadTotalSizeLimit(5);
         assertEquals(413, conversation.doRequest("/upload", request).getStatus());
         assertLeft();
+        // the sizes are checked each time that it's sent
         RifeConfig.engine().setFileUploadSizeCheck(false);
-        assertEquals("sent;one;2", conversation.doRequest("/upload", request).getText());
+        assertEquals("sent;one;3", conversation.doRequest("/upload", request).getText());
         assertLeft();
     }
 

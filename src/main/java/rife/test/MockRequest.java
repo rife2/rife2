@@ -5,18 +5,16 @@
 package rife.test;
 
 import jakarta.servlet.http.Cookie;
-import rife.config.RifeConfig;
 import rife.engine.Request;
 import rife.engine.RequestMethod;
 import rife.engine.SiteRequest;
 import rife.engine.SiteResponse;
+import rife.engine.UploadSettings;
 import rife.engine.UploadedFile;
 import rife.engine.exceptions.MultipartFileTooBigException;
 import rife.engine.exceptions.MultipartFilesTooBigException;
 import rife.engine.exceptions.MultipartRequestException;
-import rife.servlet.MultipartRequest;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -66,14 +64,18 @@ public class MockRequest extends SiteRequest {
         return new MockResponse(mockConversation_, this);
     }
 
-    private static void writeFile(UploadedFile file, byte[] content) {
+    private static void writeFile(UploadedFile file, byte[] content, UploadSettings settings) {
         try {
-            var temp_file = File.createTempFile("upl", ".tmp", MultipartRequest.createUploadDirectory());
+            var temp_file = settings.createFile();
             Files.write(temp_file.toPath(), content);
             file.setTempFile(temp_file);
         } catch (IOException e) {
             throw new MultipartRequestException(e);
         }
+    }
+
+    private static boolean isTooLarge(byte[] content, UploadSettings settings) {
+        return settings.getSizeCheck() && content.length > settings.getSizeLimit();
     }
 
     private void forgetFiles(UploadedFile[] files) {
@@ -85,42 +87,68 @@ public class MockRequest extends SiteRequest {
         }
     }
 
-    // the files were deleted at the end of the request when it was sent before
-    private void prepareFiles() {
+    // the limits and the directory depend on the route, and the files were
+    // deleted at the end of the request when it was sent before
+    @Override
+    public void setUploadSettings(UploadSettings settings) {
+        super.setUploadSettings(settings);
         if (null == getFiles()) {
             return;
         }
 
-        // an element can have taken files out of the map
-        var files = getFiles().values().stream()
-            .flatMap(Arrays::stream)
-            .filter(contents_::containsKey)
-            .toList();
-
-        if (RifeConfig.engine().getFileUploadSizeCheck()) {
-            var limit = RifeConfig.engine().getFileUploadTotalSizeLimit();
-            var size = 0L;
-            for (var file : files) {
-                size += contents_.get(file).length;
-            }
-            if (size > limit) {
-                throw new MultipartFilesTooBigException(limit);
-            }
-        }
-
-        for (var file : files) {
-            if (!file.getFile().exists()) {
-                writeFile(file, contents_.get(file));
+        var size = 0L;
+        for (var entry : getFiles().entrySet()) {
+            var files = entry.getValue();
+            for (var i = 0; files != null && i < files.length; i++) {
+                // an element can have changed what's in the map
+                var content = contents_.get(files[i]);
+                if (null == content) {
+                    continue;
+                }
+                if (isTooLarge(content, settings)) {
+                    if (settings.getSizeException()) {
+                        throw new MultipartFileTooBigException(entry.getKey(), settings.getSizeLimit());
+                    }
+                    files[i] = dropContent(files[i]);
+                } else {
+                    size += content.length;
+                }
             }
         }
+        if (settings.getSizeCheck() && size > settings.getTotalSizeLimit()) {
+            throw new MultipartFilesTooBigException(settings.getTotalSizeLimit());
+        }
+
+        for (var files : getFiles().values()) {
+            for (var i = 0; files != null && i < files.length; i++) {
+                var content = contents_.get(files[i]);
+                if (content != null && !isTooLarge(content, settings) && !isStoredFor(files[i], settings)) {
+                    files[i].close();
+                    files[i].setSizeExceeded(false);
+                    writeFile(files[i], content, settings);
+                }
+            }
+        }
+    }
+
+    private static boolean isStoredFor(UploadedFile file, UploadSettings settings) {
+        return file.getFile() != null &&
+            file.getFile().exists() &&
+            file.getFile().toPath().startsWith(settings.getDirectory().toAbsolutePath().normalize());
+    }
+
+    private UploadedFile dropContent(UploadedFile file) {
+        var dropped = new UploadedFile(file.getName(), file.getContentType());
+        dropped.setSizeExceeded(true);
+        contents_.put(dropped, contents_.remove(file));
+        file.close();
+        return dropped;
     }
 
     // the body isn't parsed, and the parameters of the query string are only
     // added when the request doesn't have them yet
     @Override
     protected void parseParameters(String queryString) {
-        prepareFiles();
-
         if (null == queryString) {
             return;
         }
@@ -430,16 +458,14 @@ public class MockRequest extends SiteRequest {
                 throw new MultipartRequestException(e);
             }
 
-            var limit = RifeConfig.engine().getFileUploadSizeLimit();
-            if (RifeConfig.engine().getFileUploadSizeCheck() && content.length > limit) {
+            // it's checked again for the route that the request is sent to
+            var settings = new UploadSettings();
+            if (isTooLarge(content, settings)) {
                 uploaded_file.setSizeExceeded(true);
-                if (RifeConfig.engine().getFileUploadSizeException()) {
-                    throw new MultipartFileTooBigException(name, limit);
-                }
             } else {
-                writeFile(uploaded_file, content);
-                contents_.put(uploaded_file, content);
+                writeFile(uploaded_file, content, settings);
             }
+            contents_.put(uploaded_file, content);
 
             uploaded_files[i] = uploaded_file;
         }

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
 import rife.config.RifeConfig;
+import rife.engine.TestUploadLifecycle;
 import rife.engine.exceptions.*;
 
 import java.io.ByteArrayInputStream;
@@ -180,7 +181,7 @@ public class TestMultipartRequest {
     }
 
     private void assertNothingLeft() {
-        assertEquals(0, directory_.list().length);
+        assertEquals(0, TestUploadLifecycle.uploads(directory_).size());
     }
 
     @Test
@@ -216,7 +217,7 @@ public class TestMultipartRequest {
         try (var saved = RifeConfig.instance().save()) {
             RifeConfig.engine().setFileUploadPath(directory_.getAbsolutePath()).setFileUploadSizeLimit(3);
             try (var request = parse(file("one", new byte[3]), file("two", new byte[3]), file("large", new byte[4]))) {
-                assertEquals(2, directory_.list().length);
+                assertEquals(2, TestUploadLifecycle.uploads(directory_).size());
                 assertNull(request.getFileMap().get("large")[0].getFile());
                 request.getFileMap().clear();
             }
@@ -269,7 +270,7 @@ public class TestMultipartRequest {
                 tens[i] = file("doc", new byte[i == 3 ? 11 : 10]);
             }
             try (var request = parse(tens)) {
-                assertEquals(10, directory_.list().length);
+                assertEquals(10, TestUploadLifecycle.uploads(directory_).size());
                 assertTrue(request.getFileMap().get("doc")[3].wasSizeExceeded());
             }
 

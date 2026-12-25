@@ -57,6 +57,7 @@ public class Gate {
                 }
             }
         }
+        UploadSettings.cleanDirectories(site);
     }
 
     /**
@@ -166,6 +167,7 @@ public class Gate {
             return false;
         }
 
+        request.setUploadSettings(match.route().router().uploadSettings_);
         var context = new Context(gateUrl, site_, request, response, match);
         // the context reads the body, during which the request can be cancelled
         if (response instanceof SiteResponse site_response && site_response.isCancelled()) {

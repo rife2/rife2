@@ -5,7 +5,7 @@
 package rife.servlet;
 
 import jakarta.servlet.http.HttpServletRequest;
-import rife.config.RifeConfig;
+import rife.engine.UploadSettings;
 import rife.engine.UploadedFile;
 import rife.engine.exceptions.*;
 import rife.tools.ArrayUtils;
@@ -13,7 +13,6 @@ import rife.tools.StringUtils;
 
 import java.io.*;
 import java.nio.file.Files;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,8 +20,7 @@ import java.util.Map;
 
 /**
  * Parses a {@code multipart/form-data} request body into parameters and
- * uploaded files, with the upload limits and the upload path of the
- * {@linkplain RifeConfig.EngineConfig engine configuration}.
+ * uploaded files, with the limits and the directory of {@link UploadSettings}.
  * <p>The files are temporary, {@link #close()} deletes them. When the body
  * can't be parsed, none are left behind.
  *
@@ -44,7 +42,12 @@ public class MultipartRequest implements AutoCloseable {
     private static final String FORM_DATA_DISPOSITION = "form-data";
     private static final String DEFAULT_ENCODING = "UTF-8";
 
-    private File uploadDirectory_ = null;
+    private final UploadSettings settings_;
+    private final boolean sizeCheck_;
+    private final long sizeLimit_;
+    private final long totalSizeLimit_;
+    private final int partLimit_;
+    private final long textSizeLimit_;
 
     private final String contentType_;
     private final byte[] parameterBuffer_;
@@ -64,13 +67,13 @@ public class MultipartRequest implements AutoCloseable {
     private long textSize_ = 0;
     private long filesSize_ = 0;
 
-    MultipartRequest(HttpServletRequest request) throws MultipartRequestException {
+    MultipartRequest(HttpServletRequest request, UploadSettings settings) throws MultipartRequestException {
         // Servlet 6.1 containers (Jakarta EE 11) process the multipart body themselves
         // when the request parameters are accessed, either consuming the input stream
         // or throwing an exception when no multipart configuration is present.
         // Since only the query string parameters are needed at this point, parse them
         // directly without touching the container's parameter API.
-        this(contentType(request), request.getQueryString(), inputStream(request));
+        this(contentType(request), request.getQueryString(), inputStream(request), settings);
     }
 
     private static String contentType(HttpServletRequest request) {
@@ -100,7 +103,8 @@ public class MultipartRequest implements AutoCloseable {
     }
 
     /**
-     * Parses a multipart body.
+     * Parses a multipart body with the upload settings of the
+     * {@linkplain rife.config.RifeConfig.EngineConfig engine configuration}.
      *
      * @param contentType the content type of the request, with its boundary
      * @param input       the body of the request
@@ -109,11 +113,33 @@ public class MultipartRequest implements AutoCloseable {
      * @since 1.11.0
      */
     public MultipartRequest(String contentType, InputStream input) throws MultipartRequestException {
-        this(contentType, null, input);
+        this(contentType, input, new UploadSettings());
     }
 
-    private MultipartRequest(String contentType, String queryString, InputStream input) throws MultipartRequestException {
+    /**
+     * Parses a multipart body.
+     *
+     * @param contentType the content type of the request, with its boundary
+     * @param input       the body of the request
+     * @param settings    where the files are stored and how large they can be
+     * @throws MultipartRequestException when the body can't be parsed or
+     *                                   exceeds the upload limits
+     * @since 1.11.0
+     */
+    public MultipartRequest(String contentType, InputStream input, UploadSettings settings) throws MultipartRequestException {
+        this(contentType, null, input, settings);
+    }
+
+    private MultipartRequest(String contentType, String queryString, InputStream input, UploadSettings settings) throws MultipartRequestException {
         if (null == input) throw new IllegalArgumentException("input can't be null");
+        if (null == settings) throw new IllegalArgumentException("settings can't be null");
+
+        settings_ = settings;
+        sizeCheck_ = settings.getSizeCheck();
+        sizeLimit_ = settings.getSizeLimit();
+        totalSizeLimit_ = settings.getTotalSizeLimit();
+        partLimit_ = settings.getPartLimit();
+        textSizeLimit_ = settings.getTextSizeLimit();
 
         contentType_ = contentType;
         input_ = input instanceof BufferedInputStream ? input : new BufferedInputStream(input, 8 * 1024);
@@ -122,7 +148,6 @@ public class MultipartRequest implements AutoCloseable {
         parameterBuffer_ = new byte[8 * 1024];
         fileBuffer_ = new byte[100 * 1024];
 
-        uploadDirectory_ = createUploadDirectory();
         initialize();
         try {
             checkInputStart();
@@ -217,41 +242,6 @@ public class MultipartRequest implements AutoCloseable {
         assert encoding != null;
 
         encoding_ = encoding;
-    }
-
-    /**
-     * Creates the upload directory when it doesn't exist yet, in a way that
-     * only the user that runs the application can use it.
-     * <p>This is an internal method, not intended to be used outside RIFE2.
-     *
-     * @return the upload directory
-     * @throws MultipartInvalidUploadDirectoryException when it can't be used
-     * @since 1.11.0
-     */
-    public static File createUploadDirectory() throws MultipartRequestException {
-        var directory = new File(RifeConfig.engine().getFileUploadPath());
-        if (!directory.exists()) {
-            var parent = directory.getAbsoluteFile().getParentFile();
-            if (parent != null) {
-                parent.mkdirs();
-            }
-            // the files keep their usual permissions, since those stay with
-            // a file that the application moves or copies
-            try {
-                Files.createDirectory(directory.toPath(), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-            } catch (UnsupportedOperationException e) {
-                directory.mkdir();
-            } catch (IOException e) {
-                // another request can have created it, which is checked below
-            }
-        }
-
-        if (!directory.exists() ||
-            !directory.isDirectory() ||
-            !directory.canWrite()) {
-            throw new MultipartInvalidUploadDirectoryException(directory);
-        }
-        return directory;
     }
 
     private void initialize() throws MultipartRequestException {
@@ -356,9 +346,8 @@ public class MultipartRequest implements AutoCloseable {
 
             if (result != -1) {
                 textSize_ += result;
-                var text_limit = RifeConfig.engine().getMultipartTextSizeLimit();
-                if (text_limit >= 0 && textSize_ > text_limit) {
-                    throw new MultipartFormLimitException("The multipart request has more than " + text_limit + " bytes outside its files.");
+                if (textSizeLimit_ >= 0 && textSize_ > textSizeLimit_) {
+                    throw new MultipartFormLimitException("The multipart request has more than " + textSizeLimit_ + " bytes outside its files.");
                 }
                 line_bytes.write(parameterBuffer_, 0, result);
             }
@@ -437,9 +426,8 @@ public class MultipartRequest implements AutoCloseable {
             throw new MultipartUnexpectedEndingException();
         }
 
-        var part_limit = RifeConfig.engine().getMultipartPartLimit();
-        if (part_limit >= 0 && ++partCount_ > part_limit) {
-            throw new MultipartFormLimitException("The multipart request has more than " + part_limit + " parts.");
+        if (partLimit_ >= 0 && ++partCount_ > partLimit_) {
+            throw new MultipartFormLimitException("The multipart request has more than " + partLimit_ + " parts.");
         }
 
         String field_name = null;
@@ -604,7 +592,7 @@ public class MultipartRequest implements AutoCloseable {
 
         File tmp_file;
         try {
-            tmp_file = File.createTempFile("upl", ".tmp", uploadDirectory_);
+            tmp_file = settings_.createFile();
         } catch (IOException e) {
             throw new MultipartFileErrorException(name, e);
         }
@@ -703,22 +691,22 @@ public class MultipartRequest implements AutoCloseable {
 
                 // increase size count
                 if (output != null &&
-                    RifeConfig.engine().getFileUploadSizeCheck()) {
+                    sizeCheck_) {
                     downloaded_size += breaks + line_length;
 
-                    if (downloaded_size > RifeConfig.engine().getFileUploadSizeLimit()) {
+                    if (downloaded_size > sizeLimit_) {
                         file.setSizeExceeded(true);
                         output.close();
                         output = null;
-                        if (RifeConfig.engine().getFileUploadSizeException()) {
-                            throw new MultipartFileTooBigException(name, RifeConfig.engine().getFileUploadSizeLimit());
+                        if (settings_.getSizeException()) {
+                            throw new MultipartFileTooBigException(name, sizeLimit_);
                         }
                         // the rest is only read, so what was written makes place
                         try (var emptied = Files.newOutputStream(tempFile.toPath())) {
                             downloaded_size = 0;
                         }
-                    } else if (filesSize_ + downloaded_size > RifeConfig.engine().getFileUploadTotalSizeLimit()) {
-                        throw new MultipartFilesTooBigException(RifeConfig.engine().getFileUploadTotalSizeLimit());
+                    } else if (filesSize_ + downloaded_size > totalSizeLimit_) {
+                        throw new MultipartFilesTooBigException(totalSizeLimit_);
                     }
                 }
 

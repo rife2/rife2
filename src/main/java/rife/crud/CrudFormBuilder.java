@@ -6,6 +6,7 @@ package rife.crud;
 
 import rife.crud.exceptions.*;
 import rife.engine.Context;
+import rife.engine.UploadSettings;
 import rife.template.Template;
 import rife.tools.BeanUtils;
 import rife.tools.ClassUtils;
@@ -67,6 +68,12 @@ class CrudFormBuilder {
         adding_ = adding;
         submitted_ = submitted;
         texts_ = texts;
+    }
+
+    // the limit of the administration that the form was sent to
+    private long uploadLimit() {
+        var router = null == submitted_ ? null : submitted_.router();
+        return (null == router ? new UploadSettings() : router.uploadSettings()).getSizeLimit();
     }
 
     private String text(String key, Object... values) {
@@ -250,7 +257,7 @@ class CrudFormBuilder {
                 yield text("crud.error.takenTogether", String.join(text("crud.list.separator"), labels.subList(0, labels.size() - 1)), labels.get(labels.size() - 1));
             }
             case ValidationError.IDENTIFIER_WRONG_LENGTH -> {
-                var uploadable = text("crud.error.uploadTooLarge", subject, CrudEntity.fileSize(rife.config.RifeConfig.engine().getFileUploadSizeLimit(), texts_));
+                var uploadable = text("crud.error.uploadTooLarge", subject, CrudEntity.fileSize(uploadLimit(), texts_));
                 if (error instanceof CrudElement.FileTooLarge) {
                     yield uploadable;
                 }

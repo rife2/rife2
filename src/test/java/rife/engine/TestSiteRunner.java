@@ -2138,27 +2138,6 @@ public class TestSiteRunner {
     }
 
     @Test
-    void testEarlierUploadsAreRemoved(@TempDir Path directory)
-    throws Exception {
-        var earlier = directory.resolve("upl123.tmp").toFile();
-        var current = directory.resolve("upl456.tmp").toFile();
-        var other = directory.resolve("notes.txt").toFile();
-        for (var file : List.of(earlier, current, other)) {
-            Files.writeString(file.toPath(), "data");
-        }
-        assertTrue(earlier.setLastModified(System.currentTimeMillis() - 24 * 60 * 60 * 1000));
-        assertTrue(other.setLastModified(System.currentTimeMillis() - 24 * 60 * 60 * 1000));
-
-        RifeConfig.engine().setFileUploadPath(directory.toString());
-        try (var runner = new SiteRunner().start(new Site())) {
-            // what an earlier run of the application left behind is removed
-            assertFalse(earlier.exists());
-            assertTrue(current.exists());
-            assertTrue(other.exists());
-        }
-    }
-
-    @Test
     void testContextPathIsPublic() {
         assertEquals("/ctx", new SiteRunner().contextPath("ctx/").getContextPath());
         assertEquals("", new SiteRunner().getContextPath());
