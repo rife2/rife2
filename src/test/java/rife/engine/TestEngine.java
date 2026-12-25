@@ -1111,10 +1111,19 @@ public class TestEngine {
     }
 
     // a container can close the connection after answering without reading
-    // the body, so a shared client could send the next request on it
+    // the body, so a shared client could send the next request on it, and
+    // Windows can drop the answer when the body arrives after that
     private static java.net.http.HttpResponse<String> send(java.net.http.HttpRequest request)
     throws Exception {
-        return java.net.http.HttpClient.newHttpClient().send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+        for (var attempt = 1; ; ++attempt) {
+            try {
+                return java.net.http.HttpClient.newHttpClient().send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+            } catch (IOException e) {
+                if (attempt == 3) {
+                    throw e;
+                }
+            }
+        }
     }
 
     private static java.net.http.HttpRequest patch(String url, String contentType, String body) {
