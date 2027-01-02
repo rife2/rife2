@@ -284,10 +284,10 @@ public class PagedNavigation {
             template.setBlock(ID_FIRST_RANGE, ID_FIRST_RANGE_DISABLED);
             template.setBlock(ID_PREVIOUS_RANGE, ID_PREVIOUS_RANGE_DISABLED);
         } else {
-            template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).params(parameters).param(parameter, first_offset));
+            template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).keepPathInfo().params(parameters).param(parameter, first_offset));
             template.setBlock(ID_FIRST_RANGE, ID_FIRST_RANGE);
 
-            template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).params(parameters).param(parameter, previous_offset));
+            template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).keepPathInfo().params(parameters).param(parameter, previous_offset));
             template.setBlock(ID_PREVIOUS_RANGE, ID_PREVIOUS_RANGE);
         }
 
@@ -296,10 +296,10 @@ public class PagedNavigation {
             template.setBlock(ID_NEXT_RANGE, ID_NEXT_RANGE_DISABLED);
             template.setBlock(ID_LAST_RANGE, ID_LAST_RANGE_DISABLED);
         } else {
-            template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).params(parameters).param(parameter, next_offset));
+            template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).keepPathInfo().params(parameters).param(parameter, next_offset));
             template.setBlock(ID_NEXT_RANGE, ID_NEXT_RANGE);
 
-            template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).params(parameters).param(parameter, last_offset));
+            template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).keepPathInfo().params(parameters).param(parameter, last_offset));
             template.setBlock(ID_LAST_RANGE, ID_LAST_RANGE);
         }
 
@@ -325,7 +325,7 @@ public class PagedNavigation {
                 offset < absolute_range_offset + limit) {
                 template.appendBlock(ID_ABSOLUTE_RANGES, current_range);
             } else {
-                template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).params(parameters).param(parameter, String.valueOf(absolute_range_offset)));
+                template.setValue(ID_ROUTE_OFFSET, context.urlFor(context.route()).keepPathInfo().params(parameters).param(parameter, String.valueOf(absolute_range_offset)));
                 template.appendBlock(ID_ABSOLUTE_RANGES, ID_ABSOLUTE_RANGE);
             }
             absolute_range_offset += limit;

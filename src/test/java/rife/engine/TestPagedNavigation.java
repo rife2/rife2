@@ -7,6 +7,9 @@ import org.junit.jupiter.api.Test;
 import rife.test.MockConversation;
 import rife.web.PagedNavigation;
 
+import java.util.List;
+import java.util.regex.Pattern;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,6 +45,35 @@ public class TestPagedNavigation {
                            next.contains("offset=20&filter=kept"), next);
             }
         }
+    }
+
+    @Test
+    void testPathInfoIsKept() {
+        Element list = c -> {
+            var t = c.template("paged_navigation");
+            t.setValue("offset", "");
+            PagedNavigation.generate(c, t, 80, 10, c.parameterInt("offset"), 1);
+            c.print(t.getBlock("content"));
+        };
+        var conversation = new MockConversation(new Site() {
+            public void setup() {
+                get("/captured", PathInfoHandling.CAPTURE, list);
+                get("/category", PathInfoHandling.MAP(m -> m.p("name").s().p("offset", "\\d+"), m -> m.p("name")), list);
+            }
+        });
+
+        // first, previous, next, last and the absolute ranges
+        for (var path : List.of("/captured/foo", "/category/foo")) {
+            assertEquals(List.of(0, 10, 30, 70, 10, 30).stream().map(offset -> "http://localhost" + path + "?offset=" + offset).toList(),
+                links(conversation.doRequest(path + "?offset=20").getText()));
+        }
+        assertEquals(List.of(0, 10, 30, 70, 10, 30).stream().map(offset -> "http://localhost/category/foo/" + offset).toList(),
+            links(conversation.doRequest("/category/foo/20").getText()));
+        assertEquals("http://localhost/captured/%22%3E%3Cb%3E?offset=10", links(conversation.doRequest("/captured/\"><b>").getText()).get(0));
+    }
+
+    private static List<String> links(String html) {
+        return Pattern.compile("href=\"([^\"]*)\"").matcher(html).results().map(match -> match.group(1)).toList();
     }
 
     @Test

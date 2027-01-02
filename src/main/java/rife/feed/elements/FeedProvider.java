@@ -67,7 +67,7 @@ public class FeedProvider implements Element, EntryProcessor {
             var feed = provider_.getFeedDescriptor(c);
             feedTemplate_.setBean(feed, "feed_");
             if (feedTemplate_.hasValueId("feed_link_self")) {
-                feedTemplate_.setValueEncoded("feed_link_self", c.urlFor(c.route()));
+                feedTemplate_.setValueEncoded("feed_link_self", c.urlFor(c.route()).keepPathInfo());
             }
 
             if (feedTemplate_.hasValueId("feed_category_section") &&

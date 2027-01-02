@@ -7,6 +7,9 @@ package rife.engine;
 import rife.tools.Convert;
 import rife.tools.StringUtils;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -92,6 +95,7 @@ public class UrlBuilder {
     private final String rootUrl_;
     private final Route route_;
     private String pathInfo_;
+    private boolean keepPathInfo_ = false;
     private final Map<String, String[]> parameters_ = new LinkedHashMap<>();
     private String fragment_;
 
@@ -119,6 +123,23 @@ public class UrlBuilder {
      */
     public UrlBuilder pathInfo(String pathInfo) {
         pathInfo_ = StringUtils.stripFromFront(pathInfo, "/");
+        return this;
+    }
+
+    /**
+     * Keeps the pathinfo of the current request in this URL, so that it leads
+     * to the same page. The query parameters of the request aren't added.
+     * <p>This only has an effect when the destination is the route of the
+     * current request, and the pathinfo isn't set with {@link #pathInfo} or
+     * constructed from the parameters. A parameter that is part of the
+     * pathinfo replaces the value that the request has for it.
+     * <p>Characters that aren't safe in an HTML or XML document are encoded.
+     *
+     * @return this {@code UrlBuilder} instance
+     * @since 1.11.1
+     */
+    public UrlBuilder keepPathInfo() {
+        keepPathInfo_ = true;
         return this;
     }
 
@@ -250,44 +271,22 @@ public class UrlBuilder {
             }
             path.append(StringUtils.encodeUrl(pathInfo_, "/~"));
         }
-        // handle path info mapping
-        else if (route_.pathInfoHandling().type() == PathInfoType.MAP) {
-            mappings:
-            for (var mapping : route_.pathInfoHandling().mappings()) {
-                if (parameters.keySet().containsAll(mapping.parameters())) {
-                    var parameters_it = mapping.parameters().iterator();
-
-                    var builder = new StringBuilder();
-                    for (var segment : mapping.segments()) {
-                        if (segment.isRegexp()) {
-                            var parameter_value = parameters.get(parameters_it.next());
-
-                            // a value that can't fill this mapping leaves it to the next ones
-                            if (null == parameter_value ||
-                                parameter_value.length < 1 ||
-                                !segment.pattern().matcher(parameter_value[0]).matches()) {
-                                continue mappings;
-                            }
-
-                            builder.append(StringUtils.encodeUrl(parameter_value[0]));
-                        } else {
-                            builder.append(segment.text());
-                        }
-                    }
-
-                    mapping.parameters().forEach(parameters::remove);
-
-                    // append the new path info
-                    var path_info = builder.toString();
-                    if (!path_info.isEmpty()) {
-                        if (path_info.charAt(0) != '/' && path.charAt(path.length() - 1) != '/') {
-                            path.append('/');
-                        }
-                        path.append(path_info);
-                    }
-
-                    break;
+        else {
+            var request_path_info = currentRequestPathInfo();
+            var path_info = mappedPathInfo(parameters, request_path_info);
+            if (null == path_info && request_path_info != null) {
+                path_info = replacedPathInfo(parameters, request_path_info);
+                if (null == path_info) {
+                    // it's still encoded, except for what isn't safe in a document
+                    path_info = StringUtils.encodeUrl(request_path_info, "%/~!$()*+,;=:@");
                 }
+            }
+
+            if (path_info != null && !path_info.isEmpty()) {
+                if (path_info.charAt(0) != '/' && path.charAt(path.length() - 1) != '/') {
+                    path.append('/');
+                }
+                path.append(path_info);
             }
         }
 
@@ -297,6 +296,101 @@ public class UrlBuilder {
         }
 
         return new Segments(path.toString(), parameters, fragment);
+    }
+
+    private String currentRequestPathInfo() {
+        if (!keepPathInfo_ || null == context_ || context_.route() != route_ ||
+            null == context_.pathInfo() || context_.pathInfo().isEmpty()) {
+            return null;
+        }
+        return context_.pathInfo();
+    }
+
+    // uses the first mapping that the parameters can fill, and removes these parameters
+    private String mappedPathInfo(Map<String, String[]> parameters, String requestPathInfo) {
+        if (route_.pathInfoHandling().type() != PathInfoType.MAP) {
+            return null;
+        }
+        for (var mapping : route_.pathInfoHandling().mappings()) {
+            // without parameters, a mapping only leads to the same page when the request matched it
+            if (requestPathInfo != null && mapping.parameters().isEmpty() && !mapping.matcher(requestPathInfo).matches()) {
+                continue;
+            }
+            var path_info = fill(mapping, parameters);
+            if (path_info != null) {
+                mapping.parameters().forEach(parameters::remove);
+                return path_info;
+            }
+        }
+        return null;
+    }
+
+    // uses the values of the request for the parameters that aren't set, and removes the ones that are used
+    private String replacedPathInfo(Map<String, String[]> parameters, String requestPathInfo) {
+        if (route_.pathInfoHandling().type() != PathInfoType.MAP) {
+            return null;
+        }
+
+        var mappings = new ArrayList<>(route_.pathInfoHandling().mappings());
+        var values = new HashMap<String, String[]>();
+        for (var mapping : mappings) {
+            var matcher = mapping.matcher(requestPathInfo);
+            if (matcher.matches()) {
+                for (var i = 0; i < mapping.parameters().size(); i++) {
+                    values.put(mapping.parameters().get(i), new String[]{matcher.group(mapping.groups().get(i))});
+                }
+                // the one of the request goes first
+                mappings.remove(mapping);
+                mappings.add(0, mapping);
+                break;
+            }
+        }
+        if (Collections.disjoint(values.keySet(), parameters.keySet())) {
+            return null;
+        }
+
+        var kept = new HashSet<>(values.keySet());
+        kept.removeAll(parameters.keySet());
+        values.putAll(parameters);
+        for (var mapping : mappings) {
+            // what the request had can't be lost
+            if (mapping.parameters().isEmpty() || !mapping.parameters().containsAll(kept)) {
+                continue;
+            }
+            var path_info = fill(mapping, values);
+            if (path_info != null) {
+                mapping.parameters().forEach(parameters::remove);
+                return path_info;
+            }
+        }
+        return null;
+    }
+
+    private static String fill(PathInfoMapping mapping, Map<String, String[]> parameters) {
+        if (!parameters.keySet().containsAll(mapping.parameters())) {
+            return null;
+        }
+
+        var parameters_it = mapping.parameters().iterator();
+        var builder = new StringBuilder();
+        for (var segment : mapping.segments()) {
+            if (segment.isRegexp()) {
+                var parameter_value = parameters.get(parameters_it.next());
+
+                // a value that can't fill this mapping leaves it to the next ones
+                if (null == parameter_value ||
+                    parameter_value.length < 1 ||
+                    null == parameter_value[0] ||
+                    !segment.pattern().matcher(parameter_value[0]).matches()) {
+                    return null;
+                }
+
+                builder.append(StringUtils.encodeUrl(parameter_value[0]));
+            } else {
+                builder.append(segment.text());
+            }
+        }
+        return builder.toString();
     }
 
     /**

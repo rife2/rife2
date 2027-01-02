@@ -8,13 +8,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import rife.config.RifeConfig;
+import rife.engine.Context;
+import rife.engine.PathInfoHandling;
 import rife.engine.Site;
 import rife.feed.elements.FeedProvider;
 import rife.test.MockConversation;
+import rife.test.MockResponse;
 
+import java.util.List;
 import java.util.TimeZone;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class TestFeedProvider {
     private RifeConfig.Saved savedConfig_;
@@ -503,5 +509,42 @@ public class TestFeedProvider {
                     }
                 ]
             }""", response.getText());
+    }
+
+    private static String selfLink(MockResponse response) {
+        var matcher = Pattern.compile("<(?:atom:)?link href=\"([^\"]*)\" rel=\"self\"").matcher(response.getText());
+        assertTrue(matcher.find(), response.getText());
+        return matcher.group(1);
+    }
+
+    @Test
+    void testSelfLink() {
+        for (var type : List.of(FeedProvider.FeedType.RSS_2_0, FeedProvider.FeedType.ATOM_1_0)) {
+            var conversation = new MockConversation(new Site() {
+                public void setup() {
+                    var with_parameters = new SimpleEntryProvider() {
+                        public void provideEntries(Context c, EntryProcessor processor) {
+                            c.setParameter("name", c.parameter("name").toLowerCase());
+                            c.setParameter("tag", "a&b");
+                            c.setParameter("lang", "en");
+                            super.provideEntries(c, processor);
+                        }
+                    };
+                    get("/recent.rss", () -> new FeedProvider(type, new SimpleEntryProvider()));
+                    get("/category", PathInfoHandling.MAP(m -> m.p("name").t(".rss")), () -> new FeedProvider(type, new SimpleEntryProvider()));
+                    get("/captured", PathInfoHandling.CAPTURE, () -> new FeedProvider(type, new SimpleEntryProvider()));
+                    get("/out", PathInfoHandling.MAP(m -> m.p("name").t(".rss")), () -> new FeedProvider(type, with_parameters));
+                    get("/", PathInfoHandling.MAP(m -> m.t("root").s().p("name")), () -> new FeedProvider(type, new SimpleEntryProvider()));
+                }
+            });
+
+            // the parameters that the provider sets are used, and the ones of the path info aren't repeated
+            assertEquals("http://localhost/out/news.rss?tag=a%26b&amp;lang=en", selfLink(conversation.doRequest("/out/News.rss")));
+            assertEquals("http://localhost/captured/a%26b%22", selfLink(conversation.doRequest("/captured/a&b\"")));
+            for (var path : List.of("/recent.rss", "/category/1.rss", "/captured/a/b%20%C3%A9%2Fc.rss", "/captured", "/root/1")) {
+                assertEquals("http://localhost" + path, selfLink(conversation.doRequest(path)), path);
+            }
+            assertEquals("http://localhost/category/1.rss", selfLink(conversation.doRequest("/category/1.rss?unrelated=1")));
+        }
     }
 }
