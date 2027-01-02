@@ -17,7 +17,7 @@ import java.util.logging.Logger;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class TestUnreachableRoutes {
-    private static List<String> warningsWhileSettingUp(Site site) {
+    static List<String> warningsWhileSettingUp(Site site) {
         var messages = new ArrayList<String>();
         var handler = new Handler() {
             public void publish(LogRecord record) {

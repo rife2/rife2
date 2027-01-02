@@ -106,6 +106,34 @@ public class Gate {
     }
 
     /**
+     * Indicates whether a request whose address ends in one of the
+     * {@linkplain RifeConfig.EngineConfig#getPassThroughSuffixes()
+     * pass-through suffixes} goes to a route nevertheless, because the router
+     * of the route that matches it uses {@link PassThrough#AFTER_ROUTES}.
+     *
+     * @param method  the HTTP method of the request
+     * @param gateUrl the part of the URL that corresponds to the root of the gate, typically the webapp context URL
+     * @param url     the path of the request, including the {@code gateUrl}
+     * @return {@code true} if the request has to be handled by this gate; or
+     * <p>{@code false} if it's passed through
+     * @see Router#passThrough(PassThrough)
+     * @since 1.11.1
+     */
+    public boolean hasRouteBeforePassThrough(String method, String gateUrl, String url) {
+        if (null == site_ || !site_.hasPassThroughAfterRoutes_ || !url.startsWith(gateUrl)) {
+            return false;
+        }
+
+        RequestMethod request_method;
+        try {
+            request_method = RequestMethod.valueOf(method);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        return site_.hasRouteBeforePassThrough(request_method, stripPathParameters(url.substring(gateUrl.length())));
+    }
+
+    /**
      * Handle the web request with the provided arguments.
      *
      * @param gateUrl    the part of the URL that corresponds to the root of the gate, typically the webapp context URL

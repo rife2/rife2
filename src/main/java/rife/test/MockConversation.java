@@ -183,7 +183,9 @@ public class MockConversation implements AutoCloseable {
      * <p>Like a deployed application, a request whose URL ends in one of the
      * {@linkplain rife.config.RifeConfig.EngineConfig#getPassThroughSuffixes()
      * pass-through suffixes} isn't routed and gets a 404 response, since
-     * there's no container here to serve it as a static file.
+     * there's no container here to serve it as a static file. A router that
+     * uses {@link rife.engine.PassThrough#AFTER_ROUTES} gets the requests that
+     * match its routes.
      *
      * @param url     the url that should be tested
      * @param request the request that will be used

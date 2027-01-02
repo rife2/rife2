@@ -44,6 +44,8 @@ public class Router {
     Router parent_ = null;
     boolean deployed_ = false;
     final UploadSettings uploadSettings_ = new UploadSettings(this);
+    private PassThrough passThrough_ = null;
+    boolean hasPassThroughAfterRoutes_ = false;
 
     /**
      * The {@code setup()} method will be called by RIFE2 when the
@@ -63,8 +65,10 @@ public class Router {
             after_.addAll(parent_.after_);
         }
 
+        hasPassThroughAfterRoutes_ = passThrough_ == PassThrough.AFTER_ROUTES;
         for (var router : groups_) {
             router.deploy();
+            hasPassThroughAfterRoutes_ |= router.hasPassThroughAfterRoutes_;
         }
 
         if (null == parent_) {
@@ -153,6 +157,41 @@ public class Router {
      */
     public final UploadSettings uploadSettings() {
         return uploadSettings_;
+    }
+
+    /**
+     * Sets whether requests whose address ends in one of the
+     * {@linkplain RifeConfig.EngineConfig#getPassThroughSuffixes()
+     * pass-through suffixes} are handed to the static files before or after
+     * the routes of this router are tried.
+     * <p>By default, such a request never reaches a route. With
+     * {@link PassThrough#AFTER_ROUTES}, {@code /tags/node.js} goes to this
+     * route, and {@code /js/app.js} is still a static file:
+     * <pre>
+     * passThrough(PassThrough.AFTER_ROUTES);
+     * get("/tags", PathInfoHandling.MAP(m -&gt; m.p("tag")), ShowTag.class);</pre>
+     * <p>A route that matches also takes the address of a static file that
+     * exists. It can call {@link Context#defer()} to have the file served
+     * after all.
+     * <p>This applies to the groups of this router too, unless they set their
+     * own order.
+     *
+     * @param order when the requests are passed through
+     * @since 1.11.1
+     */
+    public final void passThrough(PassThrough order) {
+        if (null == order) throw new IllegalArgumentException("order can't be null");
+        ensurePreDeployment();
+        passThrough_ = order;
+    }
+
+    final boolean isPassThroughAfterRoutes() {
+        for (var router = this; router != null; router = router.parent_) {
+            if (router.passThrough_ != null) {
+                return router.passThrough_ == PassThrough.AFTER_ROUTES;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1762,11 +1801,15 @@ public class Router {
     // runs at deployment, once groups have prefixed their paths and setup has settled the pass-through suffixes
     private void warnAboutUnreachableRoutes() {
         var paths = new TreeSet<String>();
+        var passed_through = new HashSet<String>();
         for (var routes : List.of(routes_, pathInfoRoutes_)) {
             for (var list : routes.values()) {
                 for (var route : list) {
                     if (route.path() != null) {
                         paths.add(route.path());
+                        if (!route.router().isPassThroughAfterRoutes()) {
+                            passed_through.add(route.path());
+                        }
                     }
                 }
             }
@@ -1778,9 +1821,10 @@ public class Router {
             }
             var extension = FileUtils.getExtension(path);
             if (extension != null &&
+                passed_through.contains(path) &&
                 RifeConfig.engine().getPassThroughSuffixes().contains(extension)) {
                 Logger.getLogger("rife.engine").warning("The route path '" + path + "' ends with the pass-through suffix '." + extension +
-                    "', so its requests are handed to the static files and don't reach the route, unless that suffix is removed from the pass-through suffixes.");
+                    "', so its requests are handed to the static files and don't reach the route, unless its router uses passThrough(PassThrough.AFTER_ROUTES) or that suffix is removed from the pass-through suffixes.");
             }
         }
     }

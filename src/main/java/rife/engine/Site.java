@@ -224,10 +224,18 @@ public class Site extends Router {
      * @since 1.0
      */
     RouteMatch findRouteForRequest(Request request, String elementUrl) {
-        // obtain the element info that mapped to the requested path info
+        var match = findDeclaredRoute(request.getMethod(), elementUrl);
+        if (match != null) {
+            return match;
+        }
+
+        var fallback = resolveFallback(elementUrl);
+        return null == fallback ? null : new RouteMatch(fallback, "");
+    }
+
+    // without the fallbacks
+    private RouteMatch findDeclaredRoute(RequestMethod method, String elementUrl) {
         var element_url_buffer = new StringBuilder();
-        var element_path_info = "";
-        var method = request.getMethod();
         Route route;
         if (method == RequestMethod.HEAD) {
             // an explicit HEAD route wins, otherwise GET routes answer HEAD
@@ -241,31 +249,19 @@ public class Site extends Router {
             route = resolveRoute(r -> routeHandlesMethod(r, method), elementUrl, element_url_buffer);
         }
 
-        // no target element, get the fallback element
         if (null == route) {
-            route = resolveFallback(elementUrl);
-            if (null == route) {
-                return null;
-            }
+            return null;
         }
-        // otherwise get the target element's path info
-        else {
+        if (route.pathInfoHandling() == PathInfoHandling.NONE) {
             // only accept path info if the element accepts it
-            if (route.pathInfoHandling() == PathInfoHandling.NONE &&
-                elementUrl.length() != element_url_buffer.length()) {
-                // check for a fallback element
-                route = resolveFallback(elementUrl);
-                if (null == route) {
-                    return null;
-                }
-            } else if (route.pathInfoHandling() != PathInfoHandling.NONE) {
-                // construct the element path info
-                element_path_info = elementUrl.substring(element_url_buffer.length());
-                element_path_info = StringUtils.stripFromFront(element_path_info, "/");
-            }
+            return elementUrl.length() == element_url_buffer.length() ? new RouteMatch(route, "") : null;
         }
+        return new RouteMatch(route, StringUtils.stripFromFront(elementUrl.substring(element_url_buffer.length()), "/"));
+    }
 
-        return new RouteMatch(route, element_path_info);
+    boolean hasRouteBeforePassThrough(RequestMethod method, String elementUrl) {
+        var match = findDeclaredRoute(method, elementUrl);
+        return match != null && match.route().router().isPassThroughAfterRoutes();
     }
 
     /**

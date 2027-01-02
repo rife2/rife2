@@ -107,26 +107,27 @@ public class RifeFilter implements Filter {
                 var request_uri = http_servlet_request.getRequestURI();
                 var extension = FileUtils.getExtension(request_uri);
 
+                // create the servlet path
+                if (null == gateUrl_) {
+                    var context_path = http_servlet_request.getContextPath();
+
+                    // ensure a valid context path
+                    if (context_path != null &&
+                        !context_path.equals(".") &&
+                        !context_path.equals("/")) {
+                        gateUrl_ = context_path;
+                    } else {
+                        gateUrl_ = "";
+                    }
+                }
+
                 // check if the url matches one of the pass-through suffixes
                 var pass_through = extension != null &&
-                    RifeConfig.engine().getPassThroughSuffixes().contains(extension);
+                    RifeConfig.engine().getPassThroughSuffixes().contains(extension) &&
+                    !gate_.hasRouteBeforePassThrough(http_servlet_request.getMethod(), gateUrl_, request_uri);
 
                 // if not passed through, handle the request
                 if (!pass_through) {
-                    // create the servlet path
-                    if (null == gateUrl_) {
-                        var context_path = http_servlet_request.getContextPath();
-
-                        // ensure a valid context path
-                        if (context_path != null &&
-                            !context_path.equals(".") &&
-                            !context_path.equals("/")) {
-                            gateUrl_ = context_path;
-                        } else {
-                            gateUrl_ = "";
-                        }
-                    }
-
                     final var element_url = request_uri.substring(gateUrl_.length());
                     final var http_request = new HttpRequest(http_servlet_request);
                     final var http_response = new HttpResponse(http_request, http_servlet_response);

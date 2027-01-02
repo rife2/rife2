@@ -249,7 +249,8 @@ public class SiteRunner implements AutoCloseable {
      * Configures the directory with the static files of the site. They're
      * served for the {@code GET} and {@code HEAD} requests that no route
      * handles and for the ones that end with a
-     * {@linkplain RifeConfig.EngineConfig#getPassThroughSuffixes() pass-through suffix}.
+     * {@linkplain RifeConfig.EngineConfig#getPassThroughSuffixes() pass-through suffix},
+     * unless these go to a route first with {@link PassThrough#AFTER_ROUTES}.
      * <p>Like with {@link Server}, there's one static resource base, so this
      * replaces a base that was set before. The {@code META-INF/resources}
      * directory of web jars is always searched as well, even without a
@@ -751,7 +752,8 @@ public class SiteRunner implements AutoCloseable {
             var element_url = target.elementUrl();
             var extension = FileUtils.getExtension(element_url);
             var pass_through = extension != null &&
-                RifeConfig.engine().getPassThroughSuffixes().contains(extension);
+                RifeConfig.engine().getPassThroughSuffixes().contains(extension) &&
+                !gate_.hasRouteBeforePassThrough(request.getMethod().name(), contextPath_, target.path());
             if (pass_through ||
                 !gate_.handleRequest(contextPath_, element_url, request, response)) {
                 response.clearBuffer();
